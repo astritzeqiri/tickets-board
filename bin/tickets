@@ -6,6 +6,7 @@
   tickets gather --add NAME --root PATH ...   save a project
   tickets state show|save|dismiss|restore|snooze|wake --project NAME ...
   tickets board                               start the board if needed, print its address
+  tickets stop                                stop the board
   tickets serve                               run the board in this terminal
   tickets doctor                              check what this machine has and lacks
 """
@@ -30,18 +31,22 @@ def doctor():
             projects = json.load(handle).get("projects", {})
     except (OSError, ValueError):
         pass
+    # True is fine, False is broken, None is a step still to do: only a broken row fails the command.
     rows = [
         ("python", sys.version.split()[0], sys.version_info >= (3, 8)),
         ("git", shutil.which("git") or "missing", bool(shutil.which("git"))),
         ("gh (GitHub pull requests, optional)", shutil.which("gh") or "not installed", True),
         ("settings folder", paths.HOME, os.path.isdir(paths.HOME)),
-        ("projects file", "%s (%d projects)" % (paths.projects_file(), len(projects)), bool(projects)),
-        ("refresh agent", "%s: %s" % (config["label"], shutil.which(binary) or binary + " not found"), bool(shutil.which(binary))),
+        ("projects", "%d in %s" % (len(projects), paths.projects_file()) if projects
+         else "none yet: set one up with the tickets-setup skill", True if projects else None),
+        ("refresh agent", "%s: %s" % (config["label"], shutil.which(binary) or binary + " not found"),
+         True if shutil.which(binary) else None),
+        ("refresh settings", "model %s, effort %s, profile %s" % (config.get("model") or "default", config.get("effort") or "default", config.get("profile_dir") or "default"), True),
         ("board", state.URL + (" (running)" if state.running() else " (not running; start it with: tickets board)"), True),
     ]
     for name, value, fine in rows:
-        print("%s %-38s %s" % ("ok " if fine else "!! ", name, value))
-    return 0 if all(fine for _, _, fine in rows) else 1
+        print("%s %-38s %s" % ({True: "ok ", False: "!! ", None: ".. "}[fine], name, value))
+    return 1 if any(fine is False for _, _, fine in rows) else 0
 
 
 def main():
@@ -60,6 +65,8 @@ def main():
         script = [os.path.join(CODE, "state.py"), "serve", "--ensure"]
     elif name == "serve":
         script = [os.path.join(CODE, "state.py"), "serve"]
+    elif name == "stop":
+        script = [os.path.join(CODE, "state.py"), "stop"] + rest
     else:
         sys.stderr.write("tickets: unknown command '%s'\n\n%s\n" % (name, __doc__.strip()))
         return 2

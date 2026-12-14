@@ -14,6 +14,19 @@ your machine and shown on a small local board:
 
 The check only reads. It never comments, changes a ticket or a pull request, pushes or commits.
 
+## Set it up with your agent
+
+Paste this to the AI agent you use, on the computer you want it on:
+
+> Set up https://github.com/astritzeqiri/tickets-board on this computer. Read its SETUP.md and follow it.
+
+The agent clones the repository, installs the skills, asks which tracker and pull-request
+host you use, helps you connect them, sets up your project and runs the first check. It
+asks before it installs anything else, and every sign-in is yours to do: it never handles
+a password or a token. [SETUP.md](SETUP.md) is the guide it follows.
+
+To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
+
 ## What it works with
 
 | | Supported |
@@ -27,12 +40,12 @@ The check only reads. It never comments, changes a ticket or a pull request, pus
 Nothing here talks to a tracker by itself. The agent does the reading with the tools you
 have already connected to it, so there are no API keys to store.
 
-## Set it up on a new computer
+## Set it up by hand
 
 1. Get the code and install it:
 
    ```bash
-   git clone <this repository's URL> ~/tickets-board
+   git clone https://github.com/astritzeqiri/tickets-board.git ~/tickets-board
    ```
 
    ```bash
@@ -47,9 +60,12 @@ have already connected to it, so there are no API keys to store.
 
 2. Connect the sources to your agent, if they are not connected yet:
 
-   - **Linear**: your agent's Linear connector or the Linear MCP server.
+   - **Linear**: your agent's Linear connector, or Linear's MCP server
+     (`https://mcp.linear.app/mcp`).
    - **GitHub**: `gh auth login`.
    - **Azure DevOps**: the `@azure-devops/mcp` server (see `examples/mcp.json`).
+
+   [SETUP.md](SETUP.md) has the command for each agent.
 
    A source you leave out is skipped and listed on the board under "Could not check".
 
@@ -73,7 +89,8 @@ have already connected to it, so there are no API keys to store.
    tickets board
    ```
 
-   The board stops when the machine restarts; the same command starts it again.
+   The board stops when the machine restarts; the same command starts it again, and
+   `tickets stop` stops it.
 
 ### An agent that has no skills folder
 
@@ -117,8 +134,8 @@ says which agent runs:
 | `binary` | Path to the agent's program, when it is not on the `PATH` |
 | `model`, `effort` | Passed to the agent. A small model at medium effort is enough for this job. |
 | `profile_dir` | A second profile to run as: sets `CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex |
-| `mcp_config` | Claude Code only: an MCP config file for the run, default `mcp.json` in the settings folder when it exists |
-| `allowed_tools` | Claude Code only: more tool names the run may use, for a tracker tool under another name |
+| `mcp_config` | Claude Code only: an MCP config file for the run. Default: `mcp.json` in the settings folder, when that file exists |
+| `allowed_tools` | Claude Code only: more tool names the run may use. Needed when the tracker's server is not named `linear` or `azure-devops`, for example `"mcp__mytracker__list_issues"` |
 | `command` | Any other agent: its command line as a list. `{prompt}` is replaced by the instructions; without it they are sent on standard input. `{project}` and `{cwd}` are also replaced. |
 | `chat_links` | `claude` shows buttons that open the Claude desktop app, `none` hides them. Default: on when `agent` is `claude`. |
 | `timeout_minutes` | The run is stopped after this long |
@@ -168,7 +185,7 @@ git -C ~/tickets-board pull
 ```
 
 The board picks up a new page on reload. Restart it after an update that changes the
-server (stop the `tickets serve` process, then `tickets board`).
+server: `tickets stop`, then `tickets board`.
 
 ## Removing it
 
@@ -196,4 +213,6 @@ skills/              the instructions the agent follows
 integrations/claude/ optional Claude desktop app extras
 examples/            starting settings files
 install.py           installs the skills for the agents on this machine
+SETUP.md             the setup guide an agent follows
+AGENTS.md            notes for an agent working in this repository
 ```

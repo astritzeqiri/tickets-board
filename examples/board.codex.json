@@ -1,7 +1,5 @@
 {
   "agent": "codex",
-  "model": null,
   "effort": "medium",
-  "profile_dir": null,
   "timeout_minutes": 25
 }

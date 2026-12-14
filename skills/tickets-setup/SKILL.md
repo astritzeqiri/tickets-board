@@ -5,7 +5,9 @@ description: Set up a project for the /tickets morning check and the chat-title 
 
 # Set up a project for /tickets
 
-Projects live in the projects file (`~/.config/tickets-board/projects.json`). Each entry has a root folder (every git repository directly inside it belongs to the project), ticket prefixes, Azure DevOps repositories and GitHub owners. The ticket check and the optional chat-title hook both read that file.
+Projects live in the projects file (`~/.config/tickets-board/projects.json`). Each entry has a root folder (every git repository directly inside it belongs to the project), ticket prefixes, Azure DevOps repositories and GitHub owners. The ticket check reads that file, and so does the optional chat-title hook of the Claude desktop app.
+
+Run every command below from the project's folder. If your shell does not keep its folder between commands, put `cd <folder> &&` in front of each one.
 
 Every script here is behind one command, `tickets`. <!-- TICKETS_BIN -->
 
@@ -27,7 +29,7 @@ tickets gather --which
 
 Ask everything in one go, up to four questions: with the agent's question tool when it has one (Claude Code's AskUserQuestion), otherwise as one numbered message. Put the guessed value first and mark it "(Recommended)". Skip a question whose answer the user already gave in their message.
 
-1. **Root folder.** When there are two candidates, offer both: the parent folder that holds several repositories ("all of these are one project": list them) and the single repository. Unrelated repositories that merely sit side by side must not share a project, so name the repositories in the option's description.
+1. **Root folder.** With one candidate, offer it. When there are two candidates, offer both: the parent folder that holds several repositories ("all of these are one project": list them) and the single repository. Unrelated repositories that merely sit side by side must not share a project, so name the repositories in the option's description.
 2. **Name.** Offer `setup.suggested_name`. Lower-case letters, digits and dashes; it is what the user types in `/tickets <name>`.
 3. **Ticket prefixes.** Offer the guessed list, and the single most common one alone. No guess: ask what a ticket id looks like (`ABC-123`) and take the part before the dash.
 4. **Pull requests.** Offer what the remotes show (Azure DevOps project and repository, GitHub owner). Offer "none of these" when the list is empty or wrong.

@@ -2,8 +2,5 @@
   "agent": "claude",
   "model": "sonnet",
   "effort": "medium",
-  "profile_dir": null,
-  "mcp_config": "mcp.json",
-  "allowed_tools": [],
   "timeout_minutes": 25
 }

@@ -11,6 +11,7 @@ with a history file next to it (history-<project>.jsonl, one line per change).
   tickets state snooze  --project acme ABC-1 --until 2027-01-05
   tickets state wake    --project acme ABC-1
   tickets board                                    start the board if it is not running
+  tickets stop                                     stop it
 
 The board's Refresh button runs the check headless with the agent board.json names (Claude Code,
 Codex, or any command line). That run may only read, and write its result.
@@ -677,9 +678,43 @@ def running():
         return False
 
 
+def pid_file():
+    return os.path.join(paths.CACHE, "board-%d.pid" % PORT)
+
+
+def stop(force):
+    """Stop the board on this port. Refuses while a refresh runs, since stopping would end it."""
+    if not running():
+        return {"board": URL, "running": False}
+    busy = []
+    for project in projects():
+        try:
+            with urllib.request.urlopen("%s/api/refresh?project=%s" % (URL, project), timeout=2) as response:
+                if json.load(response).get("status") == "running":
+                    busy.append(project)
+        except Exception:
+            pass
+    if busy and not force:
+        return {"error": "a refresh is running for %s; wait for it, or pass --force to end it" % ", ".join(busy)}
+    try:
+        with open(pid_file()) as handle:
+            os.kill(int(handle.read().strip()), 15)
+    except (OSError, ValueError):
+        return {"error": "the board on %s was not started by this command; stop its process by hand" % URL}
+    for _ in range(30):
+        time.sleep(0.1)
+        if not running():
+            break
+    return {"board": URL, "running": running()}
+
+
 def serve(ensure):
     if not ensure:
-        ThreadingHTTPServer(("127.0.0.1", PORT), Board).serve_forever()
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Board)
+        os.makedirs(paths.CACHE, exist_ok=True)
+        with open(pid_file(), "w") as handle:
+            handle.write(str(os.getpid()))
+        server.serve_forever()
         return None
     if not running():
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "serve"],
@@ -708,6 +743,7 @@ def main():
         one.add_argument("--until")
         one.add_argument("--note")
     sub.add_parser("serve").add_argument("--ensure", action="store_true")
+    sub.add_parser("stop").add_argument("--force", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "show":
@@ -720,6 +756,8 @@ def main():
                 result = save(args.project, json.load(sys.stdin))
         elif args.command == "serve":
             result = serve(args.ensure)
+        elif args.command == "stop":
+            result = stop(args.force)
         else:
             result = decide(args.project, args.command, args.key, args.until, args.note)
     except ValueError as error:

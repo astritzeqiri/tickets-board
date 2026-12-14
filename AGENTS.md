@@ -1,0 +1,25 @@
+# For AI agents
+
+**Asked to set this up on someone's computer?** Follow [SETUP.md](SETUP.md) from the top.
+Do not improvise an install from the README.
+
+**Asked to run a ticket check?** Follow [skills/tickets/SKILL.md](skills/tickets/SKILL.md).
+`tickets` in it is `bin/tickets` in this repository.
+
+## Working on this repository
+
+- Python standard library only, 3.8 or newer. No packages, no build step. The board is one
+  file, `tickets/board/index.html`.
+- This repository is public. Never commit a person's settings or saved runs
+  (`projects.json`, `board.json`, `mcp.json`, `state-*.json`, `history-*.jsonl`), and keep
+  real project names, organizations, tenant ids and ticket ids out of code, examples and
+  docs. Examples use `acme` and `ABC-1`.
+- The skills in `skills/` are the source. The copies in an agent's skills folder are
+  written by `install.py`; never edit those.
+- The skills must stay agent-neutral: name a tool by what it does, and mark anything that
+  only one agent has as that agent's only.
+- The check only reads. Nothing here may comment on, change or create a ticket or a pull
+  request, or push or commit in a person's repositories.
+- Try changes against a scratch copy, never the person's real data:
+  `TICKETS_HOME=/tmp/th TICKETS_CACHE=/tmp/tc TICKETS_BOARD_PORT=4778 bin/tickets board`.
+- Do not restart a running board while a refresh is in progress; it kills the refresh.
