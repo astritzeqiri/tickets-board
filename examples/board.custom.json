@@ -1,0 +1,6 @@
+{
+  "agent": "my-agent",
+  "command": ["my-agent", "--print", "--yes", "{prompt}"],
+  "timeout_minutes": 25,
+  "chat_links": "none"
+}

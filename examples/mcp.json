@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "azure-devops": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "<your-organization>", "--tenant", "<your-tenant-id>"]
+    }
+  }
+}

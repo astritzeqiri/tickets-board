@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tickets board</title>
+<style>
+:root {
+  --bg: #f6f5f1; --card: #ffffff; --hover: #fbfaf7; --text: #1b1b1a; --dim: #6b6a64; --line: #e4e2da;
+  --accent: #185fa5; --accent-bg: #e6f1fb; --warn: #854f0b; --warn-bg: #faeeda;
+  --danger: #a32d2d; --danger-bg: #fcebeb; --chip: #eeece5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141413; --card: #1d1d1c; --hover: #232322; --text: #ecebe6; --dim: #9b9a93; --line: #2e2e2b;
+    --accent: #85b7eb; --accent-bg: #0c2f52; --warn: #fac775; --warn-bg: #3d2a08;
+    --danger: #f09595; --danger-bg: #4a1717; --chip: #2a2a28;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }
+#root { min-height: 100vh; display: flex; flex-direction: column; padding: 16px 24px 24px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.dim { color: var(--dim); }
+.grow { flex: 1; }
+.row { display: flex; align-items: center; gap: 8px; }
+select, button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--dim); }
+button.small { font-size: 12px; padding: 2px 8px; }
+button.plain { border-color: transparent; color: var(--dim); }
+button.plain:hover { color: var(--text); border-color: var(--line); }
+.tabs { display: flex; background: var(--chip); border-radius: 8px; padding: 2px; }
+.tabs button { border: 0; border-radius: 6px; padding: 3px 12px; color: var(--dim); }
+.tabs button.on { background: var(--card); color: var(--text); }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+a.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); white-space: nowrap; }
+a.start:hover { text-decoration: none; opacity: .85; }
+button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+button.primary:hover { opacity: .85; }
+.veil { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal { width: min(1000px, 92vw); height: min(680px, 86vh); background: var(--card); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
+.modal.ask { width: min(420px, 92vw); height: auto; padding: 18px 20px; }
+.modal.ask p { margin: 8px 0 16px; }
+button.danger { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
+.logbody { flex: 1; overflow: auto; padding: 10px 16px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.logline { display: grid; grid-template-columns: 64px 54px minmax(0, 1fr); gap: 10px; padding: 2px 0; }
+.logline .what { white-space: pre-wrap; overflow-wrap: anywhere; }
+.logline .kind { color: var(--dim); }
+.logline.tool .kind { color: var(--accent); }
+.logline.result .what { color: var(--dim); }
+.logline.agent .what { font-family: -apple-system, system-ui, sans-serif; font-size: 13px; }
+.logline.bad .what, .logline.bad .kind { color: var(--danger); }
+.running { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 7px; padding: 3px 4px 3px 10px; }
+.spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.alert { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+
+.cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .col.mine { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.col.done { margin-top: 24px; }
+.done-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); column-gap: 28px; }
+.num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.card.top { border-color: var(--accent); }
+.line.lead { color: var(--text); }
+.flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); margin-bottom: 4px; }
+.col h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin: 0 0 10px; padding-bottom: 8px; border-bottom: 2px solid var(--line); display: flex; justify-content: space-between; }
+.col.mine h2 { border-color: var(--accent); color: var(--text); }
+.empty { color: var(--dim); font-size: 13px; padding: 6px 2px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+.item { padding: 11px 14px; cursor: pointer; }
+.item:hover { background: var(--hover); }
+.item + .item { border-top: 1px solid var(--line); }
+.item.sub { padding: 8px 14px 8px 30px; font-size: 13px; }
+.item.other { opacity: .65; }
+.head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.sub .head { flex-wrap: nowrap; }
+.sub .title { min-width: 0; }
+.id { font-weight: 600; white-space: nowrap; }
+.title { font-weight: 500; margin-top: 2px; }
+.sub .title { font-weight: 400; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line { color: var(--dim); font-size: 13px; margin-top: 3px; }
+.pill { font-size: 11px; padding: 1px 7px; border-radius: 6px; background: var(--chip); color: var(--dim); white-space: nowrap; }
+.pill.urgent { background: var(--danger-bg); color: var(--danger); }
+.pill.high { background: var(--warn-bg); color: var(--warn); }
+.repo { font-size: 12px; padding: 1px 6px; border: 0; border-radius: 6px; color: var(--dim); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.repo i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.repo:hover, .repo.on { color: var(--text); background: var(--chip); }
+.stale { color: var(--warn); }
+.filter { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; }
+input.search { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; width: 190px; }
+input.search::placeholder { color: var(--dim); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item:focus-visible { outline-offset: -2px; border-radius: 11px; }
+.keys { margin-top: auto; padding-top: 20px; color: var(--dim); font-size: 12px; }
+kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.chev { color: var(--dim); font-size: 11px; transition: transform .15s; border: 0; padding: 6px 8px; margin: -6px -8px -6px 0; }
+.open > .head .chev { transform: rotate(90deg); }
+.more { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; cursor: default; }
+.more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.done-row { display: flex; gap: 8px; padding: 7px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.done-row span.grow { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px 14px; margin-bottom: 20px; }
+.panel .entry { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.panel .entry:last-child { border-bottom: 0; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.error { background: var(--danger-bg); color: var(--danger); padding: 10px 14px; border-radius: 10px; }
+</style>
+</head>
+<body>
+<div id="root"><p class="dim">Loading…</p></div>
+<script type="module">
+import React, { useState, useEffect, useCallback } from "https://esm.sh/react@18.3.1";
+import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
+import htm from "https://esm.sh/htm@3.1.1";
+const html = htm.bind(React.createElement);
+
+const ICONS = { not_started: "📋", building: "🚧", plan: "📝", review: "👀", waiting: "⏳", merged: "🔀", staging: "🧪", production: "🚀", done: "✅" };
+const STAGES = { building: "In progress", plan: "Plan posted", review: "In review", waiting: "Waiting", merged: "Merged", staging: "On staging", production: "In production", done: "Done", not_started: "Not started" };
+const RANK = { mine: 0, theirs: 1, not_started: 2, done: 3 };
+const COLUMNS = [["mine", "Your move"], ["theirs", "Waiting on others"], ["not_started", "Not started"], ["done", "Done recently"]];
+
+// Titles and links come from other systems: only plain web and Claude app links become links.
+const safe = (url) => (typeof url === "string" && /^(https?:\/\/|claude:\/\/)/.test(url) ? url : null);
+const stop = (event) => event.stopPropagation();
+const Link = ({ url, children, cls }) => (safe(url)
+  ? html`<a class=${cls} href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${children}</a>`
+  : html`<span class=${cls}>${children}</span>`);
+
+function ago(iso, nowIso) {
+  if (!iso) return "";
+  const days = Math.floor((new Date(nowIso) - new Date(iso)) / 86400000);
+  if (days <= 0) return "today";
+  return days === 1 ? "1 day" : days + " days";
+}
+// Whole working days between two moments, so a weekend does not make a wait look stale.
+function workdays(iso, nowIso) {
+  if (!iso) return 0;
+  const end = new Date(nowIso);
+  let days = 0;
+  for (const day = new Date(iso); end - day >= 86400000; day.setDate(day.getDate() + 1)) {
+    if (day.getDay() !== 0 && day.getDay() !== 6) days += 1;
+  }
+  return days;
+}
+function since(iso, nowIso) {
+  const minutes = Math.floor((new Date(nowIso) - new Date(iso)) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return minutes + " min ago";
+  if (minutes < 2880) return Math.floor(minutes / 60) + " h ago";
+  return Math.floor(minutes / 1440) + " days ago";
+}
+const PRIORITY = { urgent: 0, high: 1, medium: 2, low: 3 };
+const Filter = React.createContext({ repo: "", setRepo: () => {} });
+const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
+async function api(path, body) {
+  const response = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+// Used only when chat links are on. A link the Claude desktop app opens as a new Code session in the ticket's folder, with the
+// prompt filled in. The app asks before it uses the folder, and never sends the prompt itself.
+function startUrl(id, ticket) {
+  const prompt = ticket.prompt || "Continue " + id + ": " + ticket.title;
+  const folder = ticket.folder ? "&folder=" + encodeURIComponent(ticket.folder) : "";
+  return "claude://code/new?q=" + encodeURIComponent(prompt.slice(0, 4000)) + folder;
+}
+
+// The repository a ticket's work is in: a dot in its own steady colour and the name. Clicking it
+// shows only that repository's tickets; clicking again shows them all.
+function Repo({ name }) {
+  const { repo, setRepo } = React.useContext(Filter);
+  if (!name) return null;
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  const on = repo === name;
+  return html`<button class=${"repo" + (on ? " on" : "")} aria-pressed=${on} title=${on ? "Show every repository" : "Show only " + name}
+    onClick=${(event) => { event.stopPropagation(); setRepo(on ? "" : name); }}>
+    <i style=${{ background: "hsl(" + hash + " 55% 55%)" }}></i>${name}
+  </button>`;
+}
+
+function Copy({ text, label }) {
+  const [done, setDone] = useState(false);
+  if (!text) return null;
+  const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); };
+  return html`<button class="small" title=${text} onClick=${copy}>${done ? "Copied" : label || "Copy prompt"}</button>`;
+}
+
+// One ticket: a short summary that opens to the detail and the actions.
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent, fresh, app }) {
+  const [open, setOpen] = useState(false);
+  const priority = (ticket.priority || "").toLowerCase();
+  const waiting = ticket.move === "theirs" && ticket.waiting_on;
+  const summary = waiting ? "Waiting on " + ticket.waiting_on + " · " + ago(ticket.waiting_since, now) : ticket.next || ticket.last;
+  const stale = waiting && workdays(ticket.waiting_since, now) > 2;
+  const touched = fresh && ticket.seen && ticket.seen.linear_updated_at;
+  const toggle = () => setOpen(!open);
+  const keys = (event) => {
+    if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault(); toggle();
+  };
+  const stage = STAGES[ticket.stage] || "";
+  const chat = ticket.chat && safe(ticket.chat.link);
+  const prompt = (ticket.prompt || "Continue " + id + ": " + ticket.title) + (ticket.folder ? "\n" + ticket.folder : "");
+  const classes = "item" + (sub ? " sub" : "") + (ticket.mine === false ? " other" : "") + (open ? " open" : "");
+  return html`<div class=${classes} tabIndex="0" onClick=${toggle} onKeyDown=${keys}>
+    <div class="head">
+      ${focus && html`<span class="num" title="Focus today">${focus.n}</span>`}
+      ${sub && html`<span title=${stage} role="img" aria-label=${stage}>${ICONS[ticket.stage] || "•"}</span>`}
+      <${Link} url=${ticket.url} cls="id">${id}<//>
+      ${!sub && stage && ticket.stage !== "not_started" && html`<span class="pill"><span aria-hidden="true" style=${{ marginRight: "4px" }}>${ICONS[ticket.stage]}</span>${stage}</span>`}
+      ${sub && html`<span class="title grow">${ticket.title}</span>`}
+      ${!sub && (priority === "urgent" || priority === "high" || (fresh && priority)) && html`<span class=${"pill " + priority}>${ticket.priority}</span>`}
+      ${ticket.new && html`<span class="dot" title="New since the last run"></span>`}
+      ${!sub && html`<span class="grow"></span>`}
+      ${flags.length > 0 && html`<span class="pill high" title=${flags.map((flag) => flag.text).join("\n")}>⚠ ${flags.length === 1 ? "Mismatch" : flags.length + " mismatches"}</span>`}
+      <${Repo} name=${ticket.repo} />
+      ${action && ticket.mine !== false && (chat
+        ? html`<a class="start" href=${chat} onClick=${stop} title=${ticket.chat.title || "Open this ticket's chat"}>Open chat</a>`
+        : app ? html`<a class="start" href=${startUrl(id, ticket)} onClick=${stop} title=${prompt}>New chat ↗</a>`
+        : html`<${Copy} text=${ticket.prompt} label="Copy prompt" />`)}
+      <button class="chev" aria-expanded=${open} aria-label=${(open ? "Hide" : "Show") + " details for " + id}
+        onClick=${(event) => { event.stopPropagation(); toggle(); }}>▶</button>
+    </div>
+    ${!sub && html`<div class="title">${ticket.title}</div>`}
+    ${focus && html`<div class="line lead">→ ${focus.text}</div>`}
+    ${focus && (focus.why || parent) && html`<div class="line">${[focus.why, parent && "Part of " + parent].filter(Boolean).join(" · ")}</div>`}
+    ${!focus && !sub && summary && html`<div class=${"line" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}>${waiting ? "" : "→ "}${summary}</div>`}
+    ${fresh && ticket.created
+      ? html`<div class="line">Created ${ago(ticket.created, now) === "today" ? "today" : ago(ticket.created, now) + " ago"}</div>`
+      : touched && html`<div class="line">Last changed in Linear ${ago(touched, now) === "today" ? "today" : ago(touched, now) + " ago"}</div>`}
+    ${open && html`<div class="more" onClick=${stop}>
+      ${flags.map((flag) => html`<div class="flag" key=${flag.key}>
+        <span class="grow">⚠ ${flag.text}</span>
+        ${decide && html`<button class="small plain" onClick=${() => decide("dismiss", flag.key)}>Dismiss</button>`}
+      </div>`)}
+      ${ticket.last && html`<div><span class="dim">Last: </span>${ticket.last}</div>`}
+      ${ticket.next && html`<div><span class="dim">Next: </span>${ticket.next}</div>`}
+      ${waiting && sub && html`<div class=${stale ? "stale" : "dim"}>Waiting on ${ticket.waiting_on} · ${ago(ticket.waiting_since, now)}</div>`}
+      <div class="dim">${[ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
+      <div class="acts">
+        ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
+        ${ticket.chat && html`<${Link} url=${ticket.chat.link}>Open chat<//>`}
+        <span class="grow"></span>
+        ${app && ticket.mine !== false && ticket.move !== "done" && html`<a class="start" href=${startUrl(id, ticket)} onClick=${stop}
+          title=${prompt}>New chat ↗</a>`}
+        <${Copy} text=${ticket.prompt} label="Copy" />
+        ${decide && !sub && html`<button class="small plain" onClick=${() => decide("snooze", id)}>Snooze a week</button>`}
+      </div>
+    </div>`}
+  </div>`;
+}
+
+function Board({ state, decide, showAlerts, query, clear }) {
+  const { repo } = React.useContext(Filter);
+  const tickets = state.tickets || {};
+  const today = state.now.slice(0, 10);
+  const snoozed = Object.entries(state.decisions.snoozed || {}).filter(([id, until]) => until >= today && tickets[id]);
+  const asleep = new Set(snoozed.map(([id]) => id));
+  // Today's focus tickets lead "Your move", numbered. One that is a sub-issue gets its own card there
+  // and leaves its parent's list, so no ticket is on the board twice.
+  const focus = {};
+  (state.focus || []).forEach((item) => {
+    const ticket = tickets[item.ticket];
+    if (ticket && ticket.move !== "done" && !asleep.has(item.ticket) && !focus[item.ticket]) focus[item.ticket] = { ...item, n: Object.keys(focus).length + 1 };
+  });
+  const isChild = (id) => !focus[id] && tickets[id].parent && tickets[tickets[id].parent];
+  const kids = {};
+  for (const id of Object.keys(tickets)) {
+    if (isChild(id)) (kids[tickets[id].parent] = kids[tickets[id].parent] || []).push(id);
+  }
+  const words = (query || "").trim().toLowerCase();
+  const fits = (id) => (!repo || tickets[id].repo === repo) && (!words || (id + " " + tickets[id].title).toLowerCase().includes(words));
+  const every = Object.keys(tickets).filter((id) => !isChild(id) && !asleep.has(id));
+  // A family stays together: it shows when the parent or any of its sub-issues fits the filter.
+  const tops = every.filter((id) => [id, ...(kids[id] || [])].some(fits));
+  // A parent sits in the column of the most pressing ticket in its family.
+  const column = (id) => focus[id] ? "mine" : [id, ...(kids[id] || [])].filter((one) => tickets[one].mine !== false)
+    .map((one) => tickets[one].move).sort((a, b) => (RANK[a] ?? 9) - (RANK[b] ?? 9))[0] || tickets[id].move;
+  const groups = Object.fromEntries(COLUMNS.map(([key]) => [key, tops.filter((id) => column(id) === key)]));
+  const rank = (id) => PRIORITY[(tickets[id].priority || "").toLowerCase()] ?? 4;
+  groups.not_started.sort((a, b) => rank(a) - rank(b));
+  groups.mine.sort((a, b) => ((focus[a] || {}).n || 99) - ((focus[b] || {}).n || 99));
+  const dismissed = state.decisions.dismissed || {};
+  const open = (state.mismatches || []).filter((item) => !dismissed[item.key]);
+  const hidden = (state.mismatches || []).filter((item) => dismissed[item.key]);
+  const flags = {};
+  for (const item of open) if (item.ticket) (flags[item.ticket] = flags[item.ticket] || []).push(item);
+  // Links that open the Claude desktop app are offered only when board.json says this machine uses it.
+  const app = state.chat_links === "claude";
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} app=${app} ...${extra} />`;
+  const doneRows = groups.done.map((id) => html`<div class="done-row" key=${id} title=${tickets[id].last || ""}>
+    <span aria-hidden="true">✅</span><${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title}</span>
+    ${flags[id] && html`<span class="pill high" title=${flags[id].map((flag) => flag.text).join("\n")}>⚠ Mismatch</span>`}<${Repo} name=${tickets[id].repo} />
+  </div>`);
+
+  return html`<${React.Fragment}>
+    ${showAlerts && html`<div class="panel">
+      ${open.length === 0 && html`<div class="entry dim">No open mismatches.</div>`}
+      ${open.map((item) => html`<div class="entry" key=${item.key}>
+        <span class="grow">${item.ticket && html`<b>${item.ticket} </b>`}${item.text}</span>
+        <button class="small" onClick=${() => decide("dismiss", item.key)}>Dismiss</button>
+      </div>`)}
+      ${hidden.map((item) => html`<div class="entry dim" key=${item.key}>
+        <span class="grow"><s>${item.ticket && item.ticket + " "}${item.text}</s></span>
+        <button class="small plain" onClick=${() => decide("restore", item.key)}>Bring back</button>
+      </div>`)}
+      ${(state.could_not_check || []).map((line) => html`<div class="entry dim" key=${line}>Could not check: ${line}</div>`)}
+    </div>`}
+
+    ${(repo || words) && html`<div class="filter">
+      <span>Showing ${tops.length} of ${every.length} tickets${repo ? " in " + repo : ""}${words ? " matching “" + words + "”" : ""}</span>
+      <button class="small" onClick=${clear}>Show all</button>
+    </div>`}
+    <div class="cols">
+      ${COLUMNS.slice(0, 3).map(([key, label]) => html`<section class=${"col " + key} key=${key}>
+        <h2><span>${label}</span><span>${groups[key].length}</span></h2>
+        ${groups[key].length === 0 && html`<div class="empty">Nothing here.</div>`}
+        ${groups[key].map((id) => html`<div class=${"card" + (focus[id] ? " top" : "")} key=${id}>
+          ${item(id, { focus: focus[id], action: key === "mine", fresh: key === "not_started", parent: focus[id] && tickets[id].parent && tickets[tickets[id].parent] ? tickets[id].parent : null })}
+          ${(kids[id] || []).map((child) => item(child, { sub: true }))}
+        </div>`)}
+        ${key === "not_started" && snoozed.length > 0 && html`<div style=${{ marginTop: "14px" }}>
+          <div class="empty">Snoozed</div>
+          ${snoozed.map(([id, until]) => html`<div class="done-row" key=${id}>
+            <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title} · until ${until}</span>
+            <button class="small plain" onClick=${() => decide("wake", id)}>Wake</button>
+          </div>`)}
+        </div>`}
+      </section>`)}
+    </div>
+    <section class="col done">
+      <h2><span>Done recently</span><span>${groups.done.length}</span></h2>
+      ${groups.done.length === 0 ? html`<div class="empty">Nothing here.</div>` : html`<div class="done-rows">${doneRows}</div>`}
+    </section>
+    <div class="keys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>Enter</kbd> open · <kbd>/</kbd> search · <kbd>r</kbd> refresh · <kbd>Esc</kbd> clear</div>
+  <//>`;
+}
+
+function History({ rows }) {
+  if (!rows.length) return html`<p class="dim">No changes recorded yet. They appear from the second run on.</p>`;
+  return html`<div class="panel"><table><tbody>
+    ${rows.map((row, index) => html`<tr key=${index}><td class="dim" style=${{ whiteSpace: "nowrap", width: "1%" }}>${when(row.at)}</td><td class="id" style=${{ width: "1%" }}>${row.ticket}</td><td>${row.change}</td></tr>`)}
+  </tbody></table></div>`;
+}
+
+// Runs the whole check again with the configured agent on this machine, and shows how far it is.
+const count = (number) => (number >= 1000000 ? (number / 1000000).toFixed(1) + "M" : number >= 1000 ? Math.round(number / 1000) + "k" : String(number || 0));
+// What a run used: new input, input reread from cache (cheap), and output.
+function used(job) {
+  if (!job || !job.tokens) return "";
+  const tokens = job.tokens;
+  return count(tokens.fresh_in) + " in · " + count(tokens.cached_in) + " cached · " + count(tokens.out) + " out"
+    + (job.cost_usd ? " · $" + job.cost_usd.toFixed(2) + " at API rates" : "");
+}
+
+// The worker's own log: each tool it called, what came back, and what it said.
+function LogWindow({ job, onClose }) {
+  const body = React.useRef(null);
+  const count = (job.log || []).length;
+  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [count]);
+  useEffect(() => {
+    const key = (event) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const took = job.finished ? Math.round((new Date(job.finished) - new Date(job.started)) / 1000) + "s" : "running";
+  return html`<div class="veil" onClick=${onClose}>
+    <div class="modal" onClick=${stop}>
+      <div class="row" style=${{ padding: "12px 16px", borderBottom: "1px solid var(--line)" }}>
+        <b>Refresh log</b>
+        <span class=${"pill" + (job.status === "failed" ? " urgent" : "")}>${job.status}</span>
+        <span class="dim">${when(job.started)} · ${took} · ${job.calls || 0} tool calls${job.agent ? " · " + job.agent : ""}${job.model ? " · " + job.model + ", " + job.effort + " effort" : ""}</span>
+        <span class="grow"></span>
+        <button class="small plain" onClick=${onClose}>Close</button>
+      </div>
+      ${job.tokens && html`<div class="dim" style=${{ padding: "8px 16px", borderBottom: "1px solid var(--line)" }}>Tokens: ${used(job)}</div>`}
+      <div class="logbody" ref=${body}>
+        ${count === 0 && html`<div class="dim">Nothing logged yet.</div>`}
+        ${(job.log || []).map((line, index) => html`<div key=${index} class=${"logline " + line.kind + (line.bad ? " bad" : "")}>
+          <span class="dim">${new Date(line.at).toLocaleTimeString([], { hour12: false })}</span>
+          <span class="kind">${line.kind}</span>
+          <span class="what">${line.text}</span>
+        </div>`)}
+        ${(job.refused || []).length > 0 && html`<div class="logline bad"><span></span><span class="kind">refused</span><span class="what">${job.refused.join("\n")}</span></div>`}
+      </div>
+    </div>
+  </div>`;
+}
+
+function Refresh({ project, onDone, setError }) {
+  const [job, setJob] = useState({ status: "idle" });
+  const [showLog, setShowLog] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const logWindow = showLog && html`<${LogWindow} job=${job} onClose=${() => setShowLog(false)} />`;
+  const [, tick] = useState(0);
+  const running = job.status === "running";
+
+  useEffect(() => { if (project) api("/api/refresh?project=" + project).then(setJob).catch(() => {}); }, [project]);
+  useEffect(() => {
+    const ask = () => { if (!running) setConfirming(true); };
+    window.addEventListener("board:refresh", ask);
+    return () => window.removeEventListener("board:refresh", ask);
+  }, [running]);
+  useEffect(() => {
+    if (!running) return undefined;
+    const timer = setInterval(async () => {
+      tick((count) => count + 1);
+      try {
+        const next = await api("/api/refresh?project=" + project);
+        setJob(next);
+        if (next.status === "done") onDone();
+        if (next.status === "failed") setError(next.error || "The refresh failed.");
+      } catch (problem) { /* the next poll tries again */ }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [running, project]);
+
+  const start = async () => {
+    setError("");
+    try { setJob(await api("/api/refresh", { project })); } catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const cancel = async () => { try { setJob(await api("/api/refresh/cancel", { project })); } catch (problem) { /* still running */ } };
+
+  if (!running) return html`<${React.Fragment}>
+    ${job.started && html`<button class="plain" onClick=${() => setShowLog(true)} title="What the last refresh did">Log</button>`}
+    <button class="primary" onClick=${() => setConfirming(true)} title=${"Run the ticket check again" + (job.next ? " with " + job.next.agent : "")}>↻ Refresh</button>
+    ${logWindow}
+    ${confirming && html`<div class="veil" onClick=${() => setConfirming(false)}>
+      <div class="modal ask" onClick=${stop}>
+        <b>Run the ticket check now?</b>
+        <p class="dim">
+          ${job.next ? job.next.agent : "The agent"} reads the tickets, the pull requests and git again in the background. It takes a few minutes and uses tokens.
+          ${job.next && html`<br />Model: ${job.next.model}, ${job.next.effort} effort · profile ${job.next.profile}`}
+          ${job.tokens && html`<br />Last run: ${used(job)}`}
+        </p>
+        <div class="row">
+          <span class="grow"></span>
+          <button onClick=${() => setConfirming(false)}>Not now</button>
+          <button class="primary" onClick=${() => { setConfirming(false); start(); }}>Run refresh</button>
+        </div>
+      </div>
+    </div>`}
+  <//>`;
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(job.started)) / 1000));
+  const clock = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  return html`<span class="running">
+    <span class="spin"></span>
+    <span>${job.steps[job.steps.length - 1]}…</span>
+    <span class="dim">${clock}</span>
+    <button class="small plain" onClick=${() => setShowLog(true)}>Log</button>
+    <button class="small plain" onClick=${() => setAsking(true)}>Cancel</button>
+    ${logWindow}
+    ${asking && html`<div class="veil" onClick=${() => setAsking(false)}>
+      <div class="modal ask" onClick=${stop}>
+        <b>Stop this refresh?</b>
+        <p class="dim">What it has read so far is thrown away. The board keeps the data from the last finished run.</p>
+        <div class="row">
+          <span class="grow"></span>
+          <button onClick=${() => setAsking(false)}>Keep running</button>
+          <button class="danger" onClick=${() => { setAsking(false); cancel(); }}>Stop refresh</button>
+        </div>
+      </div>
+    </div>`}
+  </span>`;
+}
+
+function App() {
+  const [projects, setProjects] = useState([]);
+  const [project, setProject] = useState(new URLSearchParams(location.search).get("project") || "");
+  const [state, setState] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [tab, setTab] = useState("board");
+  const [showAlerts, setShowAlerts] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [repo, setRepo] = useState("");
+  const search = React.useRef(null);
+  const clear = () => { setQuery(""); setRepo(""); };
+
+  useEffect(() => {
+    const key = (event) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName);
+      if (event.key === "Escape" && !document.querySelector(".veil")) { clear(); if (typing) event.target.blur(); return; }
+      if (typing || event.metaKey || event.ctrlKey || event.altKey || document.querySelector(".veil")) return;
+      if (event.key === "/") { event.preventDefault(); if (search.current) search.current.focus(); }
+      if (event.key === "r") window.dispatchEvent(new Event("board:refresh"));
+      if (event.key === "j" || event.key === "k") {
+        const items = [...document.querySelectorAll(".item")];
+        const at = items.indexOf(document.activeElement && document.activeElement.closest(".item"));
+        const next = items[Math.max(0, Math.min(items.length - 1, at + (event.key === "j" ? 1 : -1)))];
+        if (next) { next.focus(); next.scrollIntoView({ block: "nearest" }); }
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!project) return;
+    try {
+      const [next, past] = await Promise.all([api("/api/state?project=" + project), api("/api/history?project=" + project)]);
+      setState(next); setRows(past); setError("");
+    } catch (problem) { setError(String(problem.message || problem)); }
+  }, [project]);
+
+  useEffect(() => {
+    api("/api/projects").then((names) => { setProjects(names); if (!project && names.length) setProject(names[0]); })
+      .catch((problem) => setError(String(problem.message || problem)));
+  }, []);
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  useEffect(() => { if (project) history.replaceState(null, "", "?project=" + project); }, [project]);
+
+  // Dismiss and snooze take something off the board, so each asks first. Bringing one back does not.
+  const [pending, setPending] = useState(null);
+  useEffect(() => {
+    if (!pending) return undefined;
+    const key = (event) => { if (event.key === "Escape") setPending(null); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [pending]);
+  const decide = (action, key) => (action === "dismiss" || action === "snooze" ? setPending({ action, key }) : act(action, key));
+  const act = async (action, key) => {
+    const body = { project, action, key };
+    if (action === "snooze") body.until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    try { await api("/api/decide", body); await refresh(); } catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const dismissed = state ? state.decisions.dismissed || {} : {};
+  const alerts = state ? (state.mismatches || []).filter((item) => !dismissed[item.key]).length : 0;
+
+  return html`<${React.Fragment}>
+    <header>
+      <h1>Tickets</h1>
+      ${projects.length > 1
+        ? html`<select value=${project} onChange=${(event) => { setState(null); setProject(event.target.value); }}>
+            ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
+          </select>`
+        : html`<span class="dim">${project}</span>`}
+      <div class="tabs">
+        <button class=${tab === "board" ? "on" : ""} onClick=${() => setTab("board")}>Board</button>
+        <button class=${tab === "history" ? "on" : ""} onClick=${() => setTab("history")}>History</button>
+      </div>
+      <span class="grow"></span>
+      ${state && tab === "board" && html`<input class="search" type="search" ref=${search} value=${query} placeholder="Search   /"
+        aria-label="Search tickets" onInput=${(event) => setQuery(event.target.value)} />`}
+      ${state && html`<span class=${new Date(state.now) - new Date(state.at) > 4 * 3600000 ? "stale" : "dim"} title=${"Checked " + when(state.at)}>Checked ${since(state.at, state.now)}</span>`}
+      ${state && tab === "board" && html`<button class=${alerts ? "alert" : ""} onClick=${() => setShowAlerts(!showAlerts)}>
+        ${alerts ? "⚠ " + alerts + " mismatches" : "No mismatches"}
+      </button>`}
+      ${project && html`<${Refresh} project=${project} onDone=${refresh} setError=${setError} />`}
+    </header>
+    ${error && html`<p class="error">${error}</p>`}
+    ${pending && state && html`<div class="veil" onClick=${() => setPending(null)}>
+      <div class="modal ask" role="dialog" aria-modal="true" onClick=${stop}>
+        ${pending.action === "dismiss"
+          ? html`<b>Dismiss this mismatch?</b>
+              <p>${((state.mismatches || []).find((item) => item.key === pending.key) || {}).text || pending.key}</p>
+              <p class="dim">It stays hidden on later runs too. You can bring it back from the mismatches list.</p>`
+          : html`<b>Snooze ${pending.key} for a week?</b>
+              <p>${(state.tickets[pending.key] || {}).title}</p>
+              <p class="dim">It leaves the board for seven days. You can wake it from the Snoozed list under Not started.</p>`}
+        <div class="row">
+          <span class="grow"></span>
+          <button onClick=${() => setPending(null)}>Cancel</button>
+          <button class="primary" onClick=${() => { const { action, key } = pending; setPending(null); act(action, key); }}>${pending.action === "dismiss" ? "Dismiss" : "Snooze"}</button>
+        </div>
+      </div>
+    </div>`}
+    ${!projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
+    <${Filter.Provider} value=${{ repo, setRepo }}>
+      ${state && (tab === "board" ? html`<${Board} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} />` : html`<${History} rows=${rows} />`)}
+    <//>
+  <//>`;
+}
+
+createRoot(document.getElementById("root")).render(html`<${App} />`);
+</script>
+</body>
+</html>

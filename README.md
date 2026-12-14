@@ -1,0 +1,199 @@
+# Tickets board
+
+A morning check of every ticket you have in flight, run by the AI agent you already use.
+
+The agent reads your ticket tracker, your pull requests and your local git, cross-checks
+them, and answers one question: **what should I work on today?** The result is saved on
+your machine and shown on a small local board:
+
+- **Your move**, with today's top three numbered and the reason each comes first
+- **Waiting on others**, with who and for how long
+- **Not started** and **Done recently**
+- **Mismatches**, where the sources disagree (merged but the ticket is still "In Review",
+  a pull request with no reviewer, a branch that was never pushed)
+
+The check only reads. It never comments, changes a ticket or a pull request, pushes or commits.
+
+## What it works with
+
+| | Supported |
+| --- | --- |
+| Agents | Any agent that can read a file and run a shell command. Skills are installed for Claude Code, Codex, Cursor, Gemini CLI and OpenCode. |
+| Ticket tracker | Linear, through the agent's Linear connector or MCP server |
+| Pull requests | GitHub (`gh`), Azure DevOps (its MCP server) |
+| Board's Refresh button | Claude Code and Codex built in; any other agent by giving its command line |
+| System | macOS or Linux, Python 3.8 or newer, git |
+
+Nothing here talks to a tracker by itself. The agent does the reading with the tools you
+have already connected to it, so there are no API keys to store.
+
+## Set it up on a new computer
+
+1. Get the code and install it:
+
+   ```bash
+   git clone <this repository's URL> ~/tickets-board
+   ```
+
+   ```bash
+   ~/tickets-board/install.py
+   ```
+
+   The installer finds the agents on the machine and writes two skills (`tickets` and
+   `tickets-setup`) into each one's skills folder. It also links the `tickets` command into
+   `~/.local/bin` and creates the settings folder `~/.config/tickets-board`. It changes no
+   agent's own settings. `--agent codex` limits it to the agents you name, and
+   `--skills-dir PATH` adds any other folder an agent reads skills from.
+
+2. Connect the sources to your agent, if they are not connected yet:
+
+   - **Linear**: your agent's Linear connector or the Linear MCP server.
+   - **GitHub**: `gh auth login`.
+   - **Azure DevOps**: the `@azure-devops/mcp` server (see `examples/mcp.json`).
+
+   A source you leave out is skipped and listed on the board under "Could not check".
+
+3. Check the machine:
+
+   ```bash
+   tickets doctor
+   ```
+
+4. Open your agent in one of your project's repositories and ask for a ticket check:
+   `/tickets` where the agent has slash commands, otherwise "run the tickets skill".
+
+   On the first run it finds no project for the folder and asks four things: the folder
+   that holds the project's repositories, a short name, the ticket prefixes (`ABC` for
+   `ABC-123`), and where the pull requests live. It guesses each answer from the
+   repositories it finds. Then it runs the check and opens the board.
+
+5. Open the board: <http://localhost:4777>. To start it by hand:
+
+   ```bash
+   tickets board
+   ```
+
+   The board stops when the machine restarts; the same command starts it again.
+
+### An agent that has no skills folder
+
+Tell it:
+
+> Read `~/tickets-board/skills/tickets/SKILL.md` and follow it.
+
+That is all the installer's skills do, so this works with any agent.
+
+## The board
+
+- Click a card for what happened last, the next step, the pull request links and a prompt
+  that continues the ticket.
+- Click a repository label to show only that repository. `/` searches.
+- **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
+  for a week. Both ask first, and both can be undone from the board.
+- **History** lists every stage change the check has seen.
+- Keys: `j` `k` move, `Enter` opens, `/` searches, `r` refreshes, `Esc` clears.
+
+The page loads React from `esm.sh`, so it needs an internet connection. It is served on
+`127.0.0.1` only and refuses requests from other sites.
+
+## The Refresh button
+
+Refresh runs the whole check again in the background, with an agent's command line, and
+shows its log and token use. It asks before it starts. `~/.config/tickets-board/board.json`
+says which agent runs:
+
+```json
+{
+  "agent": "claude",
+  "model": "sonnet",
+  "effort": "medium",
+  "timeout_minutes": 25
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `agent` | `claude`, `codex`, or any name when `command` is given |
+| `binary` | Path to the agent's program, when it is not on the `PATH` |
+| `model`, `effort` | Passed to the agent. A small model at medium effort is enough for this job. |
+| `profile_dir` | A second profile to run as: sets `CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex |
+| `mcp_config` | Claude Code only: an MCP config file for the run, default `mcp.json` in the settings folder when it exists |
+| `allowed_tools` | Claude Code only: more tool names the run may use, for a tracker tool under another name |
+| `command` | Any other agent: its command line as a list. `{prompt}` is replaced by the instructions; without it they are sent on standard input. `{project}` and `{cwd}` are also replaced. |
+| `chat_links` | `claude` shows buttons that open the Claude desktop app, `none` hides them. Default: on when `agent` is `claude`. |
+| `timeout_minutes` | The run is stopped after this long |
+
+`examples/` has a starting file for Claude Code, Codex and a custom command.
+
+**What the run may do.** With Claude Code it gets an allowlist: read files, run `tickets`
+and read-only `gh`, read Linear and Azure DevOps, and write only its own run file. Anything
+else is refused, and the log shows what was refused. With Codex it runs in the
+`workspace-write` sandbox with the network on. With a custom command, what the agent may do
+is whatever that command line allows: give it the narrowest mode the agent has. In every
+case the instructions tell it to only read.
+
+**What has been tested.** Claude Code runs the refresh end to end. The Codex command line
+starts and its output is parsed, but a full check with Codex has not been run yet. Other
+agents go through `command`; their output is shown in the log line by line, without token
+counts.
+
+## Where things are kept
+
+| | |
+| --- | --- |
+| Code | this repository |
+| Settings and saved runs | `~/.config/tickets-board` (`projects.json`, `board.json`, `state-<project>.json`, `history-<project>.jsonl`) |
+| Run files and refresh logs | `~/.cache/tickets-board` |
+
+`TICKETS_HOME`, `TICKETS_CACHE`, `TICKET_PROJECTS_FILE` and `TICKETS_BOARD_PORT` move any
+of them. Nothing personal is stored in the repository, and its `.gitignore` refuses the
+settings files in case one is copied in.
+
+`examples/projects.json` shows the projects file. It is normally written by the
+`tickets-setup` skill; `deploy_branches` is the one thing to add by hand, for a repository
+that deploys by merging into a branch. Other repositories are read by tag: a merge commit
+inside a `stg-*` tag is on staging, inside a `prd-*` tag on production.
+
+A plan counts as written when a file named after the ticket is in
+`.ai-assisted-engineering/plans/active/` of a repository.
+
+## Updating
+
+```bash
+git -C ~/tickets-board pull
+```
+
+```bash
+~/tickets-board/install.py
+```
+
+The board picks up a new page on reload. Restart it after an update that changes the
+server (stop the `tickets serve` process, then `tickets board`).
+
+## Removing it
+
+```bash
+~/tickets-board/install.py --uninstall
+```
+
+This removes the skills and the `tickets` link. Your settings and saved runs stay in
+`~/.config/tickets-board`; delete that folder to remove them too.
+
+## Claude desktop app extras
+
+Optional: chat titles that follow the ticket's stage, and buttons that open a chat from
+the board. See [integrations/claude/README.md](integrations/claude/README.md).
+
+## Layout
+
+```
+bin/tickets          the one command the skills call
+tickets/gather.py    git facts per ticket, and project setup
+tickets/stage.py     where a ticket stands in git
+tickets/state.py     saved runs, the board's server, the headless refresh
+tickets/board/       the board page (one file, no build step)
+skills/              the instructions the agent follows
+integrations/claude/ optional Claude desktop app extras
+examples/            starting settings files
+install.py           installs the skills for the agents on this machine
+```

@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""tickets: the one command the skills call.
+
+  tickets gather --which [--project NAME]     which project this folder belongs to
+  tickets gather [--project NAME] [ID ...]    git facts for those tickets
+  tickets gather --add NAME --root PATH ...   save a project
+  tickets state show|save|dismiss|restore|snooze|wake --project NAME ...
+  tickets board                               start the board if needed, print its address
+  tickets serve                               run the board in this terminal
+  tickets doctor                              check what this machine has and lacks
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+CODE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "tickets")
+sys.path.insert(0, CODE)
+
+
+def doctor():
+    import paths
+    import state
+    config = state.board_config()
+    binary = os.path.expanduser(config.get("binary") or (config["command"][0] if config.get("command") else config["agent"]))
+    projects = {}
+    try:
+        with open(paths.projects_file()) as handle:
+            projects = json.load(handle).get("projects", {})
+    except (OSError, ValueError):
+        pass
+    rows = [
+        ("python", sys.version.split()[0], sys.version_info >= (3, 8)),
+        ("git", shutil.which("git") or "missing", bool(shutil.which("git"))),
+        ("gh (GitHub pull requests, optional)", shutil.which("gh") or "not installed", True),
+        ("settings folder", paths.HOME, os.path.isdir(paths.HOME)),
+        ("projects file", "%s (%d projects)" % (paths.projects_file(), len(projects)), bool(projects)),
+        ("refresh agent", "%s: %s" % (config["label"], shutil.which(binary) or binary + " not found"), bool(shutil.which(binary))),
+        ("board", state.URL + (" (running)" if state.running() else " (not running; start it with: tickets board)"), True),
+    ]
+    for name, value, fine in rows:
+        print("%s %-38s %s" % ("ok " if fine else "!! ", name, value))
+    return 0 if all(fine for _, _, fine in rows) else 1
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    name, rest = args[0], args[1:]
+    if name == "doctor":
+        return doctor()
+    if name == "gather":
+        script = [os.path.join(CODE, "gather.py")] + rest
+    elif name == "state":
+        script = [os.path.join(CODE, "state.py")] + rest
+    elif name == "board":
+        script = [os.path.join(CODE, "state.py"), "serve", "--ensure"]
+    elif name == "serve":
+        script = [os.path.join(CODE, "state.py"), "serve"]
+    else:
+        sys.stderr.write("tickets: unknown command '%s'\n\n%s\n" % (name, __doc__.strip()))
+        return 2
+    return subprocess.call([sys.executable] + script)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

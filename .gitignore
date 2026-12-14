@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.DS_Store
+# Settings and saved runs live in ~/.config/tickets-board, never here.
+state-*.json
+history-*.jsonl
+board.json
+mcp.json
+projects.json
+!examples/*.json
