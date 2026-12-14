@@ -9,6 +9,7 @@
   tickets board                               start the board if needed, print its address
   tickets stop                                stop the board
   tickets serve                               run the board in this terminal
+  tickets autostart on|off|status             macOS: start the board at login, with a menu bar icon
   tickets doctor                              check what this machine has and lacks
 """
 import json
@@ -45,6 +46,10 @@ def doctor():
         ("refresh settings", "model %s, effort %s, profile %s" % (config.get("model") or "default", config.get("effort") or "default", config.get("profile_dir") or "default"), True),
         ("board", state.URL + (" (running)" if state.running() else " (not running; start it with: tickets board)"), True),
     ]
+    if sys.platform == "darwin":
+        import autostart
+        rows.append(("autostart", "on" + ("" if autostart.loaded(autostart.MENU) else ", menu bar icon off")
+                     if autostart.loaded(autostart.BOARD) else "off (turn it on with: tickets autostart on)", True))
     for name, value, fine in rows:
         print("%s %-38s %s" % ({True: "ok ", False: "!! ", None: ".. "}[fine], name, value))
     return 1 if any(fine is False for _, _, fine in rows) else 0
@@ -70,6 +75,8 @@ def main():
         script = [os.path.join(CODE, "state.py"), "serve"]
     elif name == "stop":
         script = [os.path.join(CODE, "state.py"), "stop"] + rest
+    elif name == "autostart":
+        script = [os.path.join(CODE, "autostart.py")] + rest
     else:
         sys.stderr.write("tickets: unknown command '%s'\n\n%s\n" % (name, __doc__.strip()))
         return 2

@@ -234,7 +234,9 @@ Tell the person, briefly:
 - which agents got the skills, and that a restart of the agent makes `/tickets` appear;
 - each source: working, needs a sign-in or restart, or left out;
 - what the Refresh button runs, or that it is not set up;
-- the board's address, and that `tickets board` starts it again after a reboot;
+- the board's address, and that `tickets board` starts it again after a reboot. On a Mac,
+  offer `tickets autostart on` (the board starts at login, with a menu bar icon), and run
+  it only if the person says yes, since it adds two login items;
 - today's focus from the first check; or, if the check could not run, why, and that the
   board stays empty until one does;
 - anything that failed, with the output.

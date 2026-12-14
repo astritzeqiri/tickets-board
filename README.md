@@ -90,7 +90,8 @@ have already connected to it, so there are no API keys to store.
    ```
 
    The board stops when the machine restarts; the same command starts it again, and
-   `tickets stop` stops it.
+   `tickets stop` stops it. On a Mac it can start by itself: see
+   [Starting at login](#starting-at-login-macos).
 
 ### An agent that has no skills folder
 
@@ -118,6 +119,39 @@ That is all the installer's skills do, so this works with any agent.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
 `127.0.0.1` only and refuses requests from other sites.
+
+## Starting at login (macOS)
+
+```bash
+tickets autostart on
+```
+
+From then on macOS starts the board when you log in, and starts it again if it ever
+quits. A ticket icon in the menu bar shows how it is doing:
+
+| Dot | Meaning |
+| --- | --- |
+| Green | The board is running |
+| Orange | A refresh is running |
+| Red | The board does not answer |
+
+The icon's menu opens the board, restarts it, or starts it when it is down. "Hide this
+icon" removes the icon until the next login; the board keeps running.
+
+- `tickets autostart status` says what is set up and what is running.
+- `tickets autostart off` stops the board and the icon and removes both login items.
+- While autostart is on, `tickets stop` is a restart, since macOS starts the board again.
+- The board's output goes to `~/.cache/tickets-board/board.log`.
+
+It writes two files into `~/Library/LaunchAgents` and nothing else. The first time, macOS
+shows a "Background Items Added" notice; that is this. The icon is a small Swift program
+built on your machine from [integrations/macos](integrations/macos), which needs Apple's
+Command Line Tools (`xcode-select --install`). Without them the board still starts at
+login and the icon is left out.
+
+A login item does not see your shell's settings, so `autostart on` saves the `PATH` of
+the terminal it ran in, for the Refresh button to find your agent, `gh` and `npx`. Run it
+again after you install one of those somewhere new.
 
 ## Chats about a ticket
 
@@ -219,7 +253,8 @@ git -C ~/tickets-board pull
 ```
 
 The board picks up a new page on reload. Restart it after an update that changes the
-server: `tickets stop`, then `tickets board`.
+server: `tickets stop`, then `tickets board`. With autostart on, `tickets stop` alone
+restarts it, and `tickets autostart on` rebuilds the menu bar icon when it changed.
 
 ## Removing it
 
@@ -227,7 +262,7 @@ server: `tickets stop`, then `tickets board`.
 ~/tickets-board/install.py --uninstall
 ```
 
-This removes the skills and the `tickets` link. Your settings and saved runs stay in
+This removes the skills, the `tickets` link and, on a Mac, the login items. Your settings and saved runs stay in
 `~/.config/tickets-board`; delete that folder to remove them too.
 
 ## Claude desktop app extras
@@ -245,7 +280,9 @@ tickets/state.py     saved runs, the board's server, the headless refresh
 tickets/chats.py     finds the chats about each ticket in the agents' saved sessions
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
+tickets/autostart.py macOS: start the board at login
 integrations/claude/ optional Claude desktop app extras
+integrations/macos/  the menu bar icon (Swift, built by `tickets autostart on`)
 examples/            starting settings files
 install.py           installs the skills for the agents on this machine
 SETUP.md             the setup guide an agent follows

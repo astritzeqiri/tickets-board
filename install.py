@@ -120,6 +120,15 @@ def main():
     if args.uninstall:
         for _, root in roots:
             remove_skills(root)
+        if sys.platform == "darwin":
+            import autostart
+            if any(os.path.exists(autostart.plist_path(label)) for label in (autostart.BOARD, autostart.MENU)):
+                import subprocess
+                if subprocess.call([sys.executable, os.path.join(REPO, "tickets", "autostart.py"), "off"],
+                                   stdout=subprocess.DEVNULL) == 0:
+                    print("  removed the login items (autostart)")
+                else:
+                    print("  the login items are still there: run `%s autostart off` when no refresh is running" % paths.BIN)
         link_command(remove=True)
         print("Settings and saved runs are still in %s." % paths.HOME)
         return 0

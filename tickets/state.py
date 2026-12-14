@@ -785,7 +785,9 @@ class Board(BaseHTTPRequestHandler):
                 with open(os.path.join(HERE, "board", "index.html"), "rb") as handle:  # read each time, so an update shows on reload
                     return self.send(200, handle.read(), "text/html")
             if url.path == "/api/ping":
-                return self.send(200, {"tickets_board": True})
+                with JOBS_LOCK:
+                    refreshing = sorted(name for name, job in JOBS.items() if job["status"] == "running")
+                return self.send(200, {"tickets_board": True, "refreshing": refreshing})
             if url.path == "/api/projects":
                 return self.send(200, projects())
             if url.path == "/api/state":
@@ -856,20 +858,24 @@ def pid_file():
     return os.path.join(paths.CACHE, "board-%d.pid" % PORT)
 
 
+def busy():
+    """The projects a refresh is running for, asked of the board on this port."""
+    try:
+        with urllib.request.urlopen(URL + "/api/ping", timeout=2) as response:
+            return list(json.load(response).get("refreshing") or [])
+    except Exception:
+        return []
+
+
 def stop(force):
     """Stop the board on this port. Refuses while a refresh runs, since stopping would end it."""
     if not running():
         return {"board": URL, "running": False}
-    busy = []
-    for project in projects():
-        try:
-            with urllib.request.urlopen("%s/api/refresh?project=%s" % (URL, project), timeout=2) as response:
-                if json.load(response).get("status") == "running":
-                    busy.append(project)
-        except Exception:
-            pass
-    if busy and not force:
-        return {"error": "a refresh is running for %s; wait for it, or pass --force to end it" % ", ".join(busy)}
+    refreshing = busy()
+    if refreshing and not force:
+        return {"error": "a refresh is running for %s; wait for it, or pass --force to end it" % ", ".join(refreshing)}
+    import autostart
+    kept = autostart.loaded(autostart.BOARD)
     try:
         with open(pid_file()) as handle:
             os.kill(int(handle.read().strip()), 15)
@@ -879,6 +885,14 @@ def stop(force):
         time.sleep(0.1)
         if not running():
             break
+    if kept:
+        # macOS keeps the board running, so stopping it is a restart.
+        for _ in range(150):
+            if running():
+                break
+            time.sleep(0.1)
+        return {"board": URL, "running": running(), "restarted": True,
+                "note": "autostart is on, so macOS started the board again; `tickets autostart off` stops it for good"}
     return {"board": URL, "running": running()}
 
 
