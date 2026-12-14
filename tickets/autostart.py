@@ -45,6 +45,14 @@ def loaded(label):
     return subprocess.run(["launchctl", "print", "%s/%s" % (domain(), label)], **QUIET).returncode == 0
 
 
+def alive(label):
+    """True when the job's program is running now. A job stays loaded after its program quits."""
+    if sys.platform != "darwin":
+        return False
+    done = subprocess.run(["launchctl", "print", "%s/%s" % (domain(), label)], capture_output=True, text=True)
+    return done.returncode == 0 and any(line.strip().startswith("pid = ") for line in done.stdout.splitlines())
+
+
 def environment():
     # A login item gets a bare PATH, and the Refresh button needs the agent, gh and npx: pass ours on.
     values = {"PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")}
@@ -74,6 +82,8 @@ def load(label, job):
     except (OSError, ValueError):
         same = False
     if same and loaded(label):
+        if not alive(label):  # hidden or quit: start it again
+            subprocess.run(["launchctl", "kickstart", "%s/%s" % (domain(), label)], **QUIET)
         return None
     unload(label)
     os.makedirs(AGENTS, exist_ok=True)
@@ -101,7 +111,7 @@ def build_helper():
 
 def status(extra=None):
     import state
-    helper = "running" if loaded(MENU) else "off"
+    helper = "running" if alive(MENU) else "hidden (tickets autostart on shows it again)" if loaded(MENU) else "off"
     answer = {"autostart": os.path.exists(plist_path(BOARD)), "kept_running_by_macos": loaded(BOARD),
               "board": state.URL, "board_running": state.running(), "menu_bar_icon": helper,
               "log": os.path.join(paths.CACHE, "board.log")}
