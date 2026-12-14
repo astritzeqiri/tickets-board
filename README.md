@@ -102,8 +102,10 @@ That is all the installer's skills do, so this works with any agent.
 
 ## The board
 
-- Click a card for what happened last, the next step, the pull request links and a prompt
-  that continues the ticket.
+- Click a card for what happened last, the next step and the pull request links.
+- **New chat** is a menu of the agents on the machine. Claude and Codex open their app
+  with the prompt filled in and the ticket's repository chosen; neither sends the prompt
+  for you. A terminal agent's entry copies the command that starts it in that folder.
 - Each card lists the chats about its ticket, from every agent (see below).
 - Click a repository label to show only that repository. `/` searches.
 - **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
@@ -166,7 +168,7 @@ says which agent runs:
 | `allowed_tools` | Claude Code only: more tool names the run may use. Needed when the tracker's server is not named `linear` or `azure-devops`, for example `"mcp__mytracker__list_issues"` |
 | `command` | Any other agent: its command line as a list. `{prompt}` is replaced by the instructions; without it they are sent on standard input. `{project}` and `{cwd}` are also replaced. |
 | `claude_app_dirs` | Extra Claude desktop app data folders to look for chats in |
-| `chat_links` | `claude` shows buttons that open the Claude desktop app, `none` hides them. Default: on when `agent` is `claude`. |
+| `new_chat` | What the **New chat** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
 | `timeout_minutes` | The run is stopped after this long |
 
 `examples/` has a starting file for Claude Code, Codex and a custom command.

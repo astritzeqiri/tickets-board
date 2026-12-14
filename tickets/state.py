@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -207,7 +208,13 @@ def folders(project, state):
             root = os.path.expanduser(json.load(handle)["projects"][project]["root"])
     except (OSError, ValueError, KeyError):
         pass
-    fallback = state.get("folder") or root
+    # A check can be run from anywhere with --project, so its folder counts only inside the project.
+    ran_in = state.get("folder")
+    if root and isinstance(ran_in, str):
+        real, top = os.path.realpath(ran_in), os.path.realpath(root)
+        if real != top and not real.startswith(top + os.sep):
+            ran_in = None
+    fallback = ran_in or root
     for ticket in state["tickets"].values():
         repo = ticket.get("repo")
         path = os.path.join(root, repo) if root and isinstance(repo, str) and NAME.match(repo.lower()) else None
@@ -272,7 +279,7 @@ End with one line saying how many tickets were saved and what changed."""
 
 DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "effort": None,
             "profile_dir": None, "mcp_config": None, "allowed_tools": [], "timeout_minutes": 25,
-            "chat_links": "auto"}
+            "new_chat": None, "chat_links": "auto"}
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 
 
@@ -296,10 +303,36 @@ def board_config():
     return config
 
 
-def chat_links(config):
-    """Whether the board may offer links that open the Claude desktop app."""
-    wanted = config.get("chat_links")
-    return "claude" if wanted == "claude" or (wanted == "auto" and config["agent"] == "claude") else "none"
+# What the board's New chat menu can start a ticket's chat with. An app is opened by its own link,
+# with the prompt filled in and the ticket's folder chosen; a terminal agent gets a command to paste.
+STARTERS = [
+    {"id": "claude", "label": "Claude", "kind": "app", "mark": "claude"},
+    {"id": "codex", "label": "Codex", "kind": "app", "mark": "codex"},
+    {"id": "claude-code", "label": "Claude Code", "kind": "terminal", "mark": "claude", "command": "claude"},
+    {"id": "codex-cli", "label": "Codex", "kind": "terminal", "mark": "codex", "command": "codex"},
+    {"id": "cursor-agent", "label": "Cursor agent", "kind": "terminal", "mark": "cursor", "command": "cursor-agent"},
+]
+APPS = {
+    "claude": ("/Applications/Claude.app", "~/Applications/Claude.app", "~/.config/Claude"),
+    "codex": ("/Applications/Codex.app", "/Applications/ChatGPT.app", "~/Applications/Codex.app"),
+}
+
+
+def starters(config):
+    """The New chat menu: what "new_chat" in board.json lists, else what is installed on this machine."""
+    wanted = config.get("new_chat")
+    if isinstance(wanted, list):
+        return [one for name in wanted for one in STARTERS if one["id"] == name]
+    found = []
+    for one in STARTERS:
+        if one["kind"] == "app":
+            places = list(APPS[one["id"]]) + (list(config.get("claude_app_dirs") or []) if one["id"] == "claude" else [])
+            here = config.get("chat_links") != "none" and any(os.path.exists(os.path.expanduser(place)) for place in places)
+        else:
+            here = bool(shutil.which(one["command"]))
+        if here:
+            found.append(one)
+    return found
 
 
 def rule_path(path):
@@ -652,7 +685,7 @@ class Board(BaseHTTPRequestHandler):
                 folders(project, state)
                 attach_chats(project, state)
                 state["now"] = now()
-                state["chat_links"] = chat_links(board_config())
+                state["starters"] = starters(board_config())
                 return self.send(200, state)
             if url.path == "/api/refresh":
                 project = check_name(query.get("project", [""])[0])
