@@ -35,6 +35,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import paths  # noqa: E402
+import chats as chat_finder  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PORT = int(os.environ.get("TICKETS_BOARD_PORT", "4777"))
@@ -213,6 +214,29 @@ def folders(project, state):
         ticket["folder"] = path if path and os.path.isdir(path) else fallback
 
 
+CHATS = {}
+
+
+def attach_chats(project, state):
+    """Each ticket's chats, read from the agents' saved sessions and kept for half a minute."""
+    kept = CHATS.get(project)
+    if not kept or time.time() - kept[0] > 30:
+        try:
+            kept = (time.time(), chat_finder.for_project(project))
+        except Exception as error:
+            kept = (time.time(), {"chats": {}, "sources": {"all": "could not read: %s" % error}})
+        CHATS[project] = kept
+    found = kept[1]
+    for ticket_id, ticket in state["tickets"].items():
+        rows = list(found["chats"].get(ticket_id, []))
+        saved = ticket.get("chat") or {}
+        # A link an agent saved with the run is kept when the finder has nothing for the ticket.
+        if not rows and isinstance(saved.get("link"), str):
+            rows = [{"agent": "claude", "title": saved.get("title") or ticket_id, "link": saved["link"], "by": "saved"}]
+        ticket["chats"] = rows
+    state["chat_sources"] = found["sources"]
+
+
 def projects():
     names = []
     try:
@@ -235,7 +259,7 @@ SKILL = os.path.join(paths.REPO, "skills", "tickets", "SKILL.md")
 PROMPT = """Read {skill} and run that ticket check for the project "{project}". Wherever it says `tickets`, run {bin} (pass --project {project} to `gather`).
 
 You were started by the Refresh button of the tickets board and run headless. Nobody can answer you, so never ask a question: decide and go on. Differences from the skill as written:
-- Skip the Chats source and the chat-titles step. Keep each ticket's "chat" from the last saved state when it has one: read {state_file} for it.
+- Skip the chat-titles step. For the Chats source use only `{bin} chats --project {project}`.
 - Use whichever tools this agent has for the ticket tracker and the pull requests; their names may carry a prefix here.
 - Remember this run: write the run JSON to {run_file}, then save it with: {bin} state save --project {project} --file {run_file}
 - The board is already running. Do not start it or open it.
@@ -626,6 +650,7 @@ class Board(BaseHTTPRequestHandler):
                 project = query.get("project", [""])[0]
                 state = load(project)
                 folders(project, state)
+                attach_chats(project, state)
                 state["now"] = now()
                 state["chat_links"] = chat_links(board_config())
                 return self.send(200, state)

@@ -39,8 +39,12 @@ It does nothing outside the desktop app, and it never fails a turn.
 With `"agent": "claude"` in `board.json` (or `"chat_links": "claude"` with any agent), the
 board's **New chat** button opens the Claude desktop app on a new session in the ticket's
 repository with the prompt filled in. The app asks before it uses the folder and never
-sends the prompt by itself. **Open chat** appears on a ticket once a check run inside the
-desktop app has matched a chat to it.
+sends the prompt by itself.
+
+**Open chat** needs no setting: the board finds the app's chats itself (see "Chats about a
+ticket" in the main README). If you start the app with its own data folder, list that
+folder under `claude_app_dirs` in `board.json`. With two copies of the app installed, the
+link opens in whichever one the system hands `claude://` links to.
 
 ## Azure DevOps in the headless refresh
 

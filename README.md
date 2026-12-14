@@ -104,6 +104,7 @@ That is all the installer's skills do, so this works with any agent.
 
 - Click a card for what happened last, the next step, the pull request links and a prompt
   that continues the ticket.
+- Each card lists the chats about its ticket, from every agent (see below).
 - Click a repository label to show only that repository. `/` searches.
 - **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
   for a week. Both ask first, and both can be undone from the board.
@@ -112,6 +113,32 @@ That is all the installer's skills do, so this works with any agent.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
 `127.0.0.1` only and refuses requests from other sites.
+
+## Chats about a ticket
+
+The board finds the chats itself, by reading what each agent saves on this machine. No
+agent is asked, nothing leaves the computer, and it works for a chat you had last week in
+another agent. A chat belongs to a ticket when it was started inside the project's folder
+and the ticket's id is in its title (or in its folder's name, or, for a titled chat, in its
+branch). So name a chat after its ticket and it shows up.
+
+| Agent | Read from | On the board |
+| --- | --- | --- |
+| Claude desktop app | its `claude-code-sessions` records | **Open chat** opens it in the app |
+| Claude Code in a terminal | `~/.claude/projects` | copies `claude --resume <id>` |
+| Codex | `~/.codex/session_index.jsonl` and `sessions/` | copies `codex resume <id>` |
+| Cursor | `~/.cursor/chats` | copies `cursor-agent --resume <id>`; matched by folder name only, as its records carry no title |
+
+Only the Claude desktop app has a link that opens one chat. For the others the button
+copies the command, with the folder, to paste into a terminal.
+
+These are the agents' private formats, not a published interface, so an update to an agent
+can break its reader. Each reader fails on its own: the board then shows no chats for that
+agent and carries on. `tickets chats` prints what was found and what each reader said.
+
+A Claude desktop app started with its own data folder (`--user-data-dir`) is found when
+that folder is listed in `board.json`: `"claude_app_dirs": ["~/ClaudeProfiles/work"]`.
+Claude Code sessions of a second profile are found through `profile_dir`.
 
 ## The Refresh button
 
@@ -137,6 +164,7 @@ says which agent runs:
 | `mcp_config` | Claude Code only: an MCP config file for the run. Default: `mcp.json` in the settings folder, when that file exists |
 | `allowed_tools` | Claude Code only: more tool names the run may use. Needed when the tracker's server is not named `linear` or `azure-devops`, for example `"mcp__mytracker__list_issues"` |
 | `command` | Any other agent: its command line as a list. `{prompt}` is replaced by the instructions; without it they are sent on standard input. `{project}` and `{cwd}` are also replaced. |
+| `claude_app_dirs` | Extra Claude desktop app data folders to look for chats in |
 | `chat_links` | `claude` shows buttons that open the Claude desktop app, `none` hides them. Default: on when `agent` is `claude`. |
 | `timeout_minutes` | The run is stopped after this long |
 
@@ -208,6 +236,7 @@ bin/tickets          the one command the skills call
 tickets/gather.py    git facts per ticket, and project setup
 tickets/stage.py     where a ticket stands in git
 tickets/state.py     saved runs, the board's server, the headless refresh
+tickets/chats.py     finds the chats about each ticket in the agents' saved sessions
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
 integrations/claude/ optional Claude desktop app extras

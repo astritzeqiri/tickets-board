@@ -163,6 +163,10 @@ person asked for:
 
 The README's table explains every key. Leave a key out to get its default.
 
+If the person starts the Claude desktop app with its own data folder (a `--user-data-dir`
+option in their shortcut or alias), add that folder as `"claude_app_dirs": ["<folder>"]`
+so the board can find that app's chats. Ask; do not search their disk for it.
+
 **The headless run is a separate process.** It has only the sources saved in that agent's
 own configuration, not the ones of your current session. Check what it will see:
 

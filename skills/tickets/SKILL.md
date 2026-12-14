@@ -49,7 +49,13 @@ tickets state show --project <project>
 
 It prints when the last run was, and per ticket what that run saw: stage, whose move, who it waits on and since when, its parent, and `seen` (Linear's `updatedAt`, the newest comment's time, the pull request's votes and open threads). It also prints the user's decisions: `dismissed` mismatch keys and `snoozed` tickets with the date they wake. `at: null` means no run has been saved yet.
 
-**Chats (Claude desktop app only).** When the session has `mcp__ccd_session_mgmt__list_sessions`, call it (limit 60). Keep the chats whose `cwd` is inside the project's root, and match a chat to a ticket by the id in its title. Every other agent skips this, and it is not a source that "could not be checked".
+**Chats.** The chats about each ticket, whichever agent they were had with, are read from the agents' own saved sessions on this machine:
+
+```bash
+tickets chats --project <project>
+```
+
+It prints, per ticket, the chats started inside the project's folder that name the ticket (newest first), each with its `agent`, its `title`, and either a `link` that opens it (Claude desktop app) or the `resume` command for a terminal agent. `sources` says what each agent's records gave; one that reads "could not read" goes under **Could not check**. Use the list for the chat links in the report and for the ⏳ rule in step 3. Do not put chats in the run you save: the board reads them itself.
 
 **Pull requests, Azure DevOps.** For each entry in the project's `azure_devops`: the Azure DevOps MCP server's `repo_pull_request` with `action: list`, the entry's `project` and `repository` (as `repositoryId`), `created_by_me: true`, `status: Active`. Then the same with `status: Completed`, `top: 10`, to catch what merged since the last run. If a call hangs or fails, say so in the report and carry on with git. Skip this source when the list is empty.
 
@@ -113,7 +119,7 @@ Report each of these that is true, one line each, naming the ticket and both fac
 
 ## 6. Chat titles (Claude desktop app only)
 
-Skip this step unless the Chats source in step 1 was read. For each ticket chat whose icon is wrong, rename it with `mcp__ccd_session_mgmt__set_session_title` to `<icon> <TICKET>: <description>`, keeping its description. This run was asked for by the user, so other chats may be renamed here. Skip chats that are not about one ticket.
+Skip this step unless the session has `mcp__ccd_session_mgmt__list_sessions` and `mcp__ccd_session_mgmt__set_session_title`, which only the Claude desktop app has. List the sessions (limit 60), keep the ones whose `cwd` is inside the project's root, and match a chat to a ticket by the id in its title. For each ticket chat whose icon is wrong, rename it with `mcp__ccd_session_mgmt__set_session_title` to `<icon> <TICKET>: <description>`, keeping its description. This run was asked for by the user, so other chats may be renamed here. Skip chats that are not about one ticket.
 
 ## 7. Remember this run
 
@@ -138,7 +144,6 @@ tickets state save --project <project> --file run.json
    "last": "what happened last", "next": "the next step",
    "waiting_on": "who, when move is theirs", "parent": "ABC-0", "new": true,
    "links": [{"label": "PR 123", "url": "..."}],
-   "chat": {"title": "...", "link": "<the chat's `link` from list_sessions; leave `chat` out when there is none>"},
    "prompt": "a prompt that continues this ticket",
    "repo": "api", "branch": "abc-1",
    "created": "<Linear's createdAt>",
@@ -186,6 +191,6 @@ Plain prose and short tables, no preamble. In this order, leaving out any sectio
 6. **Mismatches**: the lines from step 5.
 7. **Could not check**: any source that failed or was skipped.
 
-Link a ticket to Linear and a pull request to its page; in the Claude desktop app, link a chat as `[title](#local_<id>)`. One line per ticket: a detail that does not change what the user does today stays out.
+Link a ticket to Linear and a pull request to its page; in the Claude desktop app, link a chat as `[title](#local_<id>)`, where `local_<id>` is the end of its `link`; elsewhere give a chat's `resume` command only when the user asks for it. One line per ticket: a detail that does not change what the user does today stays out.
 
 A sub-issue goes directly under its parent when both are in the report, in the parent's section, with `↳` before its id and its own stage icon; it does not get a row of its own elsewhere. A sub-issue that waits on its parent (a check to run after the parent merges) is not "Not started" work to pick up: say what it waits for. When the parent is not in the report, name it in the sub-issue's line.
