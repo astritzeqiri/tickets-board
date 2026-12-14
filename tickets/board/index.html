@@ -43,6 +43,15 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 button.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); border-color: var(--text); white-space: nowrap; }
 button.start:hover { opacity: .85; }
+.mini { padding: 3px 6px !important; flex: none; }
+/* In a narrow column the chat button keeps its icon and drops its words, so the card's top line stays one line. */
+.col { container-type: inline-size; }
+@container (max-width: 420px) {
+  .head .start, .head button.small { padding: 3px 6px; flex: none; }
+  .head .start .label, .head button.small .label { display: none; }
+  .head .start .mark, .head button.small .mark { margin-right: 0; }
+}
+.mini .mark { margin-right: 0; }
 a.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); white-space: nowrap; }
 a.start:hover { text-decoration: none; opacity: .85; }
 button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
@@ -287,19 +296,21 @@ const AGENTS = { claude: ["Claude", "claude"], "claude-code": ["Claude Code", "c
 
 // One chat about a ticket, found in an agent's saved sessions. The Claude desktop app has a link
 // that opens the chat, and so does the Codex app. A terminal session has none, so its button copies the command that resumes it.
-function Chat({ chat, primary }) {
+function Chat({ chat, primary, compact }) {
   const [done, setDone] = useState(false);
   const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];
   const link = safe(chat.link);
   if (link) {
-    return html`<a class=${primary ? "start" : ""} href=${link} onClick=${stop} title=${name + ": " + chat.title}>
-      <${Mark} kind=${mark} />${primary ? "Open chat" : chat.title}</a>`;
+    return html`<a class=${primary ? "start" + (compact ? " mini" : "") : ""} href=${link} onClick=${stop}
+      title=${(compact ? "Open chat · " : "") + name + ": " + chat.title} aria-label=${compact ? "Open the chat in " + name : null}>
+      <${Mark} kind=${mark} />${compact ? "" : primary ? html`<span class="label">Open chat</span>` : chat.title}</a>`;
   }
   if (typeof chat.resume !== "string") return null;
   const command = (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume;
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
-  return html`<button class=${primary ? "small" : "small plain"} onClick=${copy} title=${name + ": " + chat.title + "\nCopies: " + command}>
-    <${Mark} kind=${mark} />${done ? "Resume command copied" : primary ? "Resume in " + name : chat.title}</button>`;
+  return html`<button class=${(primary ? "small" : "small plain") + (compact ? " mini" : "")} onClick=${copy}
+    title=${name + ": " + chat.title + "\nCopies: " + command} aria-label=${compact ? "Copy the command that resumes the chat in " + name : null}>
+    <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label">Resume in ${name}</span>` : chat.title}</button>`;
 }
 
 // One ticket: a short summary that opens to the detail and the actions.
@@ -331,9 +342,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
       ${!sub && html`<span class="grow"></span>`}
       ${flags.length > 0 && html`<span class="pill high" title=${flags.map((flag) => flag.text).join("\n")}>⚠ ${flags.length === 1 ? "Mismatch" : flags.length + " mismatches"}</span>`}
       <${Repo} name=${ticket.repo} />
-      ${action && ticket.mine !== false && (chats.length
-        ? html`<${Chat} chat=${chats[0]} primary />`
-        : html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} />`)}
+      ${chats.length > 0
+        ? html`<${Chat} chat=${chats[0]} primary compact=${sub} />`
+        : action && ticket.mine !== false && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} />`}
       <button class="chev" aria-expanded=${open} aria-label=${(open ? "Hide" : "Show") + " details for " + id}
         onClick=${(event) => { event.stopPropagation(); toggle(); }}>▶</button>
     </div>
