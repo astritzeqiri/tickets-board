@@ -879,7 +879,7 @@ function Refresh({ project, onDone, setError }) {
   </span>`;
 }
 
-// The Linear workspace, read from the tickets' own links, so "My issues" opens the right one. Null when no ticket links to Linear.
+// The Linear workspace, read from the tickets' own links, so "My issues" opens the right one. Null when no ticket links to Linear: the button then opens Linear itself.
 function linearWorkspace(state) {
   const tickets = (state && state.tickets) || {};
   for (const ticket of Object.values(tickets)) {
@@ -976,7 +976,7 @@ function App() {
       ${state && tab === "board" && alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}>
         <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
       </button>`}
-      ${linearWorkspace(state) && html`<a class="button" href=${"https://linear.app/" + linearWorkspace(state) + "/issues/assigned"}
+      ${html`<a class="button" href=${linearWorkspace(state) ? "https://linear.app/" + linearWorkspace(state) + "/issues/assigned" : "https://linear.app/"}
         target="_blank" rel="noreferrer" title="Your assigned issues in Linear"><${Mark} kind="linear" />My issues</a>`}
       ${project && html`<${Refresh} project=${project} onDone=${refresh} setError=${setError} />`}
     </header>
