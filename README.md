@@ -184,18 +184,23 @@ A Claude desktop app started with its own data folder (`--user-data-dir`) is fou
 that folder is listed in `board.json`: `"claude_app_dirs": ["~/second-claude-profile"]`.
 Claude Code sessions of a second profile are found through `profile_dir`.
 
-## The background check (no agent)
+## The automatic check
 
-The board can keep itself up to date with plain code: no agent, no model, no tokens.
+The board can keep itself up to date, and spend tokens only when there is news.
 
 ```bash
 tickets watch on
 ```
 
-Every five minutes the board then reads the sources itself, applies the same rules the
-skill gives the agent, and saves only when something changed. A changed ticket is marked
-new for the day. "Checked … ago" at the top of the board runs one check when clicked.
-The same switch, and how often it runs, are on the board's Settings page.
+Every five minutes the board reads the sources itself, as plain code, which costs nothing.
+Each ticket gets a print of the facts it rests on, and the print says whether it changed.
+
+- **Nothing changed:** nothing is saved and no agent runs.
+- **A ticket changed:** the refresh agent judges and words the changed tickets only. The
+  rest keep their words. A changed ticket is marked new for the day.
+
+"Checked … ago" at the top of the board says when it last looked. The switch, and how
+often it runs, are on the board's Settings page.
 
 | Source | How it is read | What you do once |
 | --- | --- | --- |
@@ -235,24 +240,32 @@ Without MCP, each source has another way in, and the check uses it when it is th
 
 - `tickets watch status` says which sources this machine can read, and when each project
   was last checked.
-- `tickets watch` runs one check now; `--dry-run` prints what it would save.
-- `tickets watch off` stops the background check.
+- `tickets watch` runs one check now; `--dry-run` says what it would do and does nothing.
+- `tickets watch off` stops the automatic check. The board then changes only when you
+  press Refresh.
 
-A source that cannot be read is named under "Could not check", and its tickets stay as
-the last check left them. Without git a check saves nothing.
-
-**What rules cannot do.** They see who commented last and whether the comment has a
-question or your name in it, not what it means. "What happened last" and "next step" are
-fixed phrases. For a written check, press Refresh: it runs the agent, and the background
-check then keeps the agent's wording for every ticket until that ticket changes.
+A source that cannot be read is named, and the check waits for it rather than judge on half
+the facts. When the agent fails on a set of changes, it is tried on the same set again
+after half an hour, not on every check.
 
 It only reads. It never changes a ticket or a pull request.
 
 ## The Refresh button
 
-Refresh runs the whole check again in the background, with an agent's command line, and
-shows its log and token use. It asks before it starts. `~/.config/tickets-board/board.json`
-says which agent runs:
+Refresh asks an agent for a written check of every ticket, and shows its log and token
+use. It asks before it starts.
+
+**Code gathers, the agent judges.** The board reads the tracker, the pull requests and git
+itself, then hands the agent one page of facts: each ticket's status, latest comments,
+branches, pull requests and unresolved review comments. The agent starts with no tools, no
+servers and no project instructions, reads what the comments mean, and answers with its
+judgement and wording in one model call. Code fills in the rest and saves. The rules it
+judges by are in `tickets/judge.md`.
+
+On the project this was measured on, a refresh of 17 tickets went from 13 model calls and
+about 750,000 tokens read to one call and about 10,000.
+
+`~/.config/tickets-board/board.json` says which agent runs:
 
 ```json
 {
@@ -275,18 +288,22 @@ says which agent runs:
 | `claude_app_dirs` | Extra Claude desktop app data folders to look for chats in |
 | `new_chat` | What the **New chat** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
 | `timeout_minutes` | The run is stopped after this long |
+| `refresh_mode` | `lean` (default): code gathers and the agent judges. `full`: the agent runs the whole `/tickets` check with its own tools, which costs many times more |
+| `refresh_scope` | `all` (default): Refresh words every ticket again. `changed`: only tickets whose facts changed, and no agent at all when nothing did. The automatic check always uses `changed` |
 
 `examples/` has a starting file for Claude Code, Codex and a custom command.
 
-**What the run may do.** With Claude Code it gets an allowlist: read files, run `tickets`
+**What the run may do.** A lean run has no tools at all: it can only answer. When code
+cannot read a source, Refresh falls back to a full run that time. In a full run with Claude
+Code the agent gets an allowlist: read files, run `tickets`
 and read-only `gh`, read Linear and Azure DevOps, and write only its own run file. Anything
 else is refused, and the log shows what was refused. With Codex it runs in the
 `workspace-write` sandbox with the network on. With a custom command, what the agent may do
 is whatever that command line allows: give it the narrowest mode the agent has. In every
 case the instructions tell it to only read.
 
-**What has been tested.** Claude Code runs the refresh end to end. The Codex command line
-starts and its output is parsed, but a full check with Codex has not been run yet. Other
+**What has been tested.** Claude Code runs both kinds of refresh end to end. The Codex command
+lines start and their output is parsed, but a check with Codex has not been run yet. Other
 agents go through `command`; their output is shown in the log line by line, without token
 counts.
 
@@ -348,7 +365,8 @@ tickets/state.py     saved runs, the board's server, the headless refresh
 tickets/chats.py     finds the chats about each ticket in the agents' saved sessions
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
-tickets/watch.py     the check as plain code: reads the sources, applies the rules, no agent
+tickets/watch.py     the automatic check: reads the sources and sees what changed
+tickets/judge.md     the rules the refresh agent judges by
 tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
 integrations/claude/ optional Claude desktop app extras

@@ -1,29 +1,25 @@
 #!/usr/bin/env python3
-"""The ticket check as plain code: no agent, no model, no tokens.
+"""The automatic check: code reads every source and sees what changed. No model reads anything.
 
-  tickets watch                     check every project once, now, and save what changed
+  tickets watch                     check every project once, now
   tickets watch --project acme      only that project
-  tickets watch --dry-run           print what it would save, save nothing
+  tickets watch --dry-run           say what it would do, and do nothing
   tickets watch status              which sources this machine can read
-  tickets watch on | off            let the board run the check in the background, or stop
+  tickets watch on | off            let the board run the check every few minutes, or stop
 
-It reads the same sources as the agent's check and applies the same rules, written as code:
+Reading costs nothing: git from the repositories on this machine, GitHub with `gh`, and
+Linear and Azure DevOps through their MCP servers once connected (`tickets connect`), or
+with an API key, `az` or a token. Each ticket gets a print of the facts it rests on.
 
-  git            always, from the repositories on this machine
-  GitHub         with the `gh` command, when it is signed in
-  Azure DevOps   through its MCP server once connected (`tickets connect azure`, or Connect in
-                 Settings); or with `az` (after `az login`), or a token in AZURE_DEVOPS_PAT
-  Linear         through its MCP server once connected (`tickets connect linear`, or Connect in
-                 Settings); or with a personal API key: LINEAR_API_KEY, the macOS Keychain item
-                 "tickets-board-linear", or the file <settings folder>/linear-key
+  nothing changed   nothing is saved and no agent runs
+  a ticket changed  the refresh agent is asked to judge and word the changed tickets only
 
-The MCP servers are the ones the agents use. Here plain code calls them, with no model.
+So the agent runs only when there is something new to say. A source that cannot be read
+is named, and the check waits for it rather than guess. It only reads: it never changes a
+ticket or a pull request.
 
-A source that cannot be read is named in "could not check", and the tickets keep what the
-last check knew about it. It only reads: it never changes a ticket or a pull request.
-
-Rules cannot read meaning. They see who commented last, not what the comment asks; and the
-"last" and "next" lines are fixed phrases. The agent's Refresh stays for a written check.
+The rules in `judge()` are what code makes of the facts. They give the agent a first
+reading, fill in what needs no judgement, and stand in when the agent leaves a ticket out.
 """
 import base64
 import datetime
@@ -358,6 +354,21 @@ def number_or_name(value, names):
     return names.get(value, str(value or "").lower()) if not isinstance(value, str) else value.lower()
 
 
+def open_threads(listed):
+    """The review threads still open on a pull request: who wrote, and how each one starts."""
+    found = []
+    for thread in listed:
+        comments = [comment for comment in thread.get("comments") or []
+                    if number_or_name(comment.get("commentType"), {3: "system"}) != "system" and not comment.get("isDeleted")]
+        if (number_or_name(thread.get("status"), {1: "active", 6: "pending"}) in ("active", "pending")
+                and not thread.get("isDeleted") and comments):
+            last = comments[-1]
+            found.append({"by": ((last.get("author") or {}).get("displayName") or "someone"),
+                          "file": ((thread.get("threadContext") or {}).get("filePath") or "").lstrip("/") or None,
+                          "text": " ".join((last.get("content") or "").split())[:300]})
+    return found
+
+
 def read_azure_mcp(server, organization, entry):
     prs = []
     where = {"project": entry["project"], "repositoryId": entry["repository"]}
@@ -365,20 +376,19 @@ def read_azure_mcp(server, organization, entry):
     for status, top in (("Active", 50), ("Completed", 10)):
         for one in server.call("repo_pull_request", dict(where, action="list", created_by_me=True, status=status, top=top)) or []:
             number = one["pullRequestId"]
-            threads, reviewers, conflicts = None, [], False
+            threads, said, reviewers, conflicts = None, [], [], False
             if status == "Active":
                 more = server.call("repo_pull_request", dict(where, action="get", pullRequestId=number))
                 reviewers = more.get("reviewers") or []
                 conflicts = number_or_name(more.get("mergeStatus"), {2: "conflicts"}) == "conflicts"
                 listed = server.call("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)) or []
-                threads = sum(1 for thread in listed
-                              if number_or_name(thread.get("status"), {1: "active", 6: "pending"}) in ("active", "pending") and not thread.get("isDeleted")
-                              and any(number_or_name(comment.get("commentType"), {3: "system"}) != "system" for comment in thread.get("comments") or []))
+                said = open_threads(listed)
+                threads = len(said)
             prs.append({
                 "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                 "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""), "url": base + str(number),
                 "open": status == "Active", "draft": bool(one.get("isDraft")), "conflicts": conflicts, "checks": None,
-                "open_threads": threads,
+                "open_threads": threads, "threads": said if status == "Active" else [],
                 "reviewers": [{"name": (person.get("displayName") or "").split("\\")[-1], "vote": VOTES.get(person.get("vote"), "none")}
                               for person in reviewers],
                 "created": one.get("creationDate"), "closed": one.get("closedDate"),
@@ -417,17 +427,17 @@ def read_azure(project):
                          % (repo, me, status, top), auth).get("value") or []
             for one in found:
                 number = one["pullRequestId"]
-                threads = None
+                threads, said = None, []
                 if status == "active":
                     listed = call("%s/pullRequests/%d/threads?api-version=7.1" % (repo, number), auth).get("value") or []
-                    threads = sum(1 for thread in listed if thread.get("status") in ("active", "pending") and not thread.get("isDeleted")
-                                  and any(comment.get("commentType") != "system" for comment in thread.get("comments") or []))
+                    said = open_threads(listed)
+                    threads = len(said)
                 prs.append({
                     "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                     "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""),
                     "url": "%s/%s/_git/%s/pullrequest/%d" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]), number),
                     "open": status == "active", "draft": bool(one.get("isDraft")),
-                    "conflicts": one.get("mergeStatus") == "conflicts", "checks": None, "open_threads": threads,
+                    "conflicts": one.get("mergeStatus") == "conflicts", "checks": None, "open_threads": threads, "threads": said,
                     "reviewers": [{"name": (person.get("displayName") or "").split("\\")[-1], "vote": VOTES.get(person.get("vote"), "none")}
                                   for person in one.get("reviewers") or []],
                     "created": one.get("creationDate"), "closed": one.get("closedDate"),
@@ -826,8 +836,9 @@ def gather(project, old):
     return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known}, problems, sources
 
 
-def build(project, facts, problems, old):
-    """Turn the facts into a run, in the shape `tickets state save` takes."""
+def build(project, facts, problems, old, detail=None):
+    """Turn the facts into a run, in the shape `tickets state save` takes.
+    `detail`, when given, is filled with what each ticket's judgement rests on, for the agent's refresh."""
     issues, prs_known = facts["issues"], facts["prs_known"]
     before_all = old.get("tickets") or {}
     rows_by, loose = {}, []
@@ -846,7 +857,7 @@ def build(project, facts, problems, old):
     fresh_agent = old.get("by") != "watch" and saved_at and (utc_now() - saved_at).total_seconds() < ADOPT_WITHIN
     stamp = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
     today = stamp[:10]
-    tickets, ranks, changed = {}, {}, []
+    tickets, ranks, changed, kept_ids = {}, {}, [], set()
     for ticket_id, issue in issues.items():
         before = before_all.get(ticket_id)
         rows, prs = rows_by.get(ticket_id, []), prs_by.get(ticket_id, [])
@@ -855,7 +866,11 @@ def build(project, facts, problems, old):
             continue
         judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"])
         prints = fingerprint(issue, rows, prs, prs_known)
-        if before and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent)):
+        kept = bool(before) and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
+        if detail is not None:
+            detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept}
+        if kept:
+            kept_ids.add(ticket_id)
             ticket = dict(before)          # nothing about it changed: keep it, words and all
         else:
             ticket = judged
@@ -881,14 +896,22 @@ def build(project, facts, problems, old):
         tickets[ticket_id] = ticket
 
     snoozed = (old.get("decisions") or {}).get("snoozed") or {}
-    keep_focus = fresh_agent and not changed and old.get("focus")
+    # Nothing moved: the focus the last check chose still stands, less what was snoozed since.
+    quiet = kept_ids == set(tickets) == set(before_all)
+    keep_focus = (quiet or (fresh_agent and not changed)) and isinstance(old.get("focus"), list)
     mismatches = cross_check(issues, rows_by, prs_by, tickets, loose)
+    found = {one["key"] for one in mismatches}
+    # A disagreement the agent saw stays while its ticket is unchanged: a rule could not have found it again.
+    mismatches += [one for one in old.get("mismatches") or []
+                   if one.get("by") == "agent" and one.get("key") not in found and one.get("ticket") in kept_ids]
+    if detail is not None:
+        detail["loose"] = loose
     if not prs_known or any(not issue.get("known", True) for issue in issues.values()):
         # A source is missing, so some disagreements cannot be worked out again: keep the ones the last check found.
         found = {one["key"] for one in mismatches}
         mismatches += [one for one in old.get("mismatches") or [] if one.get("key") not in found]
     run = {"by": "watch", "folder": old.get("folder") or project["root"],
-           "focus": old["focus"] if keep_focus else focus(tickets, ranks, snoozed),
+           "focus": [one for one in old["focus"] if snoozed.get(one.get("ticket"), "") < today] if keep_focus else focus(tickets, ranks, snoozed),
            "tickets": tickets,
            "mismatches": mismatches,
            "could_not_check": problems}
@@ -896,6 +919,167 @@ def build(project, facts, problems, old):
     if hidden:
         run["could_not_check"] = problems + ["%d old branch%s or plan%s here, untouched for a month, left out." % (hidden, "" if hidden == 1 else "es", "" if hidden == 1 else "s")]
     return run, changed
+
+
+# ---- the agent's refresh: code gathers, the agent only judges and writes ----
+
+STAGES = ("not_started", "plan", "building", "review", "waiting", "merged", "staging", "production", "done")
+MOVES = ("mine", "theirs", "not_started", "done")
+ANSWERED = ("stage", "move", "last", "next", "waiting_on")
+
+
+def short(text, limit):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def told(ticket_id, one, before):
+    """One ticket, as the agent is told about it: only what changes a judgement, in few words."""
+    issue = one["issue"]
+    entry = {"id": ticket_id, "title": issue["title"], "linear": "%s (%s)" % (issue["state_name"], issue["state_type"]) if issue.get("known", True) else issue["state_name"],
+             "priority": issue["priority"], "parent": issue["parent"], "created": (issue["created"] or "")[:10], "updated": (issue["updated"] or "")[:16]}
+    if before and before.get("title") and before["title"] != issue["title"]:
+        entry["short_title"] = before["title"]
+    if not issue["mine"]:
+        entry["mine"], entry["owner"] = False, issue["owner"] or "unassigned"
+    if issue["blocked_by"]:
+        entry["blocked_by"] = ["%s (%s)" % (other["id"], "closed" if other["done"] else "open") for other in issue["blocked_by"]]
+    if issue["blocks"]:
+        entry["blocks"] = issue["blocks"]
+    if issue["comments"]:
+        entry["comments"] = [{"at": (comment["at"] or "")[:16], "by": "me" if comment["me"] else comment["by"], "text": short(comment["text"], 500)}
+                             for comment in issue["comments"][-4:]]
+    rows = []
+    for row in one["rows"]:
+        kept = {key: row[key] for key in ("repo", "stage", "branch", "pushed", "ahead_of_main", "behind_main", "uncommitted_files",
+                                          "last_commit_days_ago", "merged", "plan_days_old") if row.get(key) not in (None, "", 0)}
+        if row.get("last_commit"):
+            kept["last_commit"] = short(row["last_commit"], 110)
+        if row.get("plan_file"):
+            kept["plan"] = True
+        rows.append(kept)
+    if rows:
+        entry["git"] = rows
+    prs = []
+    for pr in one["prs"]:
+        kept = {"id": pr["id"], "repo": pr["repo"], "open": pr["open"], "created": (pr["created"] or "")[:10],
+                "reviewers": ["%s: %s" % (person["name"], person["vote"]) for person in pr["reviewers"]]}
+        for key in ("draft", "conflicts", "checks"):
+            if pr.get(key):
+                kept[key] = pr[key]
+        if pr.get("closed"):
+            kept["closed"] = pr["closed"][:10]
+        if pr.get("open_threads"):
+            kept["unresolved"] = pr.get("threads") or pr["open_threads"]
+        prs.append(kept)
+    if prs:
+        entry["prs"] = prs
+    if before:
+        entry["before"] = {key: (before[key][:10] if key == "waiting_since" else before[key])
+                           for key in ANSWERED + ("waiting_since",) if before.get(key)}
+    entry["rule"] = {key: one["judged"][key] for key in ANSWERED if one["judged"].get(key)}
+    entry["changed"] = not one["unchanged"]
+    return {key: value for key, value in entry.items() if value is not None}
+
+
+def agent_brief(project, old, facts, run, detail, scope="all"):
+    """The prompt for the agent, and how many tickets it has to judge. No tools are needed to answer it."""
+    with open(os.path.join(HERE, "judge.md")) as handle:
+        rules = handle.read().strip()
+    before_all = old.get("tickets") or {}
+    full, lines = [], []
+    for ticket_id, one in (detail.get("tickets") or {}).items():
+        before = before_all.get(ticket_id)
+        if scope == "changed" and one["unchanged"] and before:
+            lines.append({key: before.get(key) for key in ("stage", "move", "last", "waiting_on", "priority", "parent") if before.get(key)})
+            lines[-1]["id"] = ticket_id
+        else:
+            full.append(told(ticket_id, one, before))
+    today = utc_now()
+    dump = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
+    parts = [rules, "", "Today is %s, a %s. The person is %s. Project: %s." % (today.strftime("%Y-%m-%d"), today.strftime("%A"), facts.get("me") or "the assignee", project["name"]),
+             "", "FACTS", "", "tickets:"] + [dump(one) for one in full]
+    if lines:
+        parts += ["", "unchanged (context only, do not answer for these):"] + [dump(one) for one in lines]
+    loose = [{key: row.get(key) for key in ("ticket", "repo", "stage", "branch", "pushed", "uncommitted_files") if row.get(key) not in (None, "")}
+             for row in detail.get("loose") or [] if row.get("stage") not in LANDED]
+    if loose:
+        parts += ["", "work here for tickets not in the person's open list:"] + [dump(one) for one in loose]
+    parts += ["", "mismatch_candidates:"] + [dump({"key": one["key"], "text": one["text"]}) for one in run["mismatches"]]
+    snoozed = sorted(key for key, until in ((old.get("decisions") or {}).get("snoozed") or {}).items() if until >= today.strftime("%Y-%m-%d"))
+    parts += ["", "snoozed: %s" % dump(snoozed), "could_not_check: %s" % dump(run["could_not_check"])]
+    return "\n".join(parts) + "\n", len(full)
+
+
+def agent_answer(text):
+    """The JSON object in what the agent said, whatever it wrapped around it."""
+    decoder = json.JSONDecoder()
+    for start in re.finditer(r"\{", text or ""):
+        try:
+            found = decoder.raw_decode(text[start.start():])[0]
+        except ValueError:
+            continue
+        if isinstance(found, dict) and isinstance(found.get("tickets"), dict):
+            return found
+    raise ValueError("the agent's answer held no judgement to read")
+
+
+def agent_merge(old, run, detail, answer):
+    """The run to save: the agent's judgement and words, on top of everything code already knows."""
+    before_all = old.get("tickets") or {}
+    stamp = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    said_all = answer.get("tickets") or {}
+    tickets, judged_by_agent = {}, 0
+    for ticket_id, kept in run["tickets"].items():
+        one = (detail.get("tickets") or {}).get(ticket_id)
+        said = said_all.get(ticket_id)
+        if not one or not isinstance(said, dict) or said.get("stage") not in STAGES or said.get("move") not in MOVES:
+            tickets[ticket_id] = kept        # not answered, or not in a shape to trust: code's version stands
+            continue
+        judged_by_agent += 1
+        before = before_all.get(ticket_id)
+        ticket = dict(one["judged"])
+        ticket.update(stage=said["stage"], move=said["move"], last=short(said.get("last") or ticket.get("last"), 300),
+                      next=short(said.get("next"), 300) if said["move"] != "done" else "")
+        ticket["title"] = short(said.get("title") or (before or {}).get("title") or ticket["title"], 120)
+        if said["move"] == "theirs":
+            waiting_on = short(said.get("waiting_on") or ticket.get("waiting_on") or "someone", 80)
+            if waiting_on != ticket.get("waiting_on"):
+                ticket.pop("waiting_since", None)
+            ticket["waiting_on"] = waiting_on
+        else:
+            ticket.pop("waiting_on", None)
+            ticket.pop("waiting_since", None)
+        if said["move"] in ("mine", "not_started"):
+            ticket["prompt"] = short(said.get("prompt") or ticket.get("prompt") or "Continue %s: %s." % (ticket_id, ticket["title"]), 600)
+        else:
+            ticket.pop("prompt", None)
+        for key in VOLATILE:
+            same_wait = key != "waiting_since" or (before and before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on"))
+            if before and before.get(key) and key not in ticket and same_wait and (key != "waiting_since" or ticket["move"] == "theirs"):
+                ticket[key] = before[key]
+        # News is a ticket that moved or whose facts changed. New wording alone is not news.
+        moved = before is None or not one["unchanged"] or any(before.get(key) != ticket.get(key) for key in ("stage", "move", "waiting_on"))
+        if moved and old.get("at"):
+            ticket["changed_at"] = stamp
+        elif before and before.get("changed_at"):
+            ticket["changed_at"] = before["changed_at"]
+        ticket["facts"] = kept.get("facts")
+        ticket["new"] = (ticket.get("changed_at") or "")[:10] == stamp[:10]
+        tickets[ticket_id] = {key: value for key, value in ticket.items() if value is not None}
+
+    mine = lambda ticket_id: tickets.get(ticket_id, {}).get("move") == "mine" and tickets[ticket_id].get("mine") is not False  # noqa: E731
+    focus = [{"ticket": one["ticket"], "text": short(one.get("text"), 300), "why": short(one.get("why"), 300)}
+             for one in answer.get("focus") or [] if isinstance(one, dict) and mine(one.get("ticket"))][:3]
+    dropped = {key for key in answer.get("drop_mismatches") or [] if isinstance(key, str)}
+    mismatches = {one["key"]: dict(one) for one in run["mismatches"] if one["key"] not in dropped}
+    for one in answer.get("mismatches") or []:
+        if isinstance(one, dict) and isinstance(one.get("key"), str) and re.match(r"^[A-Za-z0-9]+-\d+:[a-z0-9-]{2,40}$", one["key"]) and one.get("text"):
+            mismatches[one["key"]] = {"key": one["key"], "ticket": one["key"].split(":")[0], "text": short(one["text"], 300), "by": "agent"}
+    merged = {"by": "agent", "folder": run.get("folder"), "tickets": tickets, "mismatches": list(mismatches.values()),
+              "focus": focus if judged_by_agent and (focus or not answer.get("focus")) else [one for one in run["focus"] if mine(one.get("ticket"))],
+              "could_not_check": run["could_not_check"]}
+    return merged, judged_by_agent
 
 
 def same(run, old):
@@ -916,31 +1100,6 @@ def last_status(project):
             return json.load(handle)
     except (OSError, ValueError):
         return {}
-
-
-def check(name, store, dry_run=False):
-    """Check one project and save it when something changed. `store` is the state module."""
-    started = time.time()
-    project = load_project(name)
-    old = store.load(name)
-    facts, problems, sources = gather(project, old)
-    run, changed = build(project, facts, problems, old)
-    unchanged = same(run, old)
-    result = {"project": name, "checked_at": store.now(), "seconds": round(time.time() - started, 1),
-              "sources": sources, "tickets": len(run["tickets"]), "changed": changed, "saved": False}
-    if dry_run:
-        result["run"] = run
-        return result
-    if not unchanged and store.load(name).get("at") != old.get("at"):
-        result["skipped"] = "another check saved while this one ran; the next one picks it up"
-    elif not unchanged:
-        saved = store.save(name, run)
-        result["saved"] = True
-        result["changes"] = saved.get("changes", [])
-    os.makedirs(paths.CACHE, exist_ok=True)
-    with open(status_file(name), "w") as handle:
-        json.dump(result, handle, indent=1)
-    return result
 
 
 # ---- what this machine can read ----
@@ -1017,7 +1176,7 @@ def main():
     wanted = [args[args.index("--project") + 1]] if "--project" in args and args.index("--project") + 1 < len(args) else list(store.projects())
     for name in wanted:
         store.check_name(name)
-        result = check(name, store, dry_run="--dry-run" in args)
+        result = store.auto_check(name, dry_run="--dry-run" in args)
         print(json.dumps(result, indent=1, ensure_ascii=False))
     return 0
 

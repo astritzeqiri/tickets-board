@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Talks to MCP servers as plain code, so the background check can use the same servers the
+"""Talks to MCP servers as plain code, so the automatic check can use the same servers the
 agents use. No agent and no model are involved: MCP is only a way of calling a server.
 
   Linear         https://mcp.linear.app/mcp, signed in to once in the browser ("Connect")

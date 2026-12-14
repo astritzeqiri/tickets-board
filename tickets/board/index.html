@@ -161,8 +161,7 @@ a { text-underline-offset: 2px; }
 .field { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; width: min(300px, 100%); caret-color: var(--accent); }
 .field.short { width: 90px; }
 .field:hover { border-color: var(--dim); }
-.checked { background: none; border: 0; padding: 6px 2px; color: var(--dim); font: inherit; cursor: pointer; }
-.checked:hover, .checked:focus-visible { text-decoration: underline; }
+.checked { padding: 6px 2px; color: var(--dim); cursor: default; }
 .checked.stale { color: var(--warn); }
 .checked .auto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #3a9d5d); margin-right: 6px; vertical-align: 1px; }
 .checked .auto.bad { background: var(--warn); }
@@ -525,38 +524,20 @@ function History({ rows }) {
   </tbody></table></div>`;
 }
 
-// "Checked 3 min ago" in the header. A click runs the plain-code check now: it costs nothing, so it does not ask first.
-function Checked({ state, project, onDone, setError }) {
+// "Checked 3 min ago" in the header: when the automatic check last read the sources, and whether it could read them all.
+function Checked({ state }) {
   const watch = state.watch || {};
-  const [busy, setBusy] = useState(false);
   const at = watch.checked_at && watch.checked_at > (state.at || "") ? watch.checked_at : state.at;
   const old = new Date(state.now) - new Date(at) > 4 * 3600000;
   const missing = Object.entries(watch.sources || {}).filter(([, value]) => value !== "read" && value !== "not used by this project").map(([name]) => name);
-  const go = async () => {
-    if (busy) return;
-    setBusy(true); setError("");
-    try {
-      await api("/api/watch", { project });
-      for (let turn = 0; turn < 90; turn += 1) {
-        await new Promise((done) => setTimeout(done, 2000));
-        const next = await api("/api/state?project=" + project);
-        if (!next.watch.running && next.watch.checked_at !== watch.checked_at) {
-          if (next.watch.error) setError("The check failed: " + next.watch.error);
-          break;
-        }
-      }
-      await onDone();
-    } catch (problem) { setError(String(problem.message || problem)); }
-    setBusy(false);
-  };
-  const title = (watch.on ? "Checked in the background every " + watch.every_minutes + " min, without an agent." : "The background check is off (Settings).")
-    + (missing.length ? " Could not read: " + missing.join(", ") + "." : "") + " Click to check now, without an agent.";
-  return html`<button class=${"checked" + (old ? " stale" : "")} title=${title} onClick=${go} aria-live="polite">
-    ${watch.on && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${busy || watch.running ? "Checking…" : at ? "Checked " + since(at, state.now) : "Not checked yet"}
-  </button>`;
+  const title = (watch.on ? "Checked every " + watch.every_minutes + " min. The agent runs only when a ticket changed." : "The automatic check is off (Settings).")
+    + (missing.length ? " Could not read: " + missing.join(", ") + "." : "") + (watch.error ? " Last problem: " + watch.error : "");
+  return html`<span class=${"checked" + (old ? " stale" : "")} title=${title} aria-live="polite">
+    ${watch.on && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${watch.running ? "Checking…" : at ? "Checked " + since(at, state.now) : "Not checked yet"}
+  </span>`;
 }
 
-// The background check on the Settings page: on or off, how often, and which sources this machine can read.
+// The automatic check on the Settings page: on or off, how often, and which sources this machine can read.
 function Watch({ project, setError }) {
   const [data, setData] = useState(null);
   const [minutes, setMinutes] = useState("5");
@@ -601,16 +582,16 @@ function Watch({ project, setError }) {
     catch (problem) { setError(String(problem.message || problem)); }
   };
   return html`<section>
-    <h2>Background check</h2>
-    <p class="lede">Reads Linear, the pull requests and git as plain code and updates the board when something changed. No agent runs, so it costs no tokens. It only reads.</p>
+    <h2>Automatic check</h2>
+    <p class="lede">Every few minutes code reads Linear, the pull requests and git, which costs nothing. When a ticket changed, the agent below judges and words the changed tickets only. When nothing changed, no agent runs. It only reads.</p>
     ${!data ? html`<p class="dim">Loading…</p>` : html`
       <div class="set">
-        <span class="name">Background check</span>
-        <div class="tabs" role="radiogroup" aria-label="Background check" style=${{ justifySelf: "start" }}>
+        <span class="name">Automatic check</span>
+        <div class="tabs" role="radiogroup" aria-label="Automatic check" style=${{ justifySelf: "start" }}>
           <button role="radio" aria-checked=${data.on} class=${data.on ? "on" : ""} onClick=${() => !data.on && set({ watch: true })}>On</button>
           <button role="radio" aria-checked=${!data.on} class=${!data.on ? "on" : ""} onClick=${() => data.on && set({ watch: false })}>Off</button>
         </div>
-        <span class="hint">"Checked … ago" at the top of the board runs it once when clicked, whether this is on or off.</span>
+        <span class="hint">When it is off, the board changes only when you press Refresh.</span>
       </div>
       <div class="set">
         <label class="name" for="set-watch-minutes">Every</label>
@@ -628,8 +609,10 @@ function Watch({ project, setError }) {
       </div>`)}
       ${data.checked_at && html`<div class="set">
         <span class="name">Last check</span>
-        <span>${since(data.checked_at, new Date().toISOString())}${data.error ? html` · <span class="stale">failed: ${data.error}</span>`
-          : data.changed.length ? " · changed: " + data.changed.join(", ") : " · nothing changed"}</span>
+        <span>${since(data.checked_at, new Date().toISOString())}${data.waiting ? html` · <span class="stale">${data.waiting}, so it waits</span>`
+          : data.agent === "waiting" ? html` · <span class="stale">the agent failed on ${data.changed.join(", ")}; it is tried again in half an hour</span>`
+          : data.error ? html` · <span class="stale">failed: ${data.error}</span>`
+          : data.changed.length ? " · changed: " + data.changed.join(", ") + (data.agent ? " · agent " + data.agent : "") : " · nothing changed"}</span>
       </div>`}`}
   </section>`;
 }
@@ -643,6 +626,7 @@ function Settings({ project, setError }) {
   const take = (next) => {
     setData(next);
     setForm({ model: next.refresh.model, effort: next.refresh.effort, minutes: String(next.refresh.timeout_minutes),
+      mode: next.refresh.mode, scope: next.refresh.scope,
       auto: next.chats.new_chat === null, picked: next.chats.starters.filter((one) => one.shown).map((one) => one.id) });
   };
   useEffect(() => { api("/api/settings?project=" + project).then(take).catch((problem) => setError(String(problem.message || problem))); }, [project]);
@@ -654,9 +638,11 @@ function Settings({ project, setError }) {
     catch (problem) { setError(String(problem.message || problem)); }
   };
   const changed = form.model !== run.model || form.effort !== run.effort || Number(form.minutes) !== run.timeout_minutes
+    || form.mode !== run.mode || form.scope !== run.scope
     || form.auto !== (data.chats.new_chat === null)
     || (!form.auto && form.picked.join() !== data.chats.starters.filter((one) => one.shown).map((one) => one.id).join());
   const save = () => send({ model: form.model.trim(), effort: form.effort, timeout_minutes: Number(form.minutes),
+    refresh_mode: form.mode, refresh_scope: form.scope,
     new_chat: form.auto ? null : data.chats.starters.map((one) => one.id).filter((id) => form.picked.includes(id)) }, "Saved");
   const pick = (id) => setForm({ ...form, picked: form.picked.includes(id) ? form.picked.filter((one) => one !== id) : [...form.picked, id] });
   const last = run.last || {};
@@ -666,7 +652,7 @@ function Settings({ project, setError }) {
     <${Watch} project=${project} setError=${setError} />
     <section>
       <h2>Refresh with an agent</h2>
-      <p class="lede">The Refresh button runs the whole ticket check with this agent, for a written check: it reads what comments mean and words each ticket's next step. A small model at medium effort is enough for it.</p>
+      <p class="lede">The Refresh button asks this agent for a written check: it reads what comments mean and words each ticket's next step. Code gathers the facts first, so the agent only judges and writes. A small model at medium effort is enough for it.</p>
       <div class="set">
         <span class="name">Agent</span>
         ${run.custom
@@ -689,6 +675,25 @@ function Settings({ project, setError }) {
           ${run.efforts.map((one) => html`<option key=${one} value=${one}>${one ? one[0].toUpperCase() + one.slice(1) : "The agent's default"}</option>`)}
         </select>
       </div>
+      <div class="set">
+        <label class="name" for="set-mode">Who gathers</label>
+        <select id="set-mode" class="field" value=${form.mode} onChange=${(event) => setForm({ ...form, mode: event.target.value })}>
+          <option value="lean">Code gathers, the agent judges</option>
+          <option value="full">The agent gathers by itself</option>
+        </select>
+        <span class="hint">${form.mode === "lean"
+          ? "The agent starts with no tools and gets one page of facts. It uses far fewer tokens. If code cannot read a source, the agent gathers by itself that time."
+          : "The agent runs the whole ticket check with its own tools. It can look anything up, and uses many more tokens."}</span>
+      </div>
+      ${form.mode === "lean" && html`<div class="set">
+        <label class="name" for="set-scope">It writes</label>
+        <select id="set-scope" class="field" value=${form.scope} onChange=${(event) => setForm({ ...form, scope: event.target.value })}>
+          <option value="all">Every ticket</option>
+          <option value="changed">Only tickets that changed</option>
+        </select>
+        <span class="hint">${form.scope === "all" ? "Every ticket is judged and worded again on each refresh."
+          : "Tickets whose facts did not change keep their words, and when nothing changed the agent is not run at all."}</span>
+      </div>`}
       <div class="set">
         <label class="name" for="set-minutes">Stop after</label>
         <span><input id="set-minutes" class="field short" type="number" min="1" max="120" value=${form.minutes}
@@ -972,7 +977,7 @@ function App() {
       <span class="grow"></span>
       ${state && tab === "board" && html`<input class="search" type="search" ref=${search} value=${query} placeholder="Search   /"
         aria-label="Search tickets" onInput=${(event) => setQuery(event.target.value)} />`}
-      ${state && html`<${Checked} state=${state} project=${project} onDone=${refresh} setError=${setError} />`}
+      ${state && html`<${Checked} state=${state} />`}
       ${state && tab === "board" && alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}>
         <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
       </button>`}
