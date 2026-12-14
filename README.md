@@ -216,3 +216,7 @@ install.py           installs the skills for the agents on this machine
 SETUP.md             the setup guide an agent follows
 AGENTS.md            notes for an agent working in this repository
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE). The link icons on the board are from Simple Icons (CC0); the names and marks belong to their owners.
