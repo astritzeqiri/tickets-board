@@ -137,7 +137,7 @@ can break its reader. Each reader fails on its own: the board then shows no chat
 agent and carries on. `tickets chats` prints what was found and what each reader said.
 
 A Claude desktop app started with its own data folder (`--user-data-dir`) is found when
-that folder is listed in `board.json`: `"claude_app_dirs": ["~/ClaudeProfiles/work"]`.
+that folder is listed in `board.json`: `"claude_app_dirs": ["~/second-claude-profile"]`.
 Claude Code sessions of a second profile are found through `profile_dir`.
 
 ## The Refresh button
