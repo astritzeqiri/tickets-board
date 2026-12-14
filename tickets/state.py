@@ -303,6 +303,115 @@ def board_config():
     return config
 
 
+# ---- Settings page: what board.json says, and the few values the page may change ----
+
+EFFORTS = ("", "low", "medium", "high")
+# Everything else in board.json (the program's path, a custom command line, extra tools, folders) decides
+# what this machine runs or reads, so it is shown on the page and changed only in the file.
+PER_AGENT = ("binary", "profile_dir", "model", "effort")
+
+
+def settings_file():
+    return os.path.join(paths.HOME, "board.json")
+
+
+def read_settings():
+    try:
+        with open(settings_file()) as handle:
+            given = json.load(handle)
+        return given if isinstance(given, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def settings(project):
+    """All the page shows: the refresh agent, the chat sources, the projects and where things are."""
+    config = board_config()
+    binary = os.path.expanduser(config.get("binary") or (config["command"][0] if config.get("command") else config["agent"]))
+    mcp = config.get("mcp_config") or "mcp.json"
+    mcp = os.path.expanduser(mcp) if os.path.isabs(os.path.expanduser(mcp)) else os.path.join(paths.HOME, mcp)
+    try:
+        with open(paths.projects_file()) as handle:
+            known = json.load(handle).get("projects", {})
+    except (OSError, ValueError):
+        known = {}
+    found = CHATS.get(project)
+    job = last_job(project) if project and NAME.match(project) else {}
+    return {
+        "file": settings_file(),
+        "refresh": {
+            "agent": config["agent"], "label": config["label"], "custom": bool(config.get("command")),
+            "command": config.get("command"), "program": shutil.which(binary) or binary, "found": bool(shutil.which(binary)),
+            "model": config.get("model") or "", "effort": config.get("effort") or "",
+            "timeout_minutes": config.get("timeout_minutes") or 25, "profile_dir": config.get("profile_dir"),
+            "mcp_config": mcp if os.path.exists(mcp) else None, "allowed_tools": config.get("allowed_tools") or [],
+            "agents": [{"id": name, "label": label, "installed": bool(shutil.which(name))} for name, label in AGENTS.items()],
+            "efforts": list(EFFORTS),
+            "last": {key: job.get(key) for key in ("status", "started", "finished", "tokens", "cost_usd", "model", "effort", "agent") if job.get(key) is not None},
+        },
+        "chats": {
+            "new_chat": config.get("new_chat") if isinstance(config.get("new_chat"), list) else None,
+            "starters": [dict(one, shown=one in starters(config)) for one in STARTERS],
+            "claude_app_dirs": config.get("claude_app_dirs") or [],
+            "sources": found[1]["sources"] if found else {},
+        },
+        "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [],
+                      "azure_devops": ["%s/%s" % (entry.get("project"), entry.get("repository")) for entry in one.get("azure_devops") or []],
+                      "github_owners": one.get("github_owners") or []} for name, one in sorted(known.items())],
+        "places": {"code": paths.REPO, "settings": paths.HOME, "projects": paths.projects_file(), "cache": paths.CACHE},
+    }
+
+
+def save_settings(body):
+    """Change the values the page may change. Each one is checked; anything else in the request is ignored."""
+    given = read_settings()
+    if "claude" in given:
+        given.setdefault("binary", given.pop("claude"))
+    if "config_dir" in given:
+        given.setdefault("profile_dir", given.pop("config_dir"))
+    if "agent" in body and not given.get("command"):
+        agent = body["agent"]
+        if agent not in AGENTS:
+            raise ValueError("agent must be one of: %s" % ", ".join(AGENTS))
+        before = given.get("agent") or "claude"
+        if agent != before:
+            # A program path, profile and model belong to one agent: keep them aside and bring the other's back.
+            kept = given.setdefault("per_agent", {})
+            kept[before] = {key: given.pop(key) for key in PER_AGENT if key in given}
+            given.update(kept.pop(agent, {}))
+            given["agent"] = agent
+    if "model" in body:
+        model = body["model"] or ""
+        if not isinstance(model, str) or not re.match(r"^[A-Za-z0-9._:\[\]/-]{0,80}$", model):
+            raise ValueError("the model name has characters a model name does not use")
+        given["model"] = model or None
+    if "effort" in body:
+        if (body["effort"] or "") not in EFFORTS:
+            raise ValueError("effort must be low, medium, high or empty")
+        given["effort"] = body["effort"] or None
+    if "timeout_minutes" in body:
+        minutes = body["timeout_minutes"]
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 120:
+            raise ValueError("the time limit must be 1 to 120 minutes")
+        given["timeout_minutes"] = int(minutes)
+    if "new_chat" in body:
+        wanted = body["new_chat"]
+        ids = [one["id"] for one in STARTERS]
+        if wanted is None:
+            given.pop("new_chat", None)
+        elif isinstance(wanted, list) and all(name in ids for name in wanted):
+            given["new_chat"] = [name for name in ids if name in wanted]
+        else:
+            raise ValueError("new_chat lists agents the board does not know")
+    os.makedirs(paths.HOME, exist_ok=True)
+    tmp = settings_file() + ".tmp"
+    with open(tmp, "w") as handle:
+        json.dump(given, handle, indent=1, ensure_ascii=False)
+        handle.write("\n")
+    os.replace(tmp, settings_file())
+    return True
+
+
 # What the board's New chat menu can start a ticket's chat with. An app is opened by its own link,
 # with the prompt filled in and the ticket's folder chosen; a terminal agent gets a command to paste.
 STARTERS = [
@@ -695,6 +804,8 @@ class Board(BaseHTTPRequestHandler):
                                   "effort": config.get("effort") or "default",
                                   "profile": config.get("profile_dir") or "default"}
                 return self.send(200, answer)
+            if url.path == "/api/settings":
+                return self.send(200, settings(query.get("project", [""])[0]))
             if url.path == "/api/history":
                 return self.send(200, history(query.get("project", [""])[0]))
         except ValueError as error:
@@ -705,7 +816,7 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -714,6 +825,11 @@ class Board(BaseHTTPRequestHandler):
             if length > 10000:
                 return self.send(413, {"error": "too large"})
             body = json.loads(self.rfile.read(length) or b"{}")
+            if path == "/api/settings":
+                if not isinstance(body, dict):
+                    raise ValueError("send an object")
+                save_settings(body)
+                return self.send(200, settings(body.get("project") or ""))
             if path == "/api/refresh":
                 return self.send(200, start_refresh(body.get("project")))
             if path == "/api/refresh/cancel":

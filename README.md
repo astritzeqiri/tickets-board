@@ -111,6 +111,9 @@ That is all the installer's skills do, so this works with any agent.
 - **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
   for a week. Both ask first, and both can be undone from the board.
 - **History** lists every stage change the check has seen.
+- **Settings** shows what the Refresh button runs and lets you change the agent (Claude Code or
+  Codex), its model, effort and time limit, and what the New chat menu offers. Everything else in
+  `board.json` is shown there and changed in the file.
 - Keys: `j` `k` move, `Enter` opens, `/` searches, `r` refreshes, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
