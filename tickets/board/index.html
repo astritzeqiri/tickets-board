@@ -130,8 +130,8 @@ const STAGES = { building: "In progress", plan: "Plan posted", review: "In revie
 const RANK = { mine: 0, theirs: 1, not_started: 2, done: 3 };
 const COLUMNS = [["mine", "Your move"], ["theirs", "Waiting on others"], ["not_started", "Not started"], ["done", "Done recently"]];
 
-// Titles and links come from other systems: only plain web and Claude app links become links.
-const safe = (url) => (typeof url === "string" && /^(https?:\/\/|claude:\/\/)/.test(url) ? url : null);
+// Titles and links come from other systems: only plain web links and the Claude and Codex apps' own links become links.
+const safe = (url) => (typeof url === "string" && /^(https?:\/\/|claude:\/\/|codex:\/\/threads\/[A-Za-z0-9-]+$)/.test(url) ? url : null);
 // Where a link goes, as that product's mark (paths from Simple Icons, CC0), so a glance tells Linear from a pull request or a chat.
 const MARKS = {
  "linear": "M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z",
@@ -145,6 +145,7 @@ const MARK_NAMES = { linear: "Linear", github: "GitHub", claude: "Claude", azure
 function markOf(url) {
   if (typeof url !== "string") return null;
   if (url.startsWith("claude://")) return "claude";
+  if (url.startsWith("codex://")) return "codex";
   let host = "";
   try { host = new URL(url).hostname; } catch (problem) { return null; }
   if (host === "linear.app" || host.endsWith(".linear.app")) return "linear";
@@ -227,7 +228,7 @@ function Copy({ text, label }) {
 const AGENTS = { claude: ["Claude", "claude"], "claude-code": ["Claude Code", "claude"], codex: ["Codex", "codex"], cursor: ["Cursor", "cursor"] };
 
 // One chat about a ticket, found in an agent's saved sessions. The Claude desktop app has a link
-// that opens the chat. A terminal agent has none, so its button copies the command that resumes it.
+// that opens the chat, and so does the Codex app. A terminal session has none, so its button copies the command that resumes it.
 function Chat({ chat, primary }) {
   const [done, setDone] = useState(false);
   const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];

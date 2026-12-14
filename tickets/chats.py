@@ -10,7 +10,7 @@ a title) in its branch.
 
   Claude desktop app   <app data>/claude-code-sessions/*/*/local_*.json   opened by a link
   Claude Code          <config>/projects/<folder>/<id>.jsonl              claude --resume <id>
-  Codex                ~/.codex/session_index.jsonl and sessions/         codex resume <id>
+  Codex                ~/.codex/session_index.jsonl and sessions/         a link (app), or codex resume <id>
   Cursor               ~/.cursor/chats/*/<id>/meta.json                   cursor-agent --resume <id>
 
 These are the agents' private formats, not a public interface. Each reader is on its own:
@@ -198,19 +198,23 @@ class Finder:
         newest = sorted(named.values(), key=lambda row: str(row.get("updated_at")), reverse=True)[:60]
         for row in newest:
             files = glob.glob(os.path.join(home, "sessions", "*", "*", "*", "rollout-*-%s.jsonl" % row["id"]))
-            cwd = None
+            meta = {}
             for path in files[:1]:
                 try:
                     with open(path, encoding="utf-8") as handle:
-                        cwd = (json.loads(handle.readline()).get("payload") or {}).get("cwd")
+                        meta = json.loads(handle.readline()).get("payload") or {}
                 except (OSError, ValueError):
-                    cwd = None
+                    meta = {}
+            cwd = meta.get("cwd")
             if not self.inside(cwd):
                 continue
             count += 1
-            self.add(self.tickets_in(row.get("thread_name")), "title",
-                     {"agent": "codex", "title": row.get("thread_name"), "resume": "codex resume " + row["id"],
-                      "cwd": cwd, "at": row.get("updated_at") if isinstance(row.get("updated_at"), str) else None})
+            chat = {"agent": "codex", "title": row.get("thread_name"), "resume": "codex resume " + row["id"],
+                    "cwd": cwd, "at": row.get("updated_at") if isinstance(row.get("updated_at"), str) else None}
+            # A chat had in the Codex app opens there by link; one from the terminal is resumed by command.
+            if "desktop" in str(meta.get("originator", "")).lower():
+                chat["link"] = "codex://threads/" + row["id"]
+            self.add(self.tickets_in(row.get("thread_name")), "title", chat)
         return "%d chats" % count
 
     # ---- Cursor (its chats carry no title here, so only the folder's name can name the ticket)

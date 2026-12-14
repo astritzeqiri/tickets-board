@@ -126,11 +126,12 @@ branch). So name a chat after its ticket and it shows up.
 | --- | --- | --- |
 | Claude desktop app | its `claude-code-sessions` records | **Open chat** opens it in the app |
 | Claude Code in a terminal | `~/.claude/projects` | copies `claude --resume <id>` |
-| Codex | `~/.codex/session_index.jsonl` and `sessions/` | copies `codex resume <id>` |
+| Codex app | `~/.codex/session_index.jsonl` and `sessions/` | **Open chat** opens it in the app |
+| Codex in a terminal | the same | copies `codex resume <id>` |
 | Cursor | `~/.cursor/chats` | copies `cursor-agent --resume <id>`; matched by folder name only, as its records carry no title |
 
-Only the Claude desktop app has a link that opens one chat. For the others the button
-copies the command, with the folder, to paste into a terminal.
+The Claude and Codex desktop apps each have a link that opens one chat. For a terminal
+session the button copies the command, with the folder, to paste into a terminal.
 
 These are the agents' private formats, not a published interface, so an update to an agent
 can break its reader. Each reader fails on its own: the board then shows no chats for that
