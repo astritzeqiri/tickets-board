@@ -54,6 +54,8 @@ button.start:hover { opacity: .85; }
 .mini .mark { margin-right: 0; }
 a.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); white-space: nowrap; }
 a.start:hover { text-decoration: none; opacity: .85; }
+a.button { display: inline-flex; align-items: center; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; white-space: nowrap; }
+a.button:hover { border-color: var(--dim); text-decoration: none; }
 button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 button.primary:hover { opacity: .85; }
 .veil { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 10; }
@@ -877,6 +879,16 @@ function Refresh({ project, onDone, setError }) {
   </span>`;
 }
 
+// The Linear workspace, read from the tickets' own links, so "My issues" opens the right one. Null when no ticket links to Linear.
+function linearWorkspace(state) {
+  const tickets = (state && state.tickets) || {};
+  for (const ticket of Object.values(tickets)) {
+    const found = /^https:\/\/linear\.app\/([A-Za-z0-9_-]+)\/issue\//.exec((ticket && ticket.url) || "");
+    if (found) return found[1];
+  }
+  return null;
+}
+
 function App() {
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(new URLSearchParams(location.search).get("project") || "");
@@ -964,6 +976,8 @@ function App() {
       ${state && tab === "board" && alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}>
         <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
       </button>`}
+      ${linearWorkspace(state) && html`<a class="button" href=${"https://linear.app/" + linearWorkspace(state) + "/issues/assigned"}
+        target="_blank" rel="noreferrer" title="Your assigned issues in Linear"><${Mark} kind="linear" />My issues</a>`}
       ${project && html`<${Refresh} project=${project} onDone=${refresh} setError=${setError} />`}
     </header>
     ${error && html`<p class="error">${error}</p>`}
