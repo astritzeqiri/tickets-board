@@ -568,6 +568,36 @@ function Watch({ project, setError }) {
     catch (problem) { setError(String(problem.message || problem)); }
   };
   const names = { linear: "Linear", azure: "Azure DevOps", github: "GitHub", git: "Git" };
+  // Connect signs the check in to the same MCP server the agents use. Linear opens its approval page in a
+  // new tab; Azure DevOps opens its own sign-in window the first time. The page then waits for it to land.
+  const [waiting, setWaiting] = useState("");
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => api("/api/watch?project=" + project).then((next) => {
+      setData(next);
+      const one = (next.ready || {})[waiting] || {};
+      if (one.connect === "connected" || (waiting === "azure" && one.connect !== "connecting")) setWaiting("");
+    }).catch(() => {}), 2500);
+    const stop = setTimeout(() => setWaiting(""), 5 * 60 * 1000);
+    return () => { clearInterval(timer); clearTimeout(stop); };
+  }, [waiting, project]);
+  const connect = async (source) => {
+    setError("");
+    // Opened before the request, so the browser counts it as the click's own tab and does not block it.
+    const tab = source === "linear" ? window.open("", "_blank") : null;
+    try {
+      const answer = await api("/api/connect", { source });
+      if (answer.open && tab) tab.location = answer.open;
+      else if (answer.open) window.location = answer.open;
+      setWaiting(source);
+      await load();
+    } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
+  };
+  const disconnect = async (source) => {
+    setError("");
+    try { await api("/api/disconnect", { source }); await load(); }
+    catch (problem) { setError(String(problem.message || problem)); }
+  };
   return html`<section>
     <h2>Background check</h2>
     <p class="lede">Reads Linear, the pull requests and git as plain code and updates the board when something changed. No agent runs, so it costs no tokens. It only reads.</p>
@@ -588,8 +618,11 @@ function Watch({ project, setError }) {
       </div>
       ${Object.entries(data.ready || {}).map(([key, one]) => html`<div class="set" key=${key}>
         <span class="name">${names[key] || key}</span>
-        <span>${one.ready ? "Ready" : html`<span class="stale">Not set up</span>`}</span>
-        <span class=${"hint" + (one.ready ? "" : " path")}>${one.how}</span>
+        <span>${one.ready ? "Ready" : html`<span class="stale">${one.connect ? "Not connected" : "Not set up"}</span>`}
+          ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
+          ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
+          ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}</span>
+        <span class=${"hint" + (one.ready || one.connect ? "" : " path")}>${one.how}</span>
       </div>`)}
       ${data.checked_at && html`<div class="set">
         <span class="name">Last check</span>
@@ -849,7 +882,7 @@ function App() {
   const [project, setProject] = useState(new URLSearchParams(location.search).get("project") || "");
   const [state, setState] = useState(null);
   const [rows, setRows] = useState([]);
-  const [tab, setTab] = useState("board");
+  const [tab, setTab] = useState(location.hash === "#settings" ? "settings" : "board");
   const [showAlerts, setShowAlerts] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");

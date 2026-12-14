@@ -11,9 +11,13 @@ It reads the same sources as the agent's check and applies the same rules, writt
 
   git            always, from the repositories on this machine
   GitHub         with the `gh` command, when it is signed in
-  Azure DevOps   with `az` (after `az login`), or a token in AZURE_DEVOPS_PAT
-  Linear         with a personal API key: LINEAR_API_KEY, or the macOS Keychain item
+  Azure DevOps   through its MCP server once connected (`tickets connect azure`, or Connect in
+                 Settings); or with `az` (after `az login`), or a token in AZURE_DEVOPS_PAT
+  Linear         through its MCP server once connected (`tickets connect linear`, or Connect in
+                 Settings); or with a personal API key: LINEAR_API_KEY, the macOS Keychain item
                  "tickets-board-linear", or the file <settings folder>/linear-key
+
+The MCP servers are the ones the agents use. Here plain code calls them, with no model.
 
 A source that cannot be read is named in "could not check", and the tickets keep what the
 last check knew about it. It only reads: it never changes a ticket or a pull request.
@@ -37,6 +41,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import paths  # noqa: E402
+import mcp  # noqa: E402
 import stage as git_stage  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -183,10 +188,106 @@ def linear_issue(node, mine=True):
             "blocked_by": blocked_by, "blocks": [one for one in blocks if one]}
 
 
-def read_linear(prefixes):
+MCP_FIELDS = ["title", "url", "priority", "createdAt", "updatedAt", "status", "statusType", "assignee", "assigneeId",
+              "parentId", "cycleId"]
+DETAIL_FOR = 6 * 3600       # what one ticket's comments and relations were, kept this long while it does not change
+STATUS_FOR = 30 * 60        # how long another ticket's open-or-closed answer is trusted
+
+
+def mcp_issue(one, mine=True, parent=None):
+    priority = (one.get("priority") or {}).get("name") if isinstance(one.get("priority"), dict) else None
+    return {"id": one["id"], "title": one.get("title") or one["id"], "url": one.get("url"),
+            "priority": priority if priority in PRIORITY else None,
+            "created": one.get("createdAt"), "updated": one.get("updatedAt"),
+            "state_name": one.get("status"), "state_type": one.get("statusType"),
+            "parent": parent or one.get("parentId"), "cycle": bool(one.get("cycleId")),
+            "mine": mine, "owner": one.get("assignee"), "comments": [], "blocked_by": [], "blocks": []}
+
+
+def read_linear_mcp(prefixes, name):
+    """The same facts as the API key reads, asked of Linear's MCP server with a few plain calls."""
+    wanted = [prefix.upper() for prefix in prefixes or []]
+    cache_file = os.path.join(paths.CACHE, "linear-%s.json" % name)
+    try:
+        with open(cache_file) as handle:
+            cache = json.load(handle)
+    except (OSError, ValueError):
+        cache = {}
+    details, statuses = cache.get("details") or {}, cache.get("statuses") or {}
+    try:
+        server = mcp.linear()
+
+        def listed(**filters):
+            cursor = None
+            for _ in range(10):
+                got = server.call("list_issues", dict(filters, limit=100, fields=MCP_FIELDS, **({"cursor": cursor} if cursor else {})))
+                for one in got.get("issues") or []:
+                    if not wanted or one["id"].split("-")[0] in wanted:
+                        yield one
+                cursor = got.get("cursor")
+                if not got.get("hasNextPage") or not cursor:
+                    return
+
+        raw = {}
+        for filters in [{"state": state} for state in OPEN_STATES] + [{"completedAt": "-P3D"}, {"state": "canceled", "updatedAt": "-P3D"}]:
+            for one in listed(assignee="me", **filters):
+                raw[one["id"]] = one
+        me_id = next((one.get("assigneeId") for one in raw.values() if one.get("assigneeId")), None)
+        me = next((one.get("assignee") for one in raw.values() if one.get("assignee")), None)
+        issues = {key: mcp_issue(one) for key, one in raw.items()}
+
+        def closed(ticket_id):
+            if ticket_id in raw:
+                return raw[ticket_id].get("statusType") in ("completed", "canceled")
+            known = statuses.get(ticket_id)
+            if not known or time.time() - known["at"] > STATUS_FOR:
+                got = server.call("get_issue", {"id": ticket_id, "fields": ["statusType"]})
+                known = statuses[ticket_id] = {"type": got.get("statusType"), "at": time.time()}
+            return known["type"] in ("completed", "canceled")
+
+        fresh = {}
+        for ticket_id, one in raw.items():
+            if one.get("statusType") in ("completed", "canceled"):
+                continue
+            kept = details.get(ticket_id)
+            if not kept or kept.get("updated") != one.get("updatedAt") or time.time() - kept.get("at", 0) > DETAIL_FOR:
+                comments = server.call("list_comments", {"issueId": ticket_id, "limit": 6, "orderBy": "createdAt"}).get("comments") or []
+                relations = server.call("get_issue", {"id": ticket_id, "fields": ["relations"]}).get("relations") or {}
+                children = list(listed(parentId=ticket_id))
+                kept = {"updated": one.get("updatedAt"), "at": time.time(),
+                        "comments": [{"at": comment.get("createdAt"), "me": bool(me_id) and (comment.get("author") or {}).get("id") == me_id,
+                                      "by": (comment.get("author") or {}).get("name") or "someone", "text": comment.get("body") or ""}
+                                     for comment in comments],
+                        "blocked_by": [other["id"] for other in relations.get("blockedBy") or [] if other.get("id")],
+                        "blocks": [other["id"] for other in relations.get("blocks") or [] if other.get("id")],
+                        "children": [child for child in children if child.get("assigneeId") != me_id]}
+            fresh[ticket_id] = kept
+            issue = issues[ticket_id]
+            issue["comments"] = sorted(kept["comments"], key=lambda comment: comment["at"] or "")
+            issue["blocked_by"] = [{"id": other, "done": closed(other)} for other in kept["blocked_by"]]
+            issue["blocks"] = [other for other in kept["blocks"] if not closed(other)]
+            for child in kept["children"]:
+                issues.setdefault(child["id"], mcp_issue(child, mine=False, parent=ticket_id))
+    except mcp.SignIn as error:
+        raise Unreadable("%s (Settings, or `tickets connect linear`)" % error)
+    except (mcp.Failed, KeyError, TypeError, AttributeError) as error:
+        raise Unreadable("its MCP server %s" % (error if isinstance(error, mcp.Failed) else "answered in a shape this does not know (%s)" % error))
+    os.makedirs(paths.CACHE, exist_ok=True)
+    with open(cache_file, "w") as handle:
+        json.dump({"details": fresh, "statuses": statuses}, handle)
+    return issues, me
+
+
+def linear_connected():
+    return bool((mcp.stored("linear") or {}).get("access"))
+
+
+def read_linear(prefixes, name=""):
     key = linear_key()
+    if not key and linear_connected():
+        return read_linear_mcp(prefixes, name)
     if not key:
-        raise Unreadable("no API key on this machine (see `tickets watch status`)")
+        raise Unreadable("not connected: press Connect in Settings, or run `tickets connect linear`")
     since = (utc_now() - datetime.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     query = LINEAR_QUERY % {"since": since, "fields": ISSUE_FIELDS}
     issues, me, after = {}, None, None
@@ -252,11 +353,62 @@ def azure_organization(project, entry):
 VOTES = {10: "approved", 5: "approved", -5: "waiting", -10: "rejected"}
 
 
+def number_or_name(value, names):
+    """The MCP server gives these as numbers, the REST API as words."""
+    return names.get(value, str(value or "").lower()) if not isinstance(value, str) else value.lower()
+
+
+def read_azure_mcp(server, organization, entry):
+    prs = []
+    where = {"project": entry["project"], "repositoryId": entry["repository"]}
+    base = "https://dev.azure.com/%s/%s/_git/%s/pullrequest/" % tuple(urllib.parse.quote(part) for part in (organization, entry["project"], entry["repository"]))
+    for status, top in (("Active", 50), ("Completed", 10)):
+        for one in server.call("repo_pull_request", dict(where, action="list", created_by_me=True, status=status, top=top)) or []:
+            number = one["pullRequestId"]
+            threads, reviewers, conflicts = None, [], False
+            if status == "Active":
+                more = server.call("repo_pull_request", dict(where, action="get", pullRequestId=number))
+                reviewers = more.get("reviewers") or []
+                conflicts = number_or_name(more.get("mergeStatus"), {2: "conflicts"}) == "conflicts"
+                listed = server.call("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)) or []
+                threads = sum(1 for thread in listed
+                              if number_or_name(thread.get("status"), {1: "active", 6: "pending"}) in ("active", "pending") and not thread.get("isDeleted")
+                              and any(number_or_name(comment.get("commentType"), {3: "system"}) != "system" for comment in thread.get("comments") or []))
+            prs.append({
+                "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
+                "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""), "url": base + str(number),
+                "open": status == "Active", "draft": bool(one.get("isDraft")), "conflicts": conflicts, "checks": None,
+                "open_threads": threads,
+                "reviewers": [{"name": (person.get("displayName") or "").split("\\")[-1], "vote": VOTES.get(person.get("vote"), "none")}
+                              for person in reviewers],
+                "created": one.get("creationDate"), "closed": one.get("closedDate"),
+            })
+    return prs
+
+
+def azure_by_mcp(organization):
+    return bool(mcp.azure_connected(organization)) and not (os.environ.get("AZURE_DEVOPS_PAT") or os.environ.get("AZURE_DEVOPS_EXT_PAT"))
+
+
 def read_azure(project):
     prs = []
     for entry in project.get("azure_devops") or []:
-        auth = azure_auth()
         organization = azure_organization(project, entry)
+        if azure_by_mcp(organization):
+            try:
+                with mcp.azure(organization) as server:
+                    prs += read_azure_mcp(server, organization, entry)
+            except (mcp.Failed, KeyError, TypeError, AttributeError) as error:
+                if "did not answer" in str(error):
+                    # It is most likely waiting for a sign-in in the browser. Stop asking until the person connects again.
+                    mcp.azure_mark(organization, False)
+                    raise Unreadable("its MCP server did not answer, so it was disconnected: press Connect in Settings")
+                raise Unreadable("its MCP server %s" % (error if isinstance(error, mcp.Failed) else "answered in a shape this does not know (%s)" % error))
+            continue
+        try:
+            auth = azure_auth()
+        except Unreadable:
+            raise Unreadable("not connected: press Connect in Settings, or run `tickets connect azure`")
         base = "https://dev.azure.com/%s" % urllib.parse.quote(organization)
         me = call(base + "/_apis/connectionData?api-version=7.1-preview", auth).get("authenticatedUser", {}).get("id")
         repo = "%s/%s/_apis/git/repositories/%s" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]))
@@ -276,7 +428,7 @@ def read_azure(project):
                     "url": "%s/%s/_git/%s/pullrequest/%d" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]), number),
                     "open": status == "active", "draft": bool(one.get("isDraft")),
                     "conflicts": one.get("mergeStatus") == "conflicts", "checks": None, "open_threads": threads,
-                    "reviewers": [{"name": person.get("displayName"), "vote": VOTES.get(person.get("vote"), "none")}
+                    "reviewers": [{"name": (person.get("displayName") or "").split("\\")[-1], "vote": VOTES.get(person.get("vote"), "none")}
                                   for person in one.get("reviewers") or []],
                     "created": one.get("creationDate"), "closed": one.get("closedDate"),
                 })
@@ -452,8 +604,8 @@ def judge(issue, rows, prs, prs_known, before, me):
         rank = 0
     if not issue["mine"]:
         ticket["mine"] = False
-        if issue["owner"] and move != "done":
-            move, waiting_on = "theirs", issue["owner"]
+        if move != "done":
+            move, waiting_on = "theirs", issue["owner"] or "nobody yet: it is unassigned"
             since = since or issue["updated"]
 
     ticket.update(stage=stage, move=move, last=last, next=step)
@@ -492,18 +644,51 @@ def judge(issue, rows, prs, prs_known, before, me):
 
 
 def fingerprint(issue, rows, prs, prs_known):
-    """Everything a ticket's judgement rests on. The same print means nothing about it changed."""
-    facts = {
-        "issue": [issue.get("known", True), issue["title"], issue["priority"], issue["state_name"], issue["state_type"],
-                  issue["parent"], issue["mine"], issue["comments"][-1]["at"] if issue["comments"] else None,
-                  sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])],
-        "git": sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
-                       bool(row.get("uncommitted_files")), row.get("merged"), bool(row.get("plan_file"))] for row in rows),
-        "prs": sorted([one["host"], one["id"], one["open"], one["draft"], one["conflicts"], one["checks"], one["open_threads"],
-                       sorted((person["name"] or "", person["vote"]) for person in one["reviewers"])] for one in prs),
-        "prs_known": prs_known,
+    """What a ticket's judgement rests on, one print per source. A source that could not be read has none."""
+    def digest(value):
+        return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    return {
+        "issue": digest([issue["title"], issue["priority"], issue["state_name"], issue["state_type"],
+                         issue["parent"], issue["mine"], issue["comments"][-1]["at"] if issue["comments"] else None,
+                         sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])])
+        if issue.get("known", True) else None,
+        "git": digest(sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
+                              bool(row.get("uncommitted_files")), row.get("merged"), bool(row.get("plan_file"))] for row in rows)),
+        "prs": digest(sorted([one["host"], one["id"], one["open"], one["draft"], one["conflicts"], one["checks"], one["open_threads"],
+                              sorted((person["name"] or "", person["vote"]) for person in one["reviewers"])] for one in prs))
+        if prs_known else None,
     }
-    return hashlib.sha1(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def coarse(stage):
+    return stage if stage in ("review", "done") + LANDED else "early"
+
+
+def unchanged(before, prints, issue, prs, judged):
+    """True when nothing this check could read differs from what the ticket's words were written on.
+    A source with no print on either side proves nothing, so it never counts as a change by itself:
+    a source that comes back, or goes away, leaves the words alone."""
+    old = before.get("facts") if isinstance(before.get("facts"), dict) else {}
+    seen = before.get("seen") or {}
+    for part in ("issue", "git", "prs"):
+        if prints[part] is None:
+            continue
+        if old.get(part) is not None:
+            if old[part] != prints[part]:
+                return False
+        elif part == "issue":
+            # Written before Linear had a print: an agent's check, or one made while Linear could not be read.
+            was, now = parse_time(seen.get("linear_updated_at")), parse_time(issue["updated"])
+            if not was or not now or was.replace(microsecond=0) != now.replace(microsecond=0):
+                return False
+        elif part == "prs":
+            shown = next((one for one in prs if one["open"]), None) or next(iter(prs), None)
+            was = seen.get("pr") or {}
+            if (shown or {}).get("id") != was.get("id") or bool((shown or {}).get("open")) != bool(was.get("open")):
+                return False
+        elif coarse(judged.get("stage")) != coarse(before.get("stage")):
+            return False
+    return True
 
 
 def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
@@ -607,7 +792,7 @@ def gather(project, old):
     before = old.get("tickets") or {}
     issues, me = None, None
     try:
-        issues, me = read_linear(project.get("ticket_prefixes"))
+        issues, me = read_linear(project.get("ticket_prefixes"), project["name"])
         sources["linear"] = "read"
     except Unreadable as error:
         problems.append("Linear: %s. Tickets, statuses and comments are as the last check left them." % error)
@@ -669,8 +854,8 @@ def build(project, facts, problems, old):
                 and not issue["mine"]):
             continue
         judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"])
-        print_now = fingerprint(issue, rows, prs, prs_known)
-        if before and (before.get("facts") == print_now or (not before.get("facts") and fresh_agent)):
+        prints = fingerprint(issue, rows, prs, prs_known)
+        if before and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent)):
             ticket = dict(before)          # nothing about it changed: keep it, words and all
         else:
             ticket = judged
@@ -679,7 +864,10 @@ def build(project, facts, problems, old):
                     same_wait = key != "waiting_since" or (before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on"))
                     if same_wait:
                         ticket[key] = before[key]
-            if before and before.get("facts"):
+            shown = ("stage", "move", "last", "next", "waiting_on", "linear_status", "title", "priority")
+            moved = before is None or any(before.get(key) != ticket.get(key) for key in shown)
+            if before and before.get("facts") and moved:
+                # A source coming back changes the facts under a ticket without changing what it says: that is not news.
                 ticket["changed_at"] = stamp
                 changed.append(ticket_id)
             elif before and before.get("changed_at"):
@@ -687,7 +875,8 @@ def build(project, facts, problems, old):
             elif before is None and old.get("at"):
                 ticket["changed_at"] = stamp
                 changed.append(ticket_id)
-        ticket["facts"] = print_now
+        known_before = before.get("facts") if before and isinstance(before.get("facts"), dict) else {}
+        ticket["facts"] = {part: prints[part] if prints[part] is not None else known_before.get(part) for part in prints}
         ticket["new"] = (ticket.get("changed_at") or "")[:10] == today
         tickets[ticket_id] = ticket
 
@@ -756,19 +945,59 @@ def check(name, store, dry_run=False):
 
 # ---- what this machine can read ----
 
+def azure_organizations():
+    found = []
+    try:
+        with open(paths.projects_file()) as handle:
+            listed = json.load(handle).get("projects", {})
+    except (OSError, ValueError):
+        listed = {}
+    for name, project in listed.items():
+        project = dict(project, name=name, root=os.path.expanduser(project.get("root") or ""))
+        for entry in project.get("azure_devops") or []:
+            try:
+                organization = azure_organization(project, entry)
+            except Unreadable:
+                continue
+            if organization not in found:
+                found.append(organization)
+    return found
+
+
 def readiness():
+    """What each source is read with. `connect` marks the ones the Settings page can connect with a button."""
     rows = {"git": {"ready": bool(shutil.which("git")), "how": "the repositories on this machine"}}
     signed_in = bool(shutil.which("gh")) and subprocess.run(["gh", "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
     rows["github"] = {"ready": signed_in, "how": "the gh command" if signed_in else "install gh and run: gh auth login"}
-    try:
-        azure_auth()
-        rows["azure"] = {"ready": True, "how": "AZURE_DEVOPS_PAT" if os.environ.get("AZURE_DEVOPS_PAT") else "the az command"}
-    except Unreadable as error:
-        rows["azure"] = {"ready": False, "how": str(error)}
-    key = bool(linear_key())
-    where = ('save a Linear personal API key in the Keychain: security add-generic-password -a "$USER" -s %s -w' % KEYCHAIN
-             if sys.platform == "darwin" else "put a Linear personal API key in %s (readable by you only), or in LINEAR_API_KEY" % os.path.join(paths.HOME, "linear-key"))
-    rows["linear"] = {"ready": key, "how": "an API key on this machine" if key else where}
+
+    organizations = azure_organizations()
+    trying = mcp.TRYING.get("azure") or {}
+    if os.environ.get("AZURE_DEVOPS_PAT") or os.environ.get("AZURE_DEVOPS_EXT_PAT"):
+        rows["azure"] = {"ready": True, "how": "a token in AZURE_DEVOPS_PAT"}
+    elif not organizations:
+        rows["azure"] = {"ready": False, "how": "no project here keeps its pull requests in Azure DevOps"}
+    elif all(mcp.azure_connected(one) for one in organizations):
+        rows["azure"] = {"ready": True, "how": "its MCP server, signed in for %s" % names(organizations), "connect": "connected"}
+    else:
+        try:
+            azure_auth()
+            rows["azure"] = {"ready": True, "how": "the az command", "connect": "offer"}
+        except Unreadable:
+            node = bool(shutil.which("npx"))
+            rows["azure"] = {"ready": False, "connect": "offer" if node else None,
+                             "how": "Connect starts its MCP server, which opens a sign-in in your browser the first time" if node
+                             else "install Node.js (for npx) to connect it here, or run: az login"}
+    if trying.get("state") == "connecting" and time.time() - trying.get("at", 0) < 300:
+        rows["azure"].update(connect="connecting", how="waiting for the sign-in in your browser")
+    elif trying.get("state") == "failed" and time.time() - trying.get("at", 0) < 120 and not rows["azure"]["ready"]:
+        rows["azure"]["how"] = "could not connect: %s" % trying.get("error")
+
+    if linear_key():
+        rows["linear"] = {"ready": True, "how": "an API key on this machine"}
+    elif linear_connected():
+        rows["linear"] = {"ready": True, "how": "its MCP server, signed in", "connect": "connected"}
+    else:
+        rows["linear"] = {"ready": False, "how": "Connect opens Linear in your browser to approve read access", "connect": "offer"}
     return rows
 
 

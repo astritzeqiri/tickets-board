@@ -197,17 +197,37 @@ The same switch, and how often it runs, are on the board's Settings page.
 | --- | --- | --- |
 | Git | The repositories on this machine | Nothing |
 | GitHub | The `gh` command | `gh auth login` |
-| Azure DevOps | The `az` command, or a token in `AZURE_DEVOPS_PAT` | `az login` |
-| Linear | A personal API key | Create one in Linear (Settings, Security & access), then save it as below |
+| Azure DevOps | Its MCP server, the one your agent uses | Press **Connect** in Settings |
+| Linear | Its MCP server, the one your agent uses | Press **Connect** in Settings |
 
-On a Mac the Linear key goes into your Keychain. Run this and paste the key when it asks:
+**Connect** signs the check in to the same MCP servers the agents use. MCP is only a way
+of calling a server, so plain code can do it: no agent or model takes part.
+
+- **Linear** opens its approval page in your browser. The board asks for read access only.
+- **Azure DevOps** starts the `@azure-devops/mcp` server with `npx`, so it needs Node.js.
+  The server opens its own sign-in window the first time and remembers it afterwards.
+
+The same from a terminal, with the board running:
 
 ```bash
-security add-generic-password -a "$USER" -s tickets-board-linear -w
+tickets connect linear
 ```
 
-On another system, put the key in `~/.config/tickets-board/linear-key`, readable by you
-only, or in `LINEAR_API_KEY`. Do not give the key to your agent: this step is yours.
+```bash
+tickets connect azure
+```
+
+`tickets connect` alone says what is connected, and `tickets disconnect linear` or
+`tickets disconnect azure` forgets a sign-in. The Linear sign-in is kept in the macOS
+Keychain (item `tickets-board-mcp-linear`), or elsewhere in
+`~/.config/tickets-board/connections.json`, readable by you only.
+
+Without MCP, each source has another way in, and the check uses it when it is there:
+
+- **Linear:** a personal API key in `LINEAR_API_KEY`, in the Keychain item
+  `tickets-board-linear`, or in `~/.config/tickets-board/linear-key`. Create and save it
+  yourself; do not give it to your agent.
+- **Azure DevOps:** `az login`, or a token in `AZURE_DEVOPS_PAT`.
 
 - `tickets watch status` says which sources this machine can read, and when each project
   was last checked.
@@ -325,6 +345,7 @@ tickets/chats.py     finds the chats about each ticket in the agents' saved sess
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
 tickets/watch.py     the check as plain code: reads the sources, applies the rules, no agent
+tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
 integrations/claude/ optional Claude desktop app extras
 integrations/macos/  the menu bar icon (Swift, built by `tickets autostart on`)

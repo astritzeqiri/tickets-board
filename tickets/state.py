@@ -814,6 +814,61 @@ def watch_loop():
         time.sleep(20)
 
 
+# ---- Connect: sign the background check in to the MCP servers the agents use (mcp.py) ----
+
+CALLBACK = "http://127.0.0.1:%d/api/connect/callback" % PORT
+PAGE = """<!doctype html><meta charset="utf-8"><title>Tickets board</title>
+<body style="font: 16px system-ui; margin: 15vh auto; max-width: 30em; padding: 0 1em">
+<h1 style="font-size: 20px">%s</h1><p>%s</p><p><a href="/#settings">Back to the board</a></p>"""
+
+
+def page(title, text):
+    text = text[:1].upper() + text[1:]
+    return (PAGE % (title, text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))).encode()
+
+
+def check_everything():
+    for project in projects():
+        threading.Thread(target=watch_once, args=(project,), daemon=True).start()
+
+
+def connect(source):
+    import mcp
+    import watch
+    if source == "linear":
+        return {"open": mcp.start_sign_in("linear", mcp.LINEAR_URL, CALLBACK)}
+    if source == "azure":
+        waiting = [one for one in watch.azure_organizations() if not mcp.azure_connected(one)]
+        if not waiting:
+            return {"connected": True}
+
+        def work():
+            try:
+                for organization in waiting:
+                    mcp.azure_connect(organization)
+                check_everything()
+            except mcp.Failed:
+                pass    # kept in mcp.TRYING, which the Settings page shows
+        mcp.TRYING["azure"] = {"state": "connecting", "at": time.time()}
+        threading.Thread(target=work, daemon=True).start()
+        return {"started": True}
+    raise ValueError("connect linear or azure")
+
+
+def disconnect(source):
+    import mcp
+    import watch
+    if source == "linear":
+        mcp.forget("linear")
+    elif source == "azure":
+        for organization in watch.azure_organizations():
+            mcp.azure_mark(organization, False)
+        mcp.TRYING.pop("azure", None)
+    else:
+        raise ValueError("disconnect linear or azure")
+    return {"disconnected": source}
+
+
 class Board(BaseHTTPRequestHandler):
     server_version = "TicketsBoard/1"
     hosts = ("localhost:%d" % PORT, "127.0.0.1:%d" % PORT)
@@ -877,6 +932,16 @@ class Board(BaseHTTPRequestHandler):
                 answer = watch_summary(check_name(query.get("project", [""])[0]))
                 answer["ready"] = watch.readiness()
                 return self.send(200, answer)
+            if url.path == "/api/connect/callback":
+                import mcp
+                if query.get("error"):
+                    return self.send(200, page("Linear was not connected", "The sign-in was cancelled or refused. Press Connect again to retry."), "text/html")
+                try:
+                    mcp.finish_sign_in(query.get("state", [""])[0], query.get("code", [""])[0])
+                except mcp.Failed as error:
+                    return self.send(400, page("Linear was not connected", "%s." % error), "text/html")
+                check_everything()
+                return self.send(200, page("Linear is connected", "The background check reads your tickets from now on. You can close this tab."), "text/html")
             if url.path == "/api/history":
                 return self.send(200, history(query.get("project", [""])[0]))
         except ValueError as error:
@@ -887,7 +952,8 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/watch"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/watch",
+                        "/api/connect", "/api/disconnect"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -901,6 +967,12 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 save_settings(body)
                 return self.send(200, settings(body.get("project") or ""))
+            if path in ("/api/connect", "/api/disconnect"):
+                import mcp
+                try:
+                    return self.send(200, (connect if path == "/api/connect" else disconnect)(body.get("source")))
+                except mcp.Failed as error:
+                    return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/watch":
                 project = check_name(body.get("project"))
                 threading.Thread(target=watch_once, args=(project,), daemon=True).start()

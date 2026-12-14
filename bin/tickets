@@ -10,6 +10,8 @@
   tickets stop                                stop the board
   tickets serve                               run the board in this terminal
   tickets watch [on|off|status]               the check as plain code, no agent: once now, or in the background
+  tickets connect [linear|azure|status]       sign the background check in to the MCP servers the agents use
+  tickets disconnect linear|azure             forget that sign-in
   tickets autostart on|off|status             macOS: start the board at login, with a menu bar icon
   tickets doctor                              check what this machine has and lacks
 """
@@ -78,6 +80,8 @@ def main():
         script = [os.path.join(CODE, "state.py"), "stop"] + rest
     elif name == "watch":
         script = [os.path.join(CODE, "watch.py")] + rest
+    elif name in ("connect", "disconnect"):
+        script = [os.path.join(CODE, "mcp.py"), name] + rest
     elif name == "autostart":
         script = [os.path.join(CODE, "autostart.py")] + rest
     else:
