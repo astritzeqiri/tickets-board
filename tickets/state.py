@@ -118,6 +118,7 @@ def save(project, run):
     state = empty(project)
     state["at"] = at
     state["previous_at"] = old.get("at")
+    state["by"] = "watch" if run.get("by") == "watch" else "agent"
     state["decisions"] = old["decisions"]
     state["folder"] = run.get("folder") or old.get("folder")
     state["focus"] = run.get("focus", [])
@@ -279,7 +280,7 @@ End with one line saying how many tickets were saved and what changed."""
 
 DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "effort": None,
             "profile_dir": None, "mcp_config": None, "allowed_tools": [], "timeout_minutes": 25,
-            "new_chat": None, "chat_links": "auto"}
+            "new_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 5}
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 
 
@@ -394,6 +395,15 @@ def save_settings(body):
         if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 120:
             raise ValueError("the time limit must be 1 to 120 minutes")
         given["timeout_minutes"] = int(minutes)
+    if "watch" in body:
+        if not isinstance(body["watch"], bool):
+            raise ValueError("watch is on or off")
+        given["watch"] = body["watch"]
+    if "watch_minutes" in body:
+        minutes = body["watch_minutes"]
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 720:
+            raise ValueError("the background check runs every 1 to 720 minutes")
+        given["watch_minutes"] = int(minutes)
     if "new_chat" in body:
         wanted = body["new_chat"]
         ids = [one["id"] for one in STARTERS]
@@ -751,6 +761,59 @@ def start_refresh(project):
     return job
 
 
+# ---- The background check: plain code, no agent (watch.py) ----
+
+WATCHING = set()
+WATCH_LOCK = threading.Lock()
+
+
+def watch_once(project):
+    """Run the no-agent check for one project now. False when one is already running, or a refresh is."""
+    import watch
+    check_name(project)
+    with WATCH_LOCK:
+        job = JOBS.get(project)
+        if project in WATCHING or (job and job["status"] == "running"):
+            return False
+        WATCHING.add(project)
+    try:
+        watch.check(project, sys.modules[__name__])
+    except Exception as error:  # a broken source must not end the loop
+        os.makedirs(paths.CACHE, exist_ok=True)
+        with open(watch.status_file(project), "w") as handle:
+            json.dump({"project": project, "checked_at": now(), "error": "%s: %s" % (error.__class__.__name__, error)}, handle)
+    finally:
+        with WATCH_LOCK:
+            WATCHING.discard(project)
+    return True
+
+
+def watch_summary(project):
+    import watch
+    config = board_config()
+    last = watch.last_status(project) if project and NAME.match(project) else {}
+    return {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 5),
+            "running": project in WATCHING, "checked_at": last.get("checked_at"), "error": last.get("error"),
+            "saved": last.get("saved"), "changed": last.get("changed") or [], "sources": last.get("sources") or {}}
+
+
+def watch_loop():
+    import watch
+    time.sleep(3)
+    while True:
+        try:
+            config = board_config()
+            if config.get("watch"):
+                every = max(1, int(config.get("watch_minutes") or 5)) * 60
+                for project in projects():
+                    last = watch.parse_time(watch.last_status(project).get("checked_at"))
+                    if not last or (watch.utc_now() - last).total_seconds() >= every - 5:
+                        watch_once(project)
+        except Exception:
+            pass
+        time.sleep(20)
+
+
 class Board(BaseHTTPRequestHandler):
     server_version = "TicketsBoard/1"
     hosts = ("localhost:%d" % PORT, "127.0.0.1:%d" % PORT)
@@ -797,6 +860,7 @@ class Board(BaseHTTPRequestHandler):
                 attach_chats(project, state)
                 state["now"] = now()
                 state["starters"] = starters(board_config())
+                state["watch"] = watch_summary(project)
                 return self.send(200, state)
             if url.path == "/api/refresh":
                 project = check_name(query.get("project", [""])[0])
@@ -808,6 +872,11 @@ class Board(BaseHTTPRequestHandler):
                 return self.send(200, answer)
             if url.path == "/api/settings":
                 return self.send(200, settings(query.get("project", [""])[0]))
+            if url.path == "/api/watch":
+                import watch
+                answer = watch_summary(check_name(query.get("project", [""])[0]))
+                answer["ready"] = watch.readiness()
+                return self.send(200, answer)
             if url.path == "/api/history":
                 return self.send(200, history(query.get("project", [""])[0]))
         except ValueError as error:
@@ -818,7 +887,7 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/watch"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -832,6 +901,10 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 save_settings(body)
                 return self.send(200, settings(body.get("project") or ""))
+            if path == "/api/watch":
+                project = check_name(body.get("project"))
+                threading.Thread(target=watch_once, args=(project,), daemon=True).start()
+                return self.send(200, {"started": True})
             if path == "/api/refresh":
                 return self.send(200, start_refresh(body.get("project")))
             if path == "/api/refresh/cancel":
@@ -902,6 +975,7 @@ def serve(ensure):
         os.makedirs(paths.CACHE, exist_ok=True)
         with open(pid_file(), "w") as handle:
             handle.write(str(os.getpid()))
+        threading.Thread(target=watch_loop, daemon=True).start()
         server.serve_forever()
         return None
     if not running():

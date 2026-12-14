@@ -180,6 +180,50 @@ A Claude desktop app started with its own data folder (`--user-data-dir`) is fou
 that folder is listed in `board.json`: `"claude_app_dirs": ["~/second-claude-profile"]`.
 Claude Code sessions of a second profile are found through `profile_dir`.
 
+## The background check (no agent)
+
+The board can keep itself up to date with plain code: no agent, no model, no tokens.
+
+```bash
+tickets watch on
+```
+
+Every five minutes the board then reads the sources itself, applies the same rules the
+skill gives the agent, and saves only when something changed. A changed ticket is marked
+new for the day. "Checked … ago" at the top of the board runs one check when clicked.
+The same switch, and how often it runs, are on the board's Settings page.
+
+| Source | How it is read | What you do once |
+| --- | --- | --- |
+| Git | The repositories on this machine | Nothing |
+| GitHub | The `gh` command | `gh auth login` |
+| Azure DevOps | The `az` command, or a token in `AZURE_DEVOPS_PAT` | `az login` |
+| Linear | A personal API key | Create one in Linear (Settings, Security & access), then save it as below |
+
+On a Mac the Linear key goes into your Keychain. Run this and paste the key when it asks:
+
+```bash
+security add-generic-password -a "$USER" -s tickets-board-linear -w
+```
+
+On another system, put the key in `~/.config/tickets-board/linear-key`, readable by you
+only, or in `LINEAR_API_KEY`. Do not give the key to your agent: this step is yours.
+
+- `tickets watch status` says which sources this machine can read, and when each project
+  was last checked.
+- `tickets watch` runs one check now; `--dry-run` prints what it would save.
+- `tickets watch off` stops the background check.
+
+A source that cannot be read is named under "Could not check", and its tickets stay as
+the last check left them. Without git a check saves nothing.
+
+**What rules cannot do.** They see who commented last and whether the comment has a
+question or your name in it, not what it means. "What happened last" and "next step" are
+fixed phrases. For a written check, press Refresh: it runs the agent, and the background
+check then keeps the agent's wording for every ticket until that ticket changes.
+
+It only reads. It never changes a ticket or a pull request.
+
 ## The Refresh button
 
 Refresh runs the whole check again in the background, with an agent's command line, and
@@ -280,6 +324,7 @@ tickets/state.py     saved runs, the board's server, the headless refresh
 tickets/chats.py     finds the chats about each ticket in the agents' saved sessions
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
+tickets/watch.py     the check as plain code: reads the sources, applies the rules, no agent
 tickets/autostart.py macOS: start the board at login
 integrations/claude/ optional Claude desktop app extras
 integrations/macos/  the menu bar icon (Swift, built by `tickets autostart on`)

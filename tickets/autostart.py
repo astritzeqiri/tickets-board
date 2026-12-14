@@ -137,7 +137,7 @@ def on():
         "RunAtLoad": True,
         "KeepAlive": True,
         "ThrottleInterval": 10,
-        "ProcessType": "Background",
+        # No "Background" process type: macOS would slow its disk and network use, and a check runs hundreds of git commands.
         "StandardOutPath": log,
         "StandardErrorPath": log,
     })
