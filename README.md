@@ -52,8 +52,8 @@ have already connected to it, so there are no API keys to store.
    ~/tickets-board/install.py
    ```
 
-   The installer finds the agents on the machine and writes two skills (`tickets` and
-   `tickets-setup`) into each one's skills folder. It also links the `tickets` command into
+   The installer finds the agents on the machine and writes three skills (`tickets`,
+   `tickets-setup` and `ticket-check`) into each one's skills folder. It also links the `tickets` command into
    `~/.local/bin` and creates the settings folder `~/.config/tickets-board`. It changes no
    agent's own settings. `--agent codex` limits it to the agents you name, and
    `--skills-dir PATH` adds any other folder an agent reads skills from.
@@ -77,6 +77,10 @@ have already connected to it, so there are no API keys to store.
 
 4. Open your agent in one of your project's repositories and ask for a ticket check:
    `/tickets` where the agent has slash commands, otherwise "run the tickets skill".
+
+   To recheck only the ticket a chat is about, ask for `/ticket-check` in that chat, or
+   `/ticket-check ABC-1` to name one. It reads git, the tracker and the pull request for
+   that ticket and says where it stands and what changed.
 
    On the first run it finds no project for the folder and asks four things: the folder
    that holds the project's repositories, a short name, the ticket prefixes (`ABC` for

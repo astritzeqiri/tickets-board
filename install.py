@@ -6,7 +6,7 @@
   ./install.py --skills-dir PATH   also into any other folder an agent reads skills from
   ./install.py --uninstall         remove what this installed; settings and saved runs are kept
 
-It writes two skills (tickets, tickets-setup) into each agent's skills folder, links the
+It writes three skills (tickets, tickets-setup, ticket-check) into each agent's skills folder, links the
 `tickets` command into ~/.local/bin, and creates the settings folder with a starter
 board.json. It touches nothing else, and never an agent's own settings.
 """
@@ -29,7 +29,7 @@ AGENTS = {
     "opencode": ("~/.config/opencode/skills", "~/.config/opencode"),
     "agents": ("~/.agents/skills", "~/.agents"),
 }
-SKILLS = ("tickets", "tickets-setup")
+SKILLS = ("tickets", "tickets-setup", "ticket-check")
 MARKER = "<!-- TICKETS_BIN -->"
 STAMP = "<!-- installed from %s; edit it there and run install.py again -->" % REPO
 
