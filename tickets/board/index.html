@@ -41,6 +41,10 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu a:hover, .menu button:hover { background: var(--hover); text-decoration: none; }
 .menu .how { margin-left: auto; padding-left: 18px; color: var(--dim); font-size: 11px; }
 .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.menu { overflow-y: auto; max-width: calc(100vw - 16px); }
+.menu .head { padding: 8px 10px 3px; color: var(--dim); font-size: 11px; }
+.menu .back { color: var(--dim); }
+.menu .ico.left { transform: rotate(180deg); }
 button.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); border-color: var(--text); white-space: nowrap; }
 button.start:hover { opacity: .85; }
 .mini { padding: 3px 6px !important; flex: none; }
@@ -76,6 +80,43 @@ button.danger { background: var(--danger-bg); color: var(--danger); border-color
 @keyframes spin { to { transform: rotate(360deg); } }
 .alert { color: var(--warn); border-color: transparent; }
 .alert:hover { border-color: var(--line); }
+/* What a chat is doing now: at work, or waiting for you. */
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; color: var(--dim); flex: none; }
+.state.is-running { color: var(--accent); }
+.state.is-asking, .state.is-reply { color: var(--warn); }
+.state .pip { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.state.is-idle .pip { background: transparent; border: 1.5px solid currentColor; }
+.state .spin { width: 10px; height: 10px; border-width: 1.5px; flex: none; }
+.do .state { margin-right: 4px; }
+.subline .state { align-self: center; }
+@container (max-width: 420px) { .do .state .label { display: none; } }
+a.state:hover { text-decoration: none; filter: brightness(1.15); }
+.chatrow { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+.chatrow > a, .chatrow > button { min-width: 0; flex: 0 1 auto; }
+.more > * { min-width: 0; }
+/* The top of a card whose chat is at work or waits for you: it says which, and a click opens the chat. */
+.call { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px 8px 16px; border: 0; border-radius: 0; font-size: 13px; text-align: left; background: var(--chip); color: var(--dim); }
+.call.is-running { background: var(--accent-bg); color: var(--accent); }
+.call.is-asking, .call.is-reply { background: var(--warn-bg); color: var(--warn); }
+.call:hover { text-decoration: none; }
+.call .pip { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.call.is-idle .pip { background: transparent; border: 1.5px solid currentColor; }
+.call .spin { width: 11px; height: 11px; border-width: 1.5px; border-color: color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; flex: none; }
+.call .label { font-weight: 600; white-space: nowrap; }
+.call .wants { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.call .go { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; font-weight: 500; white-space: nowrap; }
+.call .go .mark { opacity: 1; }
+.call:hover .go { text-decoration: underline; }
+.call:focus-visible { outline-offset: -2px; }
+
+/* Tickets with a chat at work or waiting for you sit in a row above the columns. */
+.working { margin-bottom: 32px; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; align-items: start; }
+.working .card { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0; }
+.working .item { padding: 14px 16px; }
+.working .item.sub { padding-top: 4px; padding-bottom: 4px; }
+.working .item:not(.sub) + .item.sub { padding-top: 9px; }
+.working .card > .item.sub:last-child { padding-bottom: 10px; }
 
 .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: start; }
 @media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .col.mine { grid-column: 1 / -1; } }
@@ -262,12 +303,10 @@ async function api(path, body) {
   return data;
 }
 
-// A link the Claude desktop app opens as a new Code session in the ticket's folder, with the
-// prompt filled in. The app asks before it uses the folder, and never sends the prompt itself.
-function startUrl(id, ticket) {
-  const prompt = ticket.prompt || "Continue " + id + ": " + ticket.title;
-  const folder = ticket.folder ? "&folder=" + encodeURIComponent(ticket.folder) : "";
-  return "claude://code/new?q=" + encodeURIComponent(prompt.slice(0, 4000)) + folder;
+// A link the Claude desktop app opens as a new Code session in a folder, with the prompt filled
+// in. The app asks before it uses a folder that is new to it, and never sends the prompt itself.
+function startUrl(prompt, folder) {
+  return "claude://code/new?q=" + encodeURIComponent(prompt.slice(0, 4000)) + (folder ? "&folder=" + encodeURIComponent(folder) : "");
 }
 
 // The repository a ticket's work is in. Clicking it shows only that repository's tickets;
@@ -289,79 +328,165 @@ function Copy({ text, label }) {
 
 // New chat: a menu of the agents on this machine. An app is opened by its own link with the prompt
 // filled in and the ticket's folder chosen (neither app sends the prompt by itself); a terminal
-// agent has no link, so its entry copies the command that starts it there.
+// agent has no link, so its entry copies the command that starts it there. A ticket that nothing
+// ties to a repository yet asks for the folder first: the ones the agent already works in, then
+// the project's other repositories, then the project's own folder.
 const quote = (text) => "'" + String(text).replace(/'/g, "'\\''") + "'";
-function NewChat({ id, ticket, starters }) {
+const leaf = (path) => String(path).replace(/\/+$/, "").split("/").pop();
+const USED = { claude: "claude", codex: "codex", "claude-code": "claude-code", "codex-cli": "codex", "cursor-agent": "cursor" };
+const APP = { claude: "Claude", codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor" };
+function NewChat({ id, ticket, starters, places }) {
   const [at, setAt] = useState(null);
   const [copied, setCopied] = useState("");
+  const [choosing, setChoosing] = useState(false);
+  const [picking, setPicking] = useState(null);
   const prompt = ticket.prompt || "Continue " + id + ": " + ticket.title;
   useEffect(() => {
     if (!at) return undefined;
     const close = () => setAt(null);
     const key = (event) => { if (event.key === "Escape") close(); };
+    // The folder list can be long enough to scroll; only the page scrolling closes the menu.
+    const scroll = (event) => { if (!(event.target.closest && event.target.closest(".menu"))) close(); };
     window.addEventListener("click", close);
     window.addEventListener("keydown", key);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", close);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", close);
     };
   }, [at]);
+  // A folder list can be wider than the agents' list: keep the menu inside the window.
+  const menu = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const box = menu.current && menu.current.getBoundingClientRect();
+    if (box && box.right > window.innerWidth - 8) menu.current.style.left = Math.max(8, window.innerWidth - 8 - box.width) + "px";
+  });
   const toggle = (event) => {
     event.stopPropagation();
     const box = event.currentTarget.getBoundingClientRect();
-    setAt(at ? null : { top: box.bottom + 4 + "px", left: Math.max(8, Math.min(box.left, window.innerWidth - 300)) + "px" });
+    setPicking(null);
+    setChoosing(false);
+    setAt(at ? null : { top: box.bottom + 4 + "px", left: Math.max(8, Math.min(box.left, window.innerWidth - 300)) + "px",
+      maxHeight: Math.max(200, window.innerHeight - box.bottom - 16) + "px" });
   };
-  const href = (starter) => (starter.id === "claude" ? startUrl(id, ticket)
-    : "codex://threads/new?prompt=" + encodeURIComponent(prompt.slice(0, 4000)) + (ticket.folder ? "&path=" + encodeURIComponent(ticket.folder) : ""));
+  const root = places && places.root;
+  const repos = (places && places.folders) || [];
+  const canChoose = !!root && repos.length > 0;
+  const ask = canChoose && (choosing || !ticket.folder_known);
+  const href = (starter, folder) => (starter.id === "claude" ? startUrl(prompt, folder)
+    : "codex://threads/new?prompt=" + encodeURIComponent(prompt.slice(0, 4000)) + (folder ? "&path=" + encodeURIComponent(folder) : ""));
   const copy = async (event, key, text) => {
     event.stopPropagation();
     await navigator.clipboard.writeText(text);
     setCopied(key);
     setTimeout(() => { setCopied(""); setAt(null); }, 1100);
   };
-  const command = (starter) => (ticket.folder ? "cd " + quote(ticket.folder) + " && " : "") + starter.command + " " + quote(prompt);
+  const command = (starter, folder) => (folder ? "cd " + quote(folder) + " && " : "") + starter.command + " " + quote(prompt);
+  const row = (starter, key, folder, label, how) => (starter.kind === "app"
+    ? html`<a role="menuitem" key=${key} href=${href(starter, folder)} title=${folder || null} onClick=${() => setAt(null)}>${label}<span class="how">${how}</span></a>`
+    : html`<button role="menuitem" key=${key} title=${command(starter, folder)} onClick=${(event) => copy(event, key, command(starter, folder))}>
+        ${copied === key ? "Command copied" : label}<span class="how">${how}</span></button>`);
+  const folders = (starter) => {
+    const agent = USED[starter.id];
+    const used = ((places.used || {})[agent] || []).filter((one) => one.path !== root);
+    const rest = repos.filter((path) => !used.some((one) => one.path === path));
+    return html`<${React.Fragment}>
+      <button class="back" role="menuitem" onClick=${() => setPicking(null)}><${Icon} name="chevron" cls="left" />${starter.label}: which folder?${starter.kind !== "app" && html`<span class="how">copies the command</span>`}</button>
+      ${used.length > 0 && html`<div class="head">Already in ${APP[agent] || starter.label}</div>`}
+      ${used.map((one) => row(starter, one.path, one.path, one.name || leaf(one.path), one.name && one.name !== leaf(one.path) ? leaf(one.path) : ""))}
+      <div class="head">${used.length > 0 ? "Other folders in " + leaf(root) : "In " + leaf(root)}</div>
+      ${rest.map((path) => row(starter, path, path, leaf(path), ""))}
+      ${row(starter, root, root, leaf(root), "the whole project")}
+    <//>`;
+  };
   return html`<${React.Fragment}>
-    <button class="start" aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle} title=${prompt + (ticket.folder ? "\n" + ticket.folder : "")}>New chat <${Icon} name="chevron" cls="down" /></button>
-    ${at && html`<div class="menu" role="menu" style=${at} onClick=${stop}>
-      ${starters.map((starter) => (starter.kind === "app"
-        ? html`<a role="menuitem" key=${starter.id} href=${href(starter)} onClick=${() => setAt(null)}>
-            <${Mark} kind=${starter.mark} />${starter.label}<span class="how">opens the app</span></a>`
-        : html`<button role="menuitem" key=${starter.id} title=${command(starter)} onClick=${(event) => copy(event, starter.id, command(starter))}>
-            <${Mark} kind=${starter.mark} />${copied === starter.id ? "Command copied" : starter.label}<span class="how">copies the terminal command</span></button>`))}
-      ${starters.length > 0 && html`<hr />`}
-      <button role="menuitem" onClick=${(event) => copy(event, "prompt", prompt)}>${copied === "prompt" ? "Prompt copied" : "Copy the prompt only"}</button>
+    <button class="start" aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle} title=${prompt + (ticket.folder && !ask ? "\n" + ticket.folder : "")}>New chat <${Icon} name="chevron" cls="down" /></button>
+    ${at && html`<div class="menu" role="menu" ref=${menu} style=${at} onClick=${stop}>
+      ${picking ? folders(picking) : html`<${React.Fragment}>
+        ${ask && starters.length > 0 && html`<div class="head">${choosing ? "Pick an agent, then its folder" : "No repository is known for " + id + " yet"}</div>`}
+        ${starters.map((starter) => (ask
+          ? html`<button role="menuitem" key=${starter.id} aria-haspopup="menu" onClick=${() => setPicking(starter)}>
+              <${Mark} kind=${starter.mark} />${starter.label}<span class="how">choose a folder</span></button>`
+          : starter.kind === "app"
+          ? html`<a role="menuitem" key=${starter.id} href=${href(starter, ticket.folder)} onClick=${() => setAt(null)}>
+              <${Mark} kind=${starter.mark} />${starter.label}<span class="how">opens the app</span></a>`
+          : html`<button role="menuitem" key=${starter.id} title=${command(starter, ticket.folder)} onClick=${(event) => copy(event, starter.id, command(starter, ticket.folder))}>
+              <${Mark} kind=${starter.mark} />${copied === starter.id ? "Command copied" : starter.label}<span class="how">copies the terminal command</span></button>`))}
+        ${starters.length > 0 && html`<hr />`}
+        ${canChoose && !ask && starters.length > 0 && html`<button role="menuitem" title=${ticket.folder} onClick=${() => setChoosing(true)}>Open in another folder<span class="how">now ${leaf(ticket.folder)}</span></button>`}
+        <button role="menuitem" onClick=${(event) => copy(event, "prompt", prompt)}>${copied === "prompt" ? "Prompt copied" : "Copy the prompt only"}</button>
+      <//>`}
     </div>`}
   <//>`;
 }
 
 const AGENTS = { claude: ["Claude", "claude"], "claude-code": ["Claude Code", "claude"], codex: ["Codex", "codex"], cursor: ["Cursor", "cursor"] };
 
+// What a chat is doing now, as its agent records it. "asking" is a question in the middle of a turn;
+// "reply" is a turn that ended needing something from you. A chat that is open and idle says so only where asked.
+const CHAT_STATES = { running: "Running", asking: "Needs your input", reply: "Waiting on your reply", idle: "Chat is idle" };
+const PRESSING = { asking: 0, reply: 0, running: 1 };
+const pressing = (ticket) => (ticket.chats || []).find((chat) => chat.state in PRESSING);
+const stateTitle = (chat, now) => (AGENTS[chat.agent] || [chat.agent])[0] + ": " + CHAT_STATES[chat.state].toLowerCase()
+  + (chat.state_at && now ? ", since " + since(chat.state_at, now) : "") + (chat.wants && chat.state === "reply" ? "\n" + chat.wants : "");
+// The state as a small label. With `linked` it opens the chat, where the chat has a link.
+function State({ chat, now, short, idle, linked }) {
+  const label = chat && CHAT_STATES[chat.state];
+  if (!label || (chat.state === "idle" && !idle)) return null;
+  const name = (AGENTS[chat.agent] || [chat.agent])[0];
+  const inside = html`${chat.state === "running" ? html`<span class="spin"></span>` : html`<span class="pip"></span>`}${!short && html`<span class="label">${label}</span>`}`;
+  const link = linked && safe(chat.link);
+  return link
+    ? html`<a class=${"state is-" + chat.state} href=${link} onClick=${stop} title=${stateTitle(chat, now) + "\nOpens the chat"} aria-label=${name + ": " + label + ". Open the chat"}>${inside}</a>`
+    : html`<span class=${"state is-" + chat.state} title=${stateTitle(chat, now)} aria-label=${short ? name + ": " + label : null}>${inside}</span>`;
+}
+// The same state as the top of a card in "Working on now": what the chat is doing, what it asks for, and
+// a click on any of it opens the chat (or, for a terminal chat, copies the command that resumes it).
+function Call({ chat, now, note }) {
+  const [done, setDone] = useState(false);
+  const label = chat && CHAT_STATES[chat.state];
+  if (!label) return null;
+  const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];
+  const text = [note, chat.state === "reply" && chat.wants].filter(Boolean).join(": ");
+  const link = safe(chat.link);
+  const command = typeof chat.resume === "string" ? (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume : null;
+  const inside = (go) => html`${chat.state === "running" ? html`<span class="spin"></span>` : html`<span class="pip"></span>`}
+    <span class="label">${label}</span>${text && html`<span class="wants">${text}</span>`}
+    ${go && html`<span class="go"><${Mark} kind=${mark} />${go}<${Icon} name="chevron" /></span>`}`;
+  const title = stateTitle(chat, now) + "\n" + chat.title;
+  if (link) return html`<a class=${"call is-" + chat.state} href=${link} onClick=${stop} title=${title}>${inside("Open chat")}</a>`;
+  if (!command) return html`<div class=${"call is-" + chat.state} title=${title}>${inside(null)}</div>`;
+  const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
+  return html`<button class=${"call is-" + chat.state} onClick=${copy} title=${title + "\nCopies: " + command}>${inside(done ? "Resume command copied" : "Resume in " + name)}</button>`;
+}
+
 // One chat about a ticket, found in an agent's saved sessions. The Claude desktop app has a link
 // that opens the chat, and so does the Codex app. A terminal session has none, so its button copies the command that resumes it.
-function Chat({ chat, primary, compact }) {
+function Chat({ chat, primary, compact, now }) {
   const [done, setDone] = useState(false);
   const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];
   const link = safe(chat.link);
+  // In a ticket's list of chats, one that is at work or waits for you says so after its title.
+  const listed = (control) => (primary || !(chat.state in PRESSING) ? control : html`<span class="chatrow">${control}<${State} chat=${chat} now=${now} /></span>`);
   if (link) {
-    return html`<a class=${primary ? "start" + (compact ? " mini" : "") : ""} href=${link} onClick=${stop}
+    return listed(html`<a class=${primary ? "start" + (compact ? " mini" : "") : ""} href=${link} onClick=${stop}
       title=${(compact ? "Open chat · " : "") + name + ": " + chat.title} aria-label=${compact ? "Open the chat in " + name : null}>
-      <${Mark} kind=${mark} />${compact ? "" : primary ? html`<span class="label">Open chat</span>` : chat.title}</a>`;
+      <${Mark} kind=${mark} />${compact ? "" : primary ? html`<span class="label">Open chat</span>` : chat.title}</a>`);
   }
   if (typeof chat.resume !== "string") return null;
   const command = (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume;
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
-  return html`<button class=${(primary ? "small" : "small plain") + (compact ? " mini" : "")} onClick=${copy}
+  return listed(html`<button class=${(primary ? "small" : "small plain") + (compact ? " mini" : "")} onClick=${copy}
     title=${name + ": " + chat.title + "\nCopies: " + command} aria-label=${compact ? "Copy the command that resumes the chat in " + name : null}>
-    <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label">Resume in ${name}</span>` : chat.title}</button>`;
+    <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label">Resume in ${name}</span>` : chat.title}</button>`);
 }
 
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
 // yours), and one quiet line of facts. Everything else waits behind a click.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent, fresh, starters = [] }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, starters = [], places }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -373,6 +498,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   };
   const stage = STAGES[ticket.stage] || "";
   const chats = ticket.chats || [];
+  // The chat that is at work or waits for you. A card in "Working on now" has it across its top, so there
+  // the card itself only marks which sub-issue it is about.
+  const live = pressing(ticket) || (working && sub ? chats.find((chat) => chat.state) : null);
   const next = focus ? focus.text : ticket.next;
   const born = ticket.created || (ticket.seen && ticket.seen.linear_updated_at);
   const age = born ? (ago(born, now) === "today" ? "today" : ago(born, now) + " ago") : "";
@@ -393,13 +521,14 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
         ${!sub && action && next && html`<div class="next">${next}</div>`}
         ${!sub && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}>Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && facts}
-        ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${flags.length > 0 && html`<span class="flagged" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}</div>`}
+        ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span><${State} chat=${live} now=${now} short idle=${working} />${flags.length > 0 && html`<span class="flagged" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}</div>`}
       </div>
       <div class="do">
         ${!action && !sub && flags.length > 0 && html`<span class="flagged count" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /> ${flags.length}</span>`}
+        ${!sub && !working && html`<${State} chat=${live} now=${now} linked />`}
         ${action && ticket.mine !== false && (chats.length
-          ? html`<${Chat} chat=${chats[0]} primary />`
-          : html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} />`)}
+          ? html`<${Chat} chat=${live || chats[0]} primary />`
+          : html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`)}
         <button class="chev" aria-expanded=${open} aria-label=${(open ? "Hide" : "Show") + " details for " + id}
           onClick=${(event) => { event.stopPropagation(); toggle(); }}><${Icon} name="chevron" /></button>
       </div>
@@ -410,16 +539,17 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
         ${decide && html`<button class="small plain" onClick=${() => decide("dismiss", flag.key)}>Dismiss</button>`}
       </div>`)}
       ${focus && (focus.why || parent) && html`<div><span class="dim">Why first: </span>${[focus.why, parent && "Part of " + parent + "."].filter(Boolean).join(" ")}</div>`}
+      ${live && live.state === "reply" && live.wants && html`<div><span class="dim">The chat asks: </span>${live.wants}</div>`}
       ${ticket.last && html`<div><span class="dim">Last: </span>${ticket.last}</div>`}
       ${ticket.next && (!action || focus) && ticket.next !== next && html`<div><span class="dim">Next: </span>${ticket.next}</div>`}
       ${sub && waiting && html`<div class=${stale ? "stale" : "dim"}>Waiting on ${ticket.waiting_on}, ${ago(ticket.waiting_since, now)}</div>`}
       <div class="dim">${[sub ? stage : null, ticket.linear_status && "Linear: " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
       ${((ticket.links || []).length > 0 || chats.length > 0) && html`<div class="links">
         ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
-        ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} />`)}
+        ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
       </div>`}
       <div class="acts">
-        ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} />`}
+        ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`}
         ${decide && !sub && html`<button class="small plain" onClick=${() => decide("snooze", id)}>Snooze a week</button>`}
       </div>
     </div>`}
@@ -433,12 +563,17 @@ function Board({ state, decide, showAlerts, query, clear }) {
   const today = state.now.slice(0, 10);
   const snoozed = Object.entries(state.decisions.snoozed || {}).filter(([id, until]) => until >= today && tickets[id]);
   const asleep = new Set(snoozed.map(([id]) => id));
+  // A ticket is being worked on when a chat about it is at work or waits for you. A chat that only shares the
+  // ticket's branch may be about something else, so it does not count.
+  const about = (id) => (tickets[id].move === "done" ? [] : (tickets[id].chats || []).filter((chat) => chat.by !== "branch" && !chat.archived));
+  const atWork = (id) => about(id).some((chat) => chat.state in PRESSING);
   // Today's focus tickets lead "Your move", numbered. One that is a sub-issue gets its own card there
-  // and leaves its parent's list, so no ticket is on the board twice.
+  // and leaves its parent's list, so no ticket is on the board twice. One that is being worked on right
+  // now is in "Working on now" instead, and comes back when its chat is done.
   const focus = {};
   (state.focus || []).forEach((item) => {
     const ticket = tickets[item.ticket];
-    if (ticket && ticket.move !== "done" && !asleep.has(item.ticket) && !focus[item.ticket]) focus[item.ticket] = { ...item, n: Object.keys(focus).length + 1 };
+    if (ticket && ticket.move !== "done" && !asleep.has(item.ticket) && !focus[item.ticket] && !atWork(item.ticket)) focus[item.ticket] = { ...item, n: Object.keys(focus).length + 1 };
   });
   const isChild = (id) => !focus[id] && tickets[id].parent && tickets[tickets[id].parent];
   const kids = {};
@@ -450,10 +585,19 @@ function Board({ state, decide, showAlerts, query, clear }) {
   const every = Object.keys(tickets).filter((id) => !isChild(id) && !asleep.has(id));
   // A family stays together: it shows when the parent or any of its sub-issues fits the filter.
   const tops = every.filter((id) => [id, ...(kids[id] || [])].some(fits));
+  // The chat that puts a family in "Working on now", and whose ticket it is: one at work or waiting for you,
+  // the ones waiting first. A ticket with an open chat also counts while nothing else says it has started,
+  // even when that chat is idle.
+  const lead = (id) => [id, ...(kids[id] || [])].flatMap((one) => about(one)
+    .filter((chat) => chat.state in PRESSING || (chat.state && tickets[one].move === "not_started")).map((chat) => ({ id: one, chat })))
+    .sort((a, b) => (PRESSING[a.chat.state] ?? 2) - (PRESSING[b.chat.state] ?? 2))[0];
   // A parent sits in the column of the most pressing ticket in its family.
-  const column = (id) => focus[id] ? "mine" : [id, ...(kids[id] || [])].filter((one) => tickets[one].mine !== false)
+  const column = (id) => focus[id] ? "mine" : lead(id) ? "working" : [id, ...(kids[id] || [])].filter((one) => tickets[one].mine !== false)
     .map((one) => tickets[one].move).sort((a, b) => (RANK[a] ?? 9) - (RANK[b] ?? 9))[0] || tickets[id].move;
   const groups = Object.fromEntries(COLUMNS.map(([key]) => [key, tops.filter((id) => column(id) === key)]));
+  // The ones that wait for you lead, then the ones at work, then the ones whose chat is idle.
+  const urgency = (id) => PRESSING[lead(id).chat.state] ?? 2;
+  groups.working = tops.filter((id) => column(id) === "working").sort((a, b) => urgency(a) - urgency(b));
   const rank = (id) => PRIORITY[(tickets[id].priority || "").toLowerCase()] ?? 4;
   groups.not_started.sort((a, b) => rank(a) - rank(b));
   groups.mine.sort((a, b) => ((focus[a] || {}).n || 99) - ((focus[b] || {}).n || 99));
@@ -466,7 +610,7 @@ function Board({ state, decide, showAlerts, query, clear }) {
   const flags = {};
   for (const item of open) if (item.ticket) (flags[item.ticket] = flags[item.ticket] || []).push(item);
   const starters = state.starters || [];
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} starters=${starters} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} starters=${starters} places=${state.places} ...${extra} />`;
   const doneRows = groups.done.map((id) => html`<div class="done-row" key=${id} title=${tickets[id].last || ""}>
     <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title}</span>
     ${flags[id] && html`<span class="flagged" title=${flags[id].map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}
@@ -491,6 +635,16 @@ function Board({ state, decide, showAlerts, query, clear }) {
       <span>Showing ${tops.length} of ${every.length} tickets${repo ? " in " + repo : ""}${words ? " matching “" + words + "”" : ""}</span>
       <button class="small" onClick=${clear}>Show all</button>
     </div>`}
+    ${groups.working.length > 0 && html`<section class="col working">
+      <h2><span>Working on now</span><span>${groups.working.length}</span></h2>
+      <div class="strip">
+        ${groups.working.map((id) => html`<div class="card" key=${id}>
+          <${Call} chat=${lead(id).chat} now=${state.now} note=${lead(id).id !== id ? "on " + lead(id).id : ""} />
+          ${item(id, { working: true, fresh: tickets[id].move === "not_started" })}
+          ${(kids[id] || []).map((child) => item(child, { sub: true, working: true }))}
+        </div>`)}
+      </div>
+    </section>`}
     <div class="cols">
       ${COLUMNS.slice(0, 3).map(([key, label]) => html`<section class=${"col " + key} key=${key}>
         <h2><span>${label}</span><span>${groups[key].length}</span></h2>
@@ -552,7 +706,7 @@ function Watch({ project, setError }) {
   };
   const names = { linear: "Linear", azure: "Azure DevOps", github: "GitHub", git: "Git" };
   // Connect signs the check in to the same MCP server the agents use. Linear opens its approval page in a
-  // new tab; Azure DevOps opens its own sign-in window the first time. The page then waits for it to land.
+  // new tab; Azure DevOps opens its own sign-in tab, once each time the board starts. The page then waits for it to land.
   const [waiting, setWaiting] = useState("");
   useEffect(() => {
     if (!waiting) return;

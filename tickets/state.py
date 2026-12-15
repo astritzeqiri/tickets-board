@@ -203,7 +203,7 @@ def decide(project, action, key, until=None, note=None):
 
 
 def folders(project, state):
-    """Where a new chat about each ticket should start: its repository, else where the run was made."""
+    """Where a new chat about each ticket should start: its repository, else its family's, else where the run was made."""
     root = None
     try:
         with open(paths.projects_file()) as handle:
@@ -217,25 +217,49 @@ def folders(project, state):
         if real != top and not real.startswith(top + os.sep):
             ran_in = None
     fallback = ran_in or root
-    for ticket in state["tickets"].values():
+    tickets = state["tickets"]
+
+    def own(ticket):
         repo = ticket.get("repo")
         path = os.path.join(root, repo) if root and isinstance(repo, str) and NAME.match(repo.lower()) else None
-        ticket["folder"] = path if path and os.path.isdir(path) else fallback
+        return path if path and os.path.isdir(path) else None
+
+    found = {key: own(ticket) for key, ticket in tickets.items()}
+    parent = {key: ticket.get("parent") if isinstance(ticket.get("parent"), str) else None for key, ticket in tickets.items()}
+    # A ticket with no branch or pull request has no repository of its own. It starts where its family
+    # works: a parent in the repository most of its sub-issues are in, a sub-issue in its parent's.
+    below = {}
+    for key, path in found.items():
+        if path and parent[key] in tickets:
+            below.setdefault(parent[key], []).append(path)
+    for key, theirs in below.items():
+        found[key] = found[key] or max(theirs, key=theirs.count)
+    # In a project that is one repository there is nowhere else to start.
+    single = bool(root) and os.path.exists(os.path.join(root, ".git"))
+    for key, ticket in tickets.items():
+        known = found[key] or found.get(parent[key])
+        ticket["folder"] = known or fallback
+        # When nothing says where the work is, the New chat menu asks.
+        ticket["folder_known"] = bool(known) or single
 
 
 CHATS = {}
 
 
 def attach_chats(project, state):
-    """Each ticket's chats, read from the agents' saved sessions and kept for half a minute."""
+    """Each ticket's chats, read from the agents' saved sessions and kept for half a minute. What each chat is
+    doing now (running, asking, idle) is read every time: it is a few small files, and it changes by the second."""
     kept = CHATS.get(project)
     if not kept or time.time() - kept[0] > 30:
         try:
-            kept = (time.time(), chat_finder.for_project(project))
+            kept = (time.time(), chat_finder.scan_project(project))
         except Exception as error:
             kept = (time.time(), {"chats": {}, "sources": {"all": "could not read: %s" % error}})
         CHATS[project] = kept
-    found = kept[1]
+    try:
+        found = chat_finder.settle(kept[1], kept[0])
+    except Exception as error:
+        found = {"chats": {}, "sources": {"all": "could not read: %s" % error}}
     for ticket_id, ticket in state["tickets"].items():
         rows = list(found["chats"].get(ticket_id, []))
         saved = ticket.get("chat") or {}
@@ -244,6 +268,7 @@ def attach_chats(project, state):
             rows = [{"agent": "claude", "title": saved.get("title") or ticket_id, "link": saved["link"], "by": "saved"}]
         ticket["chats"] = rows
     state["chat_sources"] = found["sources"]
+    state["places"] = found.get("places")
 
 
 def projects():

@@ -111,7 +111,18 @@ That is all the installer's skills do, so this works with any agent.
 - **New chat** is a menu of the agents on the machine. Claude and Codex open their app
   with the prompt filled in and the ticket's repository chosen; neither sends the prompt
   for you. A terminal agent's entry copies the command that starts it in that folder.
+  A ticket with no branch or pull request yet starts in its family's repository (its
+  sub-issues', else its parent's). When none is known the menu asks for the folder: the
+  ones that agent already works in first (read from the agent's own records, Codex's
+  with the names it gave them), then the project's other repositories, then the
+  project's own folder. **Open in another folder** asks the same of any other ticket.
+  The choice is for that one chat and is not kept.
 - Each card lists the chats about its ticket, from every agent (see below).
+- **Working on now**, above the columns, holds the tickets with a chat that is at work or
+  waiting for you. The top of each card says which (**Running**, **Needs your input**,
+  **Waiting on your reply**) and a click on it opens the chat. A ticket leaves its column
+  while it is there and goes back when the chat is done. A ticket that nothing else says has
+  started is there too for as long as a chat about it is open.
 - Click a repository label to show only that repository. `/` searches.
 - **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
   for a week. Both ask first, and both can be undone from the board.
@@ -175,6 +186,19 @@ branch). So name a chat after its ticket and it shows up.
 
 The Claude and Codex desktop apps each have a link that opens one chat. For a terminal
 session the button copies the command, with the folder, to paste into a terminal.
+
+The board also shows what a chat is doing now, where the agent records it:
+
+| Agent | Read from | What it can say |
+| --- | --- | --- |
+| Claude (app and terminal) | the status file Claude Code keeps per open chat, `~/.claude/sessions/<pid>.json`, and the app's note on how the last turn ended | running; needs your input (a question in the middle of a turn); waiting on your reply (the turn ended with something it needs from you); idle |
+| Codex | the end of the chat's session file, where a turn starts and ends | running, or nothing |
+| Cursor | nothing | nothing |
+
+Only a Claude chat that is open has a status: one whose process has ended says nothing,
+whatever its last turn asked. A chat matched to a ticket by its branch alone shows its
+status on the card, and does not move the ticket to **Working on now**. The page reads
+this again every half minute.
 
 These are the agents' private formats, not a published interface, so an update to an agent
 can break its reader. Each reader fails on its own: the board then shows no chats for that
