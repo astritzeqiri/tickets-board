@@ -941,7 +941,7 @@ function Watch({ project, setError }) {
   };
   return html`<section>
     <h2>Automatic check</h2>
-    <p class="lede">Every few minutes code reads Linear, the pull requests and git, which costs nothing. When a ticket changed, the agent below judges and words the changed tickets only. When nothing changed, no agent runs. It only reads.</p>
+    <p class="lede">Every few minutes, and as soon as a branch or plan changes on this machine, code reads Linear, the pull requests and git. Rules then judge each ticket, or the agent below judges the ones that changed. It only reads.</p>
     ${!data ? html`<p class="dim">Loading…</p>` : html`
       <div class="set">
         <span class="name">Automatic check</span>
@@ -950,6 +950,16 @@ function Watch({ project, setError }) {
           <button role="radio" aria-checked=${!data.on} class=${!data.on ? "on" : ""} onClick=${() => data.on && set({ watch: false })}>Off</button>
         </div>
         <span class="hint">When it is off, the board changes only when you press Refresh.</span>
+      </div>
+      <div class="set">
+        <span class="name">Judge with</span>
+        <div class="tabs" role="radiogroup" aria-label="Judge with" style=${{ justifySelf: "start" }}>
+          <button role="radio" aria-checked=${data.judge === "rules"} class=${data.judge === "rules" ? "on" : ""} onClick=${() => data.judge !== "rules" && set({ judge: "rules" })}>Rules</button>
+          <button role="radio" aria-checked=${data.judge === "agent"} class=${data.judge === "agent" ? "on" : ""} onClick=${() => data.judge !== "agent" && set({ judge: "agent" })}>Agent</button>
+        </div>
+        <span class="hint">${data.judge === "rules"
+          ? "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh and Recheck still ask the agent."
+          : "The agent judges and words the tickets that changed. Slower, and it costs tokens."}</span>
       </div>
       <div class="set">
         <label class="name" for="set-watch-minutes">Every</label>

@@ -96,8 +96,23 @@ ALL_ICONS = ("📋", "🚧", "📝", "👀", "⏳", "🔀", "🧪", "🚀", "✅
 TICKET_RE = re.compile(r"\b(%s)-(\d+)\b" % "|".join(TICKET_PREFIXES), re.IGNORECASE)
 
 
+# For one run over many tickets (gather.py): each git answer is kept and each branch's history is
+# indexed once, instead of asking git again for every ticket. None, as the chat-title hook runs it, keeps nothing.
+CACHE = None
+ANY_ID = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?!\d)")
+
+
 def git(repo, *args, ok=False):
     """The command's output, or "" when it fails. With ok=True, "yes" when it succeeds."""
+    if CACHE is not None:
+        key = (repo, args, ok)
+        if key not in CACHE:
+            CACHE[key] = _git(repo, *args, ok=ok)
+        return CACHE[key]
+    return _git(repo, *args, ok=ok)
+
+
+def _git(repo, *args, ok=False):
     try:
         out = subprocess.run(
             ["git", "-C", repo, *args],
@@ -213,8 +228,30 @@ def branches_for(repo, namespace, ticket):
     return found
 
 
+def history_index(repo, ref):
+    """Every ticket named in a commit subject on ref, with its newest such commit: {TICKET: (time, sha)}."""
+    key = ("index", repo, ref)
+    if key not in CACHE:
+        found = {}
+        try:
+            out = subprocess.run(["git", "-C", repo, "log", ref, "--format=%ct %H %s"],
+                                 capture_output=True, text=True, timeout=60).stdout
+        except Exception:
+            out = ""
+        for row in out.splitlines():
+            stamp, _, rest = row.partition(" ")
+            sha, _, text = rest.partition(" ")
+            if stamp.isdigit():
+                for ticket in ANY_ID.findall(text):
+                    found.setdefault(ticket.upper(), (int(stamp), sha))
+        CACHE[key] = found
+    return CACHE[key]
+
+
 def ticket_commit(repo, ref, ticket):
     """The newest commit on ref whose subject names the ticket: (time, sha), or (0, "")."""
+    if CACHE is not None:
+        return history_index(repo, ref).get(ticket.upper(), (0, ""))
     # --grep reads the whole message, and a body often names a related ticket,
     # so the subject is checked again here.
     subject = re.compile(r"(^|[^A-Za-z0-9])%s([^0-9]|$)" % re.escape(ticket), re.IGNORECASE)

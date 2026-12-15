@@ -7,6 +7,7 @@
                                     the same, and the agent judges ABC-1 again even if it did not change
   tickets watch --dry-run           say what it would do, and do nothing
   tickets watch status              which sources this machine can read
+  tickets watch compare             where the agent's last answers and the rules disagree
   tickets watch on | off            let the board run the check every few minutes, or stop
 
 Reading costs nothing: git from the repositories on this machine, GitHub with `gh`, and
@@ -599,8 +600,122 @@ def main_row(rows):
     return rows[0] if rows else None
 
 
-def judge(issue, rows, prs, prs_known, before, me):
-    """One ticket: its stage, whose move it is, and what to say. Returns the ticket and its rank for today."""
+# ---- reading comments without a model ----
+
+MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9])")
+APPROVES = re.compile(r"\b(lgtm|looks good|looks great|approved?|go ahead|ship it|sounds good|good to go)\b|^\s*(👍|✅)\s*$", re.IGNORECASE)
+MENTIONS_PR = re.compile(r"\b(PR|pull request)\b|pullrequest/\d+|/pull/\d+", re.IGNORECASE)
+TAG = re.compile(r"^\s*\[[^\]]{1,15}\]\s*:?\s*")
+
+
+def handles(name):
+    """The @-handles a person's display name is likely written as: `First Last` → first.last, firstlast, first_last."""
+    words = re.findall(r"[a-z0-9]+", (name or "").lower())
+    if not words:
+        return set()
+    return {".".join(words), "".join(words), "_".join(words), "-".join(words)}
+
+
+def people_from(issues, prs, me):
+    """Who the comments may mention, as handle → display name, from every name the facts hold."""
+    found = {}
+    names = [me] + [issue.get("owner") for issue in issues.values()]
+    names += [comment.get("by") for issue in issues.values() for comment in issue.get("comments") or []]
+    names += [person.get("name") for pr in prs for person in pr.get("reviewers") or []]
+    for name in names:
+        if name and " " in name.strip():
+            for handle in handles(name):
+                found.setdefault(handle, name.strip())
+    return found
+
+
+def plain(text):
+    """A comment's words: no code, images, links or Markdown marks."""
+    text = re.sub(r"```.*?```", " ", text or "", flags=re.DOTALL)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    text = re.sub(r"(^|\s)[>#*-]+\s", r"\1", text)
+    text = re.sub(r"\*\*|__|~~", "", text)
+    return " ".join(text.split())
+
+
+def named(text, people):
+    """The known names a text @-mentions written out in full, as `@First Last`."""
+    lowered = text.lower()
+    return [name for name in sorted(set(people.values()), key=len, reverse=True) if "@" + name.lower() in lowered]
+
+
+def mentioned(comment, people, me=None):
+    """The people a comment @-mentions, by name where it is known, leaving out the person themself."""
+    mine = handles(me) | ({me.lower()} if me else set())
+    text = plain(comment["text"])
+    out = [name for name in named(text, people) if not handles(name) & mine]
+    for name in out:
+        text = re.sub("@" + re.escape(name), " ", text, flags=re.IGNORECASE)
+    for handle in MENTION.findall(text):
+        handle = handle.lower().rstrip(".")
+        if handle in mine:
+            continue
+        name = people.get(handle) or handle
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def excerpt(comment, people, limit=100):
+    """The first sentence of a comment, mentions written as names, cut to about `limit` characters."""
+    text = plain(comment["text"])
+    full = named(text, people)
+    while True:
+        # Who it is addressed to is said elsewhere: drop the mentions it opens with.
+        lead = next((name for name in full if text.lower().startswith("@" + name.lower())), None)
+        found = None if lead else MENTION.match(text)
+        if not lead and not found:
+            break
+        text = text[len(lead) + 1 if lead else found.end():].lstrip(" ,:;-")
+    for name in full:
+        text = re.sub("@" + re.escape(name), name, text, flags=re.IGNORECASE)
+    text = MENTION.sub(lambda found: people.get(found.group(1).lower(), "@" + found.group(1)), text)
+    text = re.split(r"(?<=[.!?])\s", text, 1)[0].strip()
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return "“%s”" % text if text else ""
+
+
+def asks_me(comment, me, people, question=False):
+    """Someone else's comment that wants something from the person: it @-mentions them, or asks a question
+    and mentions nobody else. With `question`, a mention alone is a heads-up, not a question."""
+    if not comment or comment["me"]:
+        return False
+    text = plain(comment["text"])
+    mine = handles(me) | ({me.lower()} if me else set())
+    found = {handle.lower().rstrip(".") for handle in MENTION.findall(text)}
+    found |= {handle for name in named(text, people) for handle in handles(name)}
+    if found & mine:
+        return "?" in text if question else True
+    return "?" in text and not found
+
+
+def approves(comment):
+    return bool(comment) and not comment["me"] and bool(APPROVES.search(plain(comment["text"])))
+
+
+def after(one, other):
+    """True when time `one` is later than time `other`; an unknown time is never later."""
+    one, other = parse_time(one), parse_time(other)
+    return bool(one and other and one > other)
+
+
+def clean_title(title):
+    return TAG.sub("", title or "").strip() or title
+
+
+def judge(issue, rows, prs, prs_known, before, me, people=None):
+    """One ticket: its stage, whose move it is, and what to say. Returns the ticket and its rank for today.
+    `people` maps @-handles to names, so a comment's mentions can be read (`people_from`)."""
+    people = people or {}
     known = issue.get("known", True)
     row = main_row(rows)
     where = row.get("stage") if row else "none"
@@ -609,7 +724,11 @@ def judge(issue, rows, prs, prs_known, before, me):
     done = issue["state_type"] in ("completed", "canceled") if known else (before or {}).get("move") == "done"
     blockers = [one["id"] for one in issue["blocked_by"] if not one["done"]]
     comment = issue["comments"][-1] if issue["comments"] else None
-    ticket = {"title": issue["title"], "url": issue["url"], "priority": issue["priority"],
+    quote = excerpt(comment, people) if comment else ""
+    said = (": " + quote) if quote else ""
+    open_children = [one for one in issue.get("children") or [] if not one["done"]]
+    read = False         # the latest comment already decided the ticket, so nothing below says it again
+    ticket = {"title": clean_title(issue["title"]), "url": issue["url"], "priority": issue["priority"],
               "linear_status": issue["state_name"], "created": issue["created"]}
     stage = move = None
     last = step = ""
@@ -631,10 +750,10 @@ def judge(issue, rows, prs, prs_known, before, me):
         rank = 4 if move == "mine" else 6
     elif pr:
         stage = "review"
-        people = pr["reviewers"]
-        against = [one["name"] for one in people if one["vote"] in ("rejected", "waiting")]
-        approved = [one["name"] for one in people if one["vote"] == "approved"]
-        pending = [one["name"] for one in people if one["vote"] == "none"]
+        reviewers = pr["reviewers"]
+        against = [one["name"] for one in reviewers if one["vote"] in ("rejected", "waiting")]
+        approved = [one["name"] for one in reviewers if one["vote"] == "approved"]
+        pending = [one["name"] for one in reviewers if one["vote"] == "none"]
         label = "PR %s" % pr["id"]
         if pr["draft"]:
             move, last, step, rank, reason = "mine", "%s is a draft" % label, "Mark it ready for review", 4, "draft"
@@ -648,9 +767,20 @@ def judge(issue, rows, prs, prs_known, before, me):
             move, last, step, rank, reason = "mine", "Checks fail on %s" % label, "Fix the failing checks", 1, "checks"
         elif pr["conflicts"]:
             move, last, step, rank, reason = "mine", "%s conflicts with the main branch" % label, "Merge main and fix the conflicts", 1, "conflicts"
+        elif row and row.get("behind_main", 0) >= FAR_BEHIND:
+            move, last, step, rank, reason = "mine", "%s is %d commits behind the main branch" % (label, row["behind_main"]), "Merge main into the branch", 1, "conflicts"
         elif row and row.get("pushed") is False:
             move, last, step, rank, reason = "mine", "Local commits are not on %s" % label, "Push your commits", 3, "push"
-        elif not people:
+        elif comment and after(comment["at"], pr["created"]) and asks_me(comment, me, people):
+            # Asked on the ticket after the pull request was opened: the review waits less than the question does.
+            move, last, step, rank, reason = "mine", "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"], 1, "answer"
+        elif (comment and comment["me"] and after(comment["at"], pr["created"]) and "?" in plain(comment["text"])
+              and mentioned(comment, people, me)):
+            asked, read = names(mentioned(comment, people, me)), True
+            move, waiting_on, since, reason = "theirs", asked, comment["at"], "reply"
+            last = "You asked %s on the ticket%s" % (asked, said)
+            step = "Wait for %s to answer, then carry on with %s" % (asked, label)
+        elif not reviewers:
             move, last, step, rank, reason = "mine", "%s has no reviewer" % label, "Add a reviewer", 3, "reviewer"
         elif approved and not pending:
             move, last, step, rank, reason = "mine", "%s approved %s" % (names(approved), label), "Merge it", 2, "merge"
@@ -658,17 +788,33 @@ def judge(issue, rows, prs, prs_known, before, me):
             move, waiting_on, since, reason = "theirs", names(pending) or "a reviewer", pr["created"], "review"
             last = "%s is waiting for a review" % label
             step = "Wait for %s" % waiting_on
+            if pending and not approved and working_days_since(pr["created"]) > 2:
+                step = "Nudge %s for a review" % waiting_on
     elif where in LANDED:
         place = {"merged": "merged to the main branch", "staging": "on staging", "production": "on production"}[where]
         stage, move, rank = where, "mine", 5
         reason = "close" if where == "production" else "release"
         last = "The work is %s" % place
         step = "Check it and close the ticket" if where == "production" else "Follow it to production, then close the ticket"
+        if where == "production" and issue.get("by_chat"):
+            step = "Check it on production, then close the ticket or ask %s to" % (issue["owner"] or "its owner")
     elif blockers or (issue["state_name"] and "block" in issue["state_name"].lower()):
         stage, move, since, reason = "waiting", "theirs", issue["updated"], "blocked"
         waiting_on = names(blockers) or "whatever blocks it"
         last = "Blocked by %s" % waiting_on if blockers else "Marked %s in Linear" % issue["state_name"]
         step = "Wait for %s" % waiting_on
+        asked = names(mentioned(comment, people, me)) if comment and comment["me"] else ""
+        if not blockers and asked:
+            # Blocked on an answer, not on a ticket: the last comment says from whom.
+            waiting_on, since, reason, read = asked, comment["at"], "reply", True
+            last = "You asked %s on the ticket%s" % (asked, said)
+            step = "Wait for %s to answer" % asked
+    elif open_children and not rows and not prs and issue["state_type"] == "started":
+        # The work is in the sub-issues: the parent moves when they do.
+        stage, move, since, reason = "waiting", "theirs", issue["updated"], "subissues"
+        waiting_on = "its sub-issues (%s)" % names([one["id"] for one in open_children], limit=4)
+        last = "%d sub-issue%s still open" % (len(open_children), " is" if len(open_children) == 1 else "s are")
+        step = "Follow the sub-issues; close this when they are done"
     elif where == "review":
         # The branch is pushed and no open pull request was found for it.
         if prs_known:
@@ -685,11 +831,16 @@ def judge(issue, rows, prs, prs_known, before, me):
     elif where == "plan":
         stage = "plan"
         if comment and comment["me"]:
-            move, waiting_on, since, reason = "theirs", "a reply on the ticket", comment["at"], "reply"
-            last, step = "You commented last; the plan has no branch yet", "Wait for a reply to the plan"
+            asked = names(mentioned(comment, people, me))
+            move, waiting_on, since, reason = "theirs", asked or "a reply on the ticket", comment["at"], "reply"
+            last = ("You asked %s on the ticket%s" % (asked, said)) if asked else "You commented last; the plan has no branch yet"
+            step = "Wait for %s to answer the plan" % asked if asked else "Wait for a reply to the plan"
+        elif approves(comment):
+            stage, move, rank, reason, read = "building", "mine", 2, "build", True
+            last, step = "%s approved the plan%s" % (comment["by"], said), "Start building"
         elif comment:
             move, rank, reason = "mine", 3, "answer"
-            last, step = "%s replied on the ticket" % comment["by"], "Read the reply, then start building"
+            last, step = "%s replied on the ticket%s" % (comment["by"], said), "Read the reply, then start building"
         else:
             move, rank, reason = "mine", 4, "plan"
             last, step = "A plan is written, with no branch yet", "Post the plan for review, or start building"
@@ -701,13 +852,12 @@ def judge(issue, rows, prs, prs_known, before, me):
         stage, move = "not_started", "not_started"
         last, step = "%s in Linear" % (issue["state_name"] or "Open"), "Not started"
 
-    if comment and not comment["me"] and not done and stage in ("not_started", "building", "waiting") and not pr:
-        asks = "?" in comment["text"] or (me and me.lower() in comment["text"].lower())
-        if asks:
+    if comment and not comment["me"] and not done and stage in ("not_started", "building", "waiting") and not pr and not held and not read:
+        if asks_me(comment, me, people, question=stage == "not_started"):
             move, rank, waiting_on, since, reason = "mine", min(rank, 3), None, None, "answer"
-            last, step = "%s asked on the ticket" % comment["by"], "Answer %s" % comment["by"]
+            last, step = "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"]
         elif stage != "waiting":
-            last = "%s commented on the ticket" % comment["by"]
+            last = "%s commented on the ticket%s" % (comment["by"], said)
     if issue["blocks"] and move == "mine":
         rank = 0
     if issue.get("by_chat"):
@@ -718,6 +868,11 @@ def judge(issue, rows, prs, prs_known, before, me):
         if move != "done":
             move, waiting_on, reason = "theirs", issue["owner"] or "nobody yet: it is unassigned", "owner"
             since = since or issue["updated"]
+            if not pr and not rows:
+                last = "%s, %s in Linear" % ("Assigned to %s" % issue["owner"] if issue["owner"] else "Unassigned", issue["state_name"] or "open")
+                step = ("Wait for %s" % issue["owner"]) if issue["owner"] else "Wait until it gets an owner"
+                if issue["parent"]:
+                    step += "; it feeds %s" % issue["parent"]
 
     ticket.update(stage=stage, move=move, last=last, next=step)
     if reason in (MINE_REASONS if move == "mine" else THEIRS_REASONS if move == "theirs" else ()):
@@ -742,9 +897,10 @@ def judge(issue, rows, prs, prs_known, before, me):
     elif (before or {}).get("repo"):
         ticket["repo"] = before["repo"]
     if move in ("mine", "not_started"):
-        ticket["prompt"] = "Continue %s: %s. %s%s" % (
-            issue["id"], issue["title"], (step + ". ") if step and move == "mine" else "",
-            ("The pull request is %s." % pr["url"]) if pr else "")
+        ticket["prompt"] = "Continue %s: %s. %s%s%s" % (
+            issue["id"], ticket["title"], (step + ". ") if step and move == "mine" else "",
+            ("The pull request is %s. " % pr["url"]) if pr else "",
+            ("The latest comment on the ticket is from %s: %s" % ("you" if comment["me"] else comment["by"], quote)) if quote and reason in ("answer", "build", "reply") else "")
         ticket["prompt"] = ticket["prompt"].strip()
     seen = {"linear_updated_at": issue["updated"], "last_comment_at": comment["at"] if comment else None}
     if shown:
@@ -763,7 +919,9 @@ def fingerprint(issue, rows, prs, prs_known):
     return {
         "issue": digest([issue["title"], issue["priority"], issue["state_name"], issue["state_type"],
                          issue["parent"], issue["mine"], issue.get("by_chat") and issue["owner"], issue["comments"][-1]["at"] if issue["comments"] else None,
-                         sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])])
+                         sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])]
+                        # Added later: left out when empty, so the tickets saved before it keep their prints.
+                        + ([sorted((one["id"], one["done"]) for one in issue["children"])] if issue.get("children") else []))
         if issue.get("known", True) else None,
         "git": digest(sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
                               bool(row.get("uncommitted_files")), row.get("merged"), bool(row.get("plan_file"))] for row in rows)),
@@ -861,6 +1019,16 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
         if known and issue.get("by_chat") and not done:
             add(ticket_id, "chat-not-assigned", "You have a chat about it, but Linear has it %s."
                 % ("assigned to %s" % issue["owner"] if issue["owner"] else "unassigned"))
+        said = [comment for comment in issue["comments"] if comment["me"]]
+        if (known and not done and not pr and said and MENTIONS_PR.search(said[-1]["text"]) and days_since(said[-1]["at"]) <= 14
+                and (not landed or unmerged)):
+            add(ticket_id, "pr-not-found", "Your comment of %s mentions a pull request, but no open one was found for %s."
+                % ((said[-1]["at"] or "")[:10], ticket_id))
+        last = issue["comments"][-1] if issue["comments"] else None
+        if (known and not done and rows and all(one["stage"] == "plan" for one in rows) and approves(last)
+                and working_days_since(last["at"]) > 2):
+            add(ticket_id, "plan-approved-no-branch", "%s approved the plan %d working days ago, and there is no branch yet."
+                % (last["by"], working_days_since(last["at"])))
         if known and issue["blocked_by"] and all(one["done"] for one in issue["blocked_by"]) and issue["state_name"] and "block" in issue["state_name"].lower():
             add(ticket_id, "unblocked", "%s is done, so this is free to start." % names([one["id"] for one in issue["blocked_by"]]))
     for one in loose_rows:
@@ -942,10 +1110,18 @@ def gather(project, old):
     return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known}, problems, sources
 
 
-def build(project, facts, problems, old, detail=None):
+def build(project, facts, problems, old, detail=None, rules_only=False):
     """Turn the facts into a run, in the shape `tickets state save` takes.
-    `detail`, when given, is filled with what each ticket's judgement rests on, for the agent's refresh."""
+    `detail`, when given, is filled with what each ticket's judgement rests on, for the agent's refresh.
+    `rules_only`: no agent words this run, so every ticket gets the rules' words, changed or not."""
     issues, prs_known = facts["issues"], facts["prs_known"]
+    for issue in issues.values():
+        issue["children"] = []
+    for child_id, child in issues.items():
+        if child.get("parent") in issues and child.get("known", True):
+            issues[child["parent"]]["children"].append(
+                {"id": child_id, "done": child["state_type"] in ("completed", "canceled")})
+    people = people_from(issues, facts["prs"], facts["me"])
     before_all = old.get("tickets") or {}
     rows_by, loose = {}, []
     for row in facts["git"].get("tickets") or []:
@@ -970,12 +1146,22 @@ def build(project, facts, problems, old, detail=None):
         if (issue.get("known", True) and issue["state_type"] in ("completed", "canceled") and before is None and not rows and not prs
                 and not issue["mine"]):
             continue
-        judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"])
+        judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"], people)
         prints = fingerprint(issue, rows, prs, prs_known)
         kept = bool(before) and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
         if detail is not None:
             detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept}
-        if kept:
+        if kept and rules_only and before.get("facts") and "rule" not in before:
+            # Nothing changed, but the words are from before the rules judged: give it the rules' words, and no news.
+            # Words an agent wrote on Refresh or Recheck carry `rule`, and stay while the ticket does not change.
+            kept_ids.add(ticket_id)
+            ticket = dict(judged)
+            for key in VOLATILE + ("changed_at",):
+                if before.get(key) and key not in ticket:
+                    same_wait = key != "waiting_since" or (before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on"))
+                    if same_wait:
+                        ticket[key] = before[key]
+        elif kept:
             kept_ids.add(ticket_id)
             ticket = dict(before)          # nothing about it changed: keep it, words and all
         else:
@@ -1032,6 +1218,21 @@ def build(project, facts, problems, old, detail=None):
 STAGES = ("not_started", "plan", "building", "review", "waiting", "merged", "staging", "production", "done")
 MOVES = ("mine", "theirs", "not_started", "done")
 ANSWERED = ("stage", "move", "last", "next", "waiting_on", "reason")
+COMPARED = ("stage", "move", "reason", "waiting_on")
+
+
+def compare(state):
+    """Where the agent's last answer and the rules disagree, from a saved run. Only tickets the agent judged have both."""
+    rows, judged = [], 0
+    for ticket_id, ticket in sorted((state.get("tickets") or {}).items()):
+        rule = ticket.get("rule")
+        if not isinstance(rule, dict):
+            continue
+        judged += 1
+        differ = {key: {"agent": ticket.get(key), "rules": rule.get(key)} for key in COMPARED[:3] if ticket.get(key) != rule.get(key)}
+        if differ:
+            rows.append({"ticket": ticket_id, "differ": differ, "agent_said": ticket.get("last")})
+    return {"judged_by_agent": judged, "agree": judged - len(rows), "differ": rows}
 
 
 def short(text, limit):
@@ -1180,6 +1381,8 @@ def agent_merge(old, run, detail, answer):
             ticket["changed_at"] = before["changed_at"]
         ticket["facts"] = kept.get("facts")
         ticket["new"] = (ticket.get("changed_at") or "")[:10] == stamp[:10]
+        # What the rules said, kept beside the agent's answer so the two can be compared (`tickets watch compare`).
+        ticket["rule"] = {key: one["judged"].get(key) for key in COMPARED if one["judged"].get(key)}
         tickets[ticket_id] = {key: value for key, value in ticket.items() if value is not None}
 
     mine = lambda ticket_id: tickets.get(ticket_id, {}).get("move") == "mine" and tickets[ticket_id].get("mine") is not False  # noqa: E731
@@ -1281,9 +1484,13 @@ def main():
         store.save_settings({"watch": args[0] == "on"})
         print(json.dumps({"watch": args[0] == "on", "note": "the board picks this up within a minute; no restart needed"}, indent=1))
         return 0
+    if args and args[0] == "compare":
+        for name in ([args[args.index("--project") + 1]] if "--project" in args[:-1] else store.projects()):
+            print(json.dumps(dict(compare(store.load(name)), project=name), indent=1, ensure_ascii=False))
+        return 0
     if args and args[0] == "status":
         config = store.board_config()
-        print(json.dumps({"watch": bool(config.get("watch")), "every_minutes": config.get("watch_minutes") or 5,
+        print(json.dumps({"watch": bool(config.get("watch")), "every_minutes": config.get("watch_minutes") or 2,
                           "sources": readiness(),
                           "last": {name: {key: value for key, value in last_status(name).items() if key != "run"} for name in store.projects()}}, indent=1))
         return 0

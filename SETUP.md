@@ -234,9 +234,10 @@ Tell the person, briefly:
 - which agents got the skills, and that a restart of the agent makes `/tickets` appear;
 - each source: working, needs a sign-in or restart, or left out;
 - what the Refresh button runs, or that it is not set up;
-- that the board can check by itself (`tickets watch on`): code looks every few minutes for
-  free, and the agent runs only when a ticket changed. Say that this spends tokens on
-  changes, and turn it on only if the person says yes. Also that Linear
+- that the board can check by itself (`tickets watch on`): code looks every two minutes and
+  judges each ticket by rule, for free. Asking the agent about changed tickets instead is
+  a setting (**Judge with**, on the Settings page), and spends tokens on changes. Turn the
+  check on only if the person says yes. Also that Linear
   and Azure DevOps each need one press of **Connect** on the board's Settings page (or
   `tickets connect linear`, `tickets connect azure`). The approval in the browser is
   theirs: never approve it, and never ask for, type or read a key or a token;

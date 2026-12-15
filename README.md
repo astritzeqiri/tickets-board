@@ -215,18 +215,29 @@ Claude Code sessions of a second profile are found through `profile_dir`.
 
 ## The automatic check
 
-The board can keep itself up to date, and spend tokens only when there is news.
+The board can keep itself up to date, judging every ticket by rule, with no agent and no tokens.
 
 ```bash
 tickets watch on
 ```
 
-Every five minutes the board reads the sources itself, as plain code, which costs nothing.
+Every two minutes the board reads the sources itself, as plain code, which costs nothing.
+A commit, a push, a new branch, a checkout or a plan written on this machine starts a check
+within seconds. Changes in Linear or a pull request wait for the next check, or **Check now**.
 Each ticket gets a print of the facts it rests on, and the print says whether it changed.
 
-- **Nothing changed:** nothing is saved and no agent runs.
-- **A ticket changed:** the refresh agent judges and words the changed tickets only. The
-  rest keep their words. A changed ticket is marked new for the day.
+Then each ticket is judged one of two ways, set by **Judge with** on the Settings page
+(`"judge"` in `board.json`):
+
+- **Rules** (the default): code works out each ticket's stage, whose move it is, the
+  reason chip and its two lines, from the facts alone. It reads who a comment mentions,
+  whether it asks something, and quotes its first sentence. A check takes seconds. The
+  rules are `judge()` and `cross_check()` in `tickets/watch.py`; what they cover is in
+  `docs/rules.md`.
+- **Agent:** when a ticket changed, the refresh agent judges and words the changed tickets
+  only. The rest keep their words. This costs tokens on every change.
+
+Either way, nothing is saved when nothing changed, and a changed ticket is marked new for the day.
 
 "Checked … ago" at the top of the board says when it last looked. The switch, and how
 often it runs, are on the board's Settings page.
@@ -235,7 +246,7 @@ You don't have to wait for the next check:
 
 - **Check now**, beside "Checked … ago", runs the check at once, even when it is off.
 - **Recheck**, in a ticket's details, does the same, and has the agent judge that ticket
-  again even if nothing about it changed. Use it right after you move a ticket in Linear.
+  again even if nothing about it changed, whichever way the check judges. Use it right after you move a ticket in Linear.
   From a terminal: `tickets watch --project acme --ticket ABC-1`.
 
 | Source | How it is read | What you do once |
@@ -279,6 +290,8 @@ Without MCP, each source has another way in, and the check uses it when it is th
 - `tickets watch status` says which sources this machine can read, and when each project
   was last checked.
 - `tickets watch` runs one check now; `--dry-run` says what it would do and does nothing.
+- `tickets watch compare` lists where the agent's last answers and the rules disagree. Each
+  ticket the agent judges keeps the rules' answer beside its own, under `rule`.
 - `tickets watch off` stops the automatic check. The board then changes only when you
   press Refresh.
 
@@ -327,6 +340,8 @@ about 750,000 tokens read to one call and about 10,000.
 | `new_chat` | What the **New chat** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
 | `timeout_minutes` | The run is stopped after this long |
 | `refresh_mode` | `lean` (default): code gathers and the agent judges. `full`: the agent runs the whole `/tickets` check with its own tools, which costs many times more |
+| `judge` | How the automatic check judges: `rules` (default), with no agent, or `agent`, which asks the agent about the tickets that changed. Refresh and Recheck use the agent either way |
+| `watch`, `watch_minutes` | The automatic check on or off, and how often it runs (default every 2 minutes) |
 | `refresh_scope` | `all` (default): Refresh words every ticket again. `changed`: only tickets whose facts changed, and no agent at all when nothing did. The automatic check always uses `changed` |
 
 `examples/` has a starting file for Claude Code, Codex and a custom command.
@@ -405,6 +420,7 @@ tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
 tickets/watch.py     the automatic check: reads the sources and sees what changed
 tickets/judge.md     the rules the refresh agent judges by
+docs/rules.md        the rules the automatic check judges by, with no agent
 tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
 integrations/claude/ optional Claude desktop app extras

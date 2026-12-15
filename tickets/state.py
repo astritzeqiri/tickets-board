@@ -21,6 +21,7 @@ listens on this machine only, and it changes nothing but the decisions in a stat
 """
 import argparse
 import datetime
+import glob
 import hashlib
 import json
 import os
@@ -306,7 +307,10 @@ End with one line saying how many tickets were saved and what changed."""
 
 DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "effort": None,
             "profile_dir": None, "mcp_config": None, "allowed_tools": [], "timeout_minutes": 25,
-            "new_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 5,
+            "new_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 2,
+            # rules: the automatic check judges and words every ticket by rule, and no agent runs.
+            # agent: the agent judges and words the tickets that changed. Refresh and Recheck use the agent either way.
+            "judge": "rules",
             # lean: code gathers the facts and the agent only judges and writes. full: the agent gathers by itself.
             "refresh_mode": "lean",
             # all: the agent writes every ticket. changed: only the tickets whose facts changed; the rest keep their words.
@@ -337,6 +341,7 @@ def board_config():
 # ---- Settings page: what board.json says, and the few values the page may change ----
 
 EFFORTS = ("", "low", "medium", "high")
+JUDGES = ("rules", "agent")
 MODES = ("lean", "full")
 SCOPES = ("all", "changed")
 # Everything else in board.json (the program's path, a custom command line, extra tools, folders) decides
@@ -438,6 +443,10 @@ def save_settings(body):
         if body["refresh_scope"] not in SCOPES:
             raise ValueError("refresh_scope is all or changed")
         given["refresh_scope"] = body["refresh_scope"]
+    if "judge" in body:
+        if body["judge"] not in JUDGES:
+            raise ValueError("judge is rules or agent")
+        given["judge"] = body["judge"]
     if "watch" in body:
         if not isinstance(body["watch"], bool):
             raise ValueError("watch is on or off")
@@ -639,6 +648,7 @@ def finish(project, job):
     note(job, "end", "%s%s" % (job["status"], ": " + job["error"] if job.get("error") else ""), job["status"] == "failed")
     keep_job(project, job)
     record_usage(project, job)
+    settle_local(project)
 
 
 # ---- What the agent used: one line per run that reached the agent, across every project ----
@@ -890,14 +900,18 @@ def work(project, job):
     work_full(project, job, config)
 
 
-def prepare(project):
+def judge_by_rules(config):
+    return config.get("judge") not in JUDGES or config.get("judge") == "rules"
+
+
+def prepare(project, rules_only=False):
     """Read every source in code and work out what changed. No agent takes part."""
     import watch
     described = watch.load_project(project)
     old = load(project)
     facts, problems, sources = watch.gather(described, old)
     detail = {}
-    run, _ = watch.build(described, facts, problems, old, detail)
+    run, _ = watch.build(described, facts, problems, old, detail, rules_only=rules_only)
     before = old.get("tickets") or {}
     return {"project": described, "old": old, "facts": facts, "sources": sources, "run": run, "detail": detail,
             "unread": sorted(name for name, how in sources.items() if how != "read" and not how.startswith("not used")),
@@ -1052,8 +1066,12 @@ def auto_check(project, dry_run=False, ticket=None):
                 json.dump(result, handle, indent=1)
         return result
 
+    config = board_config()
+    # Judged by rule unless a ticket was asked to be rechecked: Recheck always asks the agent.
+    rules_only = judge_by_rules(config) and not ticket
+    result["judge"] = "rules" if rules_only else "agent"
     try:
-        ready = prepare(project)
+        ready = prepare(project, rules_only=rules_only)
     except Exception as error:      # a broken source must not end the loop
         result["error"] = "%s: %s" % (error.__class__.__name__, error)
         return done()
@@ -1071,6 +1089,13 @@ def auto_check(project, dry_run=False, ticket=None):
         result["waiting"] = "could not read %s" % ", ".join(ready["unread"])
         return done()
     run, old = ready["run"], ready["old"]
+    if rules_only:
+        if dry_run:
+            result["would"] = "nothing: the rules see no change" if watch.same(run, old) else "save what the rules found; no agent"
+        elif not watch.same(run, old) and load(project).get("at") == old.get("at"):
+            save(project, run)
+            result["saved"] = True
+        return done()
     if not ready["changed"]:
         if dry_run:
             result["would"] = "nothing: no ticket changed" if watch.same(run, old) else "save what code found, without the agent"
@@ -1087,7 +1112,6 @@ def auto_check(project, dry_run=False, ticket=None):
     if not ticket and failed and last.get("failed_for") == sorted(ready["changed"]) and (watch.utc_now() - failed).total_seconds() < AGENT_PAUSE:
         result.update(agent="waiting", error=last.get("error"), agent_failed_at=last["agent_failed_at"], failed_for=last["failed_for"])
         return done()
-    config = board_config()
     with JOBS_LOCK:
         job = JOBS.get(project)
         if job and job["status"] == "running":
@@ -1122,6 +1146,7 @@ def run_check(project, ticket=None):
     try:
         auto_check(project, ticket=ticket)
     finally:
+        settle_local(project)
         with WATCH_LOCK:
             WATCHING.pop(project, None)
 
@@ -1154,11 +1179,53 @@ def watch_summary(project):
     import watch
     config = board_config()
     last = watch.last_status(project) if project and NAME.match(project) else {}
-    return {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 5),
+    return {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
+            "judge": "rules" if judge_by_rules(config) else "agent",
             "running": project in WATCHING, "rechecking": WATCHING.get(project),
             "checked_at": last.get("checked_at"), "error": last.get("error"),
             "saved": last.get("saved"), "changed": last.get("changed") or [], "sources": last.get("sources") or {},
             "agent": last.get("agent"), "waiting": last.get("waiting"), "recheck": last.get("recheck"), "note": last.get("note")}
+
+
+LOCAL = {}           # each project's print of its git refs and plans, as the last check left them
+SOONEST = 20         # seconds between two checks of one project, however often its repositories change
+
+
+def local_print(project):
+    """A cheap print of what this machine's repositories hold for a project: branch tips, remote-tracking
+    branches (a push moves them), HEAD and plan files. The index is left out, since `git status` touches it.
+    The check's own fetch moves the remote-tracking branches too, so the print is taken again after every
+    check (`settle_local`): only a change made between checks counts."""
+    try:
+        with open(paths.projects_file()) as handle:
+            root = os.path.realpath(os.path.expanduser(json.load(handle)["projects"][project]["root"]))
+    except (OSError, ValueError, KeyError):
+        return None
+    repos = [root] if os.path.exists(os.path.join(root, ".git")) else sorted(glob.glob(os.path.join(root, "*")))
+    seen = []
+    for repo in repos:
+        git = os.path.join(repo, ".git")
+        if not os.path.isdir(git):
+            continue
+        places = [os.path.join(git, "HEAD"), os.path.join(git, "packed-refs"),
+                  os.path.join(repo, ".ai-assisted-engineering", "plans", "active")]
+        for refs in ("heads", "remotes"):
+            for folder, _, files in os.walk(os.path.join(git, "refs", refs)):
+                places += [os.path.join(folder, name) for name in files]
+        for path in places:
+            try:
+                seen.append((path, os.stat(path).st_mtime_ns))
+            except OSError:
+                pass
+    return hash(tuple(seen))
+
+
+def settle_local(project):
+    """After a check or a refresh: what its fetch changed is not news."""
+    try:
+        LOCAL[project] = local_print(project)
+    except Exception:
+        LOCAL.pop(project, None)
 
 
 def watch_loop():
@@ -1168,14 +1235,20 @@ def watch_loop():
         try:
             config = board_config()
             if config.get("watch"):
-                every = max(1, int(config.get("watch_minutes") or 5)) * 60
+                every = max(1, int(config.get("watch_minutes") or 2)) * 60
                 for project in projects():
                     last = watch.parse_time(watch.last_status(project).get("checked_at"))
-                    if not last or (watch.utc_now() - last).total_seconds() >= every - 5:
+                    age = (watch.utc_now() - last).total_seconds() if last else None
+                    now_print = local_print(project)
+                    # A commit, a push, a new branch, a checkout or a plan written on this machine is checked at once.
+                    moved = project in LOCAL and now_print != LOCAL[project]
+                    if age is None or age >= every - 5 or (moved and age >= SOONEST):
                         watch_once(project)
+                    elif project not in LOCAL:
+                        LOCAL[project] = now_print
         except Exception:
             pass
-        time.sleep(20)
+        time.sleep(5)
 
 
 # ---- Connect: sign the automatic check in to the MCP servers the agents use (mcp.py) ----

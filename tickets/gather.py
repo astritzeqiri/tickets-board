@@ -355,24 +355,33 @@ def main():
             done = list(pool.map(fetch, [repo for repo, _ in repos]))
         stale = [os.path.basename(repo) for (repo, _), ok in zip(repos, done) if not ok]
 
+    # Each repository's git answers are kept for this run, and the repositories are read side by side.
+    hook.CACHE = {}
+
+    def read(item):
+        repo, local_tickets = item
+        main_branch = hook.default_branch(repo)
+        return [(repo, ticket, facts(repo, ticket, main_branch)) for ticket in sorted(local_tickets | asked)]
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = [one for rows_of_repo in pool.map(read, repos) for one in rows_of_repo]
+
     rows = []
     leftovers = 0
-    for repo, local_tickets in repos:
-        main_branch = hook.default_branch(repo)
-        for ticket in sorted(local_tickets | asked):
-            row = facts(repo, ticket, main_branch)
-            if row is None:
+    for repo, ticket, row in found:
+        if row is None:
+            continue
+        if ticket not in asked:
+            # Old merged work and abandoned branches or plans are noise in a morning list.
+            if row["stage"] in LANDED and row.get("merged_days_ago", 0) > MERGED_FOR_DAYS:
                 continue
-            if ticket not in asked:
-                # Old merged work and abandoned branches or plans are noise in a morning list.
-                if row["stage"] in LANDED and row.get("merged_days_ago", 0) > MERGED_FOR_DAYS:
-                    continue
-                age = row.get("last_commit_days_ago", row.get("plan_days_old", 0))
-                if row["stage"] not in LANDED and age > STALE_AFTER_DAYS:
-                    leftovers += 1
-                    continue
-                row["in_linear_list"] = False
-            rows.append(row)
+            age = row.get("last_commit_days_ago", row.get("plan_days_old", 0))
+            if row["stage"] not in LANDED and age > STALE_AFTER_DAYS:
+                leftovers += 1
+                continue
+            row["in_linear_list"] = False
+        rows.append(row)
 
     json.dump({"project": project["name"], "tickets": rows, "not_fetched": stale, "old_leftovers_hidden": leftovers}, sys.stdout, ensure_ascii=False, indent=1)
     print()

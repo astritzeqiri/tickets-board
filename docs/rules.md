@@ -1,0 +1,171 @@
+# Judging tickets by rule, with no agent
+
+The automatic check judges every ticket by rule unless `"judge": "agent"` is set (Settings,
+**Judge with**). This page is what the rules do, and why. The code is `judge()`,
+`cross_check()` and `focus()` in `tickets/watch.py`.
+
+## How the check used to work
+
+The automatic check ran in two halves:
+
+1. **Code reads and judges.** `gather()` in `tickets/watch.py` reads Linear, Azure DevOps,
+   GitHub and git. `judge()` turns each ticket's facts into a stage, a move, a reason chip
+   and two lines of text. `cross_check()` finds the mismatches. `focus()` ranks the top three.
+2. **The agent re-judges and rewords** every ticket whose facts changed (`work_lean` in
+   `tickets/state.py`, with the prompt in `tickets/judge.md`). Its answer replaces the
+   rule's answer field by field (`agent_merge`).
+
+The rules existed already. Taking the agent out meant closing the gaps where its answer
+differed from the rules' in a way that matters (most were about reading comments), writing
+`last` and `next` from templates, and a setting that never starts the agent.
+
+## What the agent added
+
+Comparing saved agent runs with what `judge()` said for the same tickets:
+
+| Case | Rule says | Agent says | Gap |
+|---|---|---|---|
+| Open PR with no votes; my latest ticket comment asks someone a question | `theirs` / `review`, waiting on the reviewers | `theirs` / `reply`, waiting on the person I asked | Comments are ignored once a PR is open |
+| Open PR; someone else commented on the ticket after the PR | `theirs` / `review` | `mine` / `answer` | Same |
+| Plan; my comment is last and @-mentions people | waiting on "a reply on the ticket" | waiting on the mentioned people | Mentions are not read |
+| Someone writes `@first.last` to me | not seen as asking me | `mine` / `answer` | `me` is matched by display name ("First Last"), but mentions are handles (`@first.last`) |
+| Parent ticket whose sub-issues belong to others | `not_started` or `building` | `theirs` / `subissues` | The parent never looks at its sub-issues |
+| Sub-issue assigned to someone else | `theirs` / `owner` | the same, plus "it feeds ABC-1" | Wording only |
+| My comment says the PR is up, but no PR is found | `mine` / `open_pr` | the same, plus a mismatch | No mismatch rule |
+| Wording of `last` | "ABC-1 replied on the ticket" | "Dana replied that the endpoint must live in the new API" | Meaning of the comment |
+
+Everything in the table except the last row is now a rule. The last row is the only part
+that really needs a model; a quoted excerpt covers most of it (see Wording). On the project
+this was measured on, the rules then agreed with the agent's stage, move and reason on
+every one of 26 tickets.
+
+## The rule table
+
+Rules are checked in order and the first match wins. Then the overlays (O1–O5) apply.
+`rank` orders the focus list: 0 is first.
+
+**new** marks a rule added to replace the agent; **changed**, one whose condition or output
+changed for it.
+
+### A. Closed and unreadable
+
+| # | When | Stage | Move | Reason | Text |
+|---|---|---|---|---|---|
+| A1 | Linear state is completed or canceled | landed stage, else `done` | `done` | – | last: "Done in Linear; PR 12 is on production" |
+| A2 | A source this ticket rests on could not be read and git shows nothing decisive | as before | as before | as before | kept word for word |
+
+### B. An open pull request
+
+| # | When | Move | Reason | Rank | Text |
+|---|---|---|---|---|---|
+| B1 | PR is a draft | mine | `draft` | 4 | next: "Mark PR 12 ready for review" |
+| B2 | A reviewer voted rejected or waiting | mine | `feedback` | 1 | last: "Dana asked for changes on PR 12" |
+| B3 | Unresolved threads | mine | `feedback` | 1 | last: "PR 12 has 3 unresolved comments, the latest from Dana: “…”" |
+| B4 | Checks fail | mine | `checks` | 1 | |
+| B5 | Conflicts with main, **changed:** or ≥ 100 commits behind | mine | `conflicts` | 1 | |
+| B6 | Local commits not pushed | mine | `push` | 3 | |
+| B7 | **new** Someone else's ticket comment is newer than the PR and newer than my last comment, and asks me (O1) | mine | `answer` | 1 | last: "Dana asked on the ticket: “…”" next: "Answer Dana" |
+| B8 | **new** My last ticket comment is newer than the PR, @-mentions people and asks (`?`), with no reply after it | theirs | `reply` | – | waiting_on: the mentioned people |
+| B9 | No reviewer | mine | `reviewer` | 3 | |
+| B10 | Every reviewer approved | mine | `merge` | 2 | |
+| B11 | Otherwise | theirs | `review` | – | waiting_on: pending reviewers. **new:** after 2 working days with no vote, next is "Nudge Dana for a review" |
+
+### C. Merged work
+
+| # | When | Move | Reason | Rank | Text |
+|---|---|---|---|---|---|
+| C1 | Merged or on staging, ticket open | mine | `release` | 5 | next: "Follow it to production, then close the ticket" |
+| C2 | On production, ticket open | mine | `close` | 5 | **changed:** for a ticket assigned to someone else (`by_chat`): "Check it on production, or ask Dana to close it" |
+
+### D. Waiting on another ticket
+
+| # | When | Move | Reason | Text |
+|---|---|---|---|---|
+| D1 | Blocked by an open ticket, or the Linear state name contains "block" | theirs | `blocked` | waiting_on: the blocking ids. **new:** blocked by status only, and my last comment @-mentions people: `reply`, waiting on them |
+| D2 | **new** Has open sub-issues, none of them mine, and no git work or PR of its own | theirs | `subissues` | waiting_on: "its sub-issues (ABC-2, ABC-3)" |
+| D3 | **new** Is a sub-issue, assigned to someone else | theirs | `owner` | next: "Wait for Dana; it feeds ABC-1" |
+
+D2 needs one new fact: build a `children` list per ticket in `build()` from the issues
+whose `parent` is that ticket. The Linear query already fetches the children.
+
+### E. Work on this machine
+
+| # | When | Stage | Move | Reason | Rank |
+|---|---|---|---|---|---|
+| E1 | Branch pushed, no PR found | building | mine | `open_pr` | 4 |
+| E2 | Branch has local work not pushed | building | mine | `push` | 4 |
+| E3 | Branch has work, all pushed | building | mine | `build` | 4 |
+| E4 | Plan, someone else's comment is last, **new:** and it approves (O2) | building | mine | `build` | 2 |
+| E5 | Plan, someone else's comment is last | plan | mine | `answer` | 3 |
+| E6 | Plan, my comment is last | plan | theirs | `reply` | – |
+| E7 | Plan, no comments after it | plan | mine | `plan` | 4 |
+
+**changed:** in E6, waiting_on is the people my comment @-mentions, else "a reply on the ticket".
+
+### F. Nothing local
+
+| # | When | Stage | Move | Reason |
+|---|---|---|---|---|
+| F1 | Linear state type is started | building | mine | `build` |
+| F2 | Otherwise | not_started | not_started | – |
+
+### Overlays, after the table
+
+| # | Rule |
+|---|---|
+| O1 | **"Asks me"**, **changed:** the comment is not mine and either @-mentions me, or has a `?` (outside links and code) and mentions nobody else. A mention is a handle built from a display name (`First Last` → `first.last`, `firstlast`, `first_last`) or the full name (`@First Last`). On a ticket not started yet, a mention without a `?` is a heads-up, not a question. |
+| O2 | **"Approves"**, **new:** the comment matches `lgtm`, `looks good`, `approved`, `go ahead`, `ship it`, or is only 👍. |
+| O3 | Blocks another open ticket and the move is mine → rank 0. |
+| O4 | Not assigned to me and not listed by a chat → `theirs` / `owner`, waiting on the owner. A ticket listed by a chat is judged as mine and keeps its "Not assigned to you" pill. |
+| O5 | A ticket on a chat whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). |
+
+### Mismatches to add
+
+| Key | When |
+|---|---|
+| `pr-not-found` | **new** My latest comment says `PR`, `pull request` or links one, but no open PR is found for the ticket |
+| `plan-approved-no-branch` | **new** O2 matched more than 2 working days ago and there is no branch yet |
+
+## Wording without a model
+
+- **last**: the template from the table. When the decisive fact is a comment, add its
+  first sentence, quoted, cut to about 100 characters, with Markdown and links stripped:
+  `Dana replied on the ticket: “The endpoint must live in the new API…”`.
+- **next**: the template from the table.
+- **title**: Linear's title, with a leading `[XX]:` tag removed.
+- **prompt**: `Continue ABC-1: <title>. <next>. The pull request is <url>. The latest comment is from Dana: “…”`
+- **focus why**: the existing reasons by rank in `focus()`.
+
+## What stays with the agent
+
+- **Refresh** asks the agent for a written check of every ticket.
+- **Recheck** on one ticket runs the agent for that ticket, whichever way the check judges.
+- `"judge": "agent"` brings back the agent for every changed ticket.
+
+Words an agent wrote on Refresh or Recheck stay while their ticket does not change; the
+rules reword it at its next change. Words saved before the rules judged are replaced by the
+rules' words at the first check.
+
+When the agent judges a ticket, the rules' `stage`, `move`, `reason` and `waiting_on` are
+saved beside its answer under `rule`. `tickets watch compare` lists where they disagree:
+each line is a rule worth writing.
+
+## Speed
+
+With no agent, a check is only the reads. Three things keep it short:
+
+- Git: each branch's history is indexed once per check, with every ticket named in a commit
+  subject, instead of a `git log --grep` per ticket per repository, and the repositories
+  are read side by side. On 11 repositories and 26 tickets that took the git facts from
+  41 to 7 seconds, with the same output (`stage.CACHE`, set by `gather.py`).
+- The check runs every 2 minutes by default.
+- A change on this machine starts one sooner: every 5 seconds the board looks at branch
+  tips, remote-tracking branches (a push moves them), `HEAD`, `packed-refs` and the active
+  plan files, and checks a project as soon as they change, at most once every 20 seconds.
+  The check's own fetch moves the remote-tracking branches too, so they are looked at again
+  after every check and refresh, and only what changed between checks counts. A push made
+  while a check is running is left to the next one. The index is left out, since
+  `git status` touches it.
+
+A chat's state (running, waiting on your reply) is read when the board loads, not by the
+check, so it is already live.
