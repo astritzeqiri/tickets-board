@@ -3,6 +3,8 @@
 
   tickets watch                     check every project once, now
   tickets watch --project acme      only that project
+  tickets watch --project acme --ticket ABC-1
+                                    the same, and the agent judges ABC-1 again even if it did not change
   tickets watch --dry-run           say what it would do, and do nothing
   tickets watch status              which sources this machine can read
   tickets watch on | off            let the board run the check every few minutes, or stop
@@ -1191,10 +1193,15 @@ def main():
                           "sources": readiness(),
                           "last": {name: {key: value for key, value in last_status(name).items() if key != "run"} for name in store.projects()}}, indent=1))
         return 0
-    wanted = [args[args.index("--project") + 1]] if "--project" in args and args.index("--project") + 1 < len(args) else list(store.projects())
+    given = lambda flag: args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None  # noqa: E731
+    ticket = given("--ticket")
+    if ticket and (not store.TICKET.match(ticket) or not given("--project")):
+        print("--ticket takes a ticket id such as ABC-1, and needs --project", file=sys.stderr)
+        return 2
+    wanted = [given("--project")] if given("--project") else list(store.projects())
     for name in wanted:
         store.check_name(name)
-        result = store.auto_check(name, dry_run="--dry-run" in args)
+        result = store.auto_check(name, dry_run="--dry-run" in args, ticket=ticket.upper() if ticket else None)
         print(json.dumps(result, indent=1, ensure_ascii=False))
     return 0
 

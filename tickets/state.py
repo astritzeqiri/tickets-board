@@ -960,18 +960,22 @@ def start_refresh(project):
 
 # ---- The automatic check: code sees what changed, and the agent is asked only then (watch.py) ----
 
-WATCHING = set()
+WATCHING = {}            # project -> the ticket being rechecked, or None for a whole check
 WATCH_LOCK = threading.Lock()
+TICKET = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
 
 
 AGENT_PAUSE = 30 * 60     # after the agent failed on a set of changes, how long before it is tried on the same set
 
 
-def auto_check(project, dry_run=False):
-    """One automatic check: read everything in code, and ask the agent only about tickets that changed."""
+def auto_check(project, dry_run=False, ticket=None):
+    """One automatic check: read everything in code, and ask the agent only about tickets that changed.
+    With `ticket`, that ticket is judged again by the agent even when code saw no change in it."""
     import watch
     started = time.time()
     result = {"project": project, "checked_at": now(), "saved": False, "changed": [], "agent": None}
+    if ticket:
+        result["recheck"] = ticket
 
     def done():
         result["seconds"] = round(time.time() - started, 1)
@@ -986,6 +990,14 @@ def auto_check(project, dry_run=False):
     except Exception as error:      # a broken source must not end the loop
         result["error"] = "%s: %s" % (error.__class__.__name__, error)
         return done()
+    if ticket:
+        one = (ready["detail"].get("tickets") or {}).get(ticket)
+        if one is None:
+            result["note"] = "%s is not in the open list any more, so only the check ran" % ticket
+        elif ticket not in ready["changed"]:
+            # Asked for by hand: the agent looks again even though code saw nothing new.
+            one["unchanged"] = False
+            ready["changed"].append(ticket)
     result.update(sources=ready["sources"], tickets=len(ready["run"]["tickets"]), changed=ready["changed"])
     if ready["unread"]:
         # Judging on half the facts would only be a guess, so it waits for the source to come back.
@@ -1005,7 +1017,7 @@ def auto_check(project, dry_run=False):
         return done()
     last = watch.last_status(project)
     failed = watch.parse_time(last.get("agent_failed_at"))
-    if failed and last.get("failed_for") == sorted(ready["changed"]) and (watch.utc_now() - failed).total_seconds() < AGENT_PAUSE:
+    if not ticket and failed and last.get("failed_for") == sorted(ready["changed"]) and (watch.utc_now() - failed).total_seconds() < AGENT_PAUSE:
         result.update(agent="waiting", error=last.get("error"), agent_failed_at=last["agent_failed_at"], failed_for=last["failed_for"])
         return done()
     config = board_config()
@@ -1015,7 +1027,8 @@ def auto_check(project, dry_run=False):
             result["agent"] = "a refresh is already running"
             return done()
         job = {"project": project, "status": "running", "started": now(), "finished": None, "auto": True,
-               "steps": ["Changes in %s" % ", ".join(ready["changed"])], "calls": 0, "error": None, "log": [],
+               "steps": ["Rechecking %s" % ticket if ticket and ready["changed"] == [ticket] else "Changes in %s" % ", ".join(ready["changed"])],
+               "calls": 0, "error": None, "log": [],
                "agent": config["label"], "model": config.get("model") or "default", "effort": config.get("effort") or "default"}
         JOBS[project] = job
     try:
@@ -1028,20 +1041,46 @@ def auto_check(project, dry_run=False):
     return done()
 
 
-def watch_once(project):
-    """Run the automatic check for one project now. False when one is already running, or a refresh is."""
-    check_name(project)
+def claim_check(project, ticket=None):
+    """Mark a check for this project as running. False when one already is, or a refresh is."""
     with WATCH_LOCK:
         job = JOBS.get(project)
         if project in WATCHING or (job and job["status"] == "running"):
             return False
-        WATCHING.add(project)
+        WATCHING[project] = ticket
+    return True
+
+
+def run_check(project, ticket=None):
     try:
-        auto_check(project)
+        auto_check(project, ticket=ticket)
     finally:
         with WATCH_LOCK:
-            WATCHING.discard(project)
+            WATCHING.pop(project, None)
+
+
+def watch_once(project):
+    """Run the automatic check for one project now. False when one is already running, or a refresh is."""
+    check_name(project)
+    if not claim_check(project):
+        return False
+    run_check(project)
     return True
+
+
+def check_now(project, ticket=None):
+    """The board's Check now and Recheck buttons: start the automatic check in the background, on or off.
+    With a ticket, the agent judges that ticket again even if nothing about it changed."""
+    check_name(project)
+    if ticket is not None and (not isinstance(ticket, str) or not TICKET.match(ticket)):
+        raise ValueError("a ticket looks like ABC-1")
+    ticket = ticket.upper() if ticket else None
+    started = claim_check(project, ticket)
+    if started:
+        threading.Thread(target=run_check, args=(project, ticket), daemon=True).start()
+    answer = watch_summary(project)
+    answer["started"] = started
+    return answer
 
 
 def watch_summary(project):
@@ -1049,9 +1088,10 @@ def watch_summary(project):
     config = board_config()
     last = watch.last_status(project) if project and NAME.match(project) else {}
     return {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 5),
-            "running": project in WATCHING, "checked_at": last.get("checked_at"), "error": last.get("error"),
+            "running": project in WATCHING, "rechecking": WATCHING.get(project),
+            "checked_at": last.get("checked_at"), "error": last.get("error"),
             "saved": last.get("saved"), "changed": last.get("changed") or [], "sources": last.get("sources") or {},
-            "agent": last.get("agent"), "waiting": last.get("waiting")}
+            "agent": last.get("agent"), "waiting": last.get("waiting"), "recheck": last.get("recheck"), "note": last.get("note")}
 
 
 def watch_loop():
@@ -1187,7 +1227,8 @@ class Board(BaseHTTPRequestHandler):
             if url.path == "/api/watch":
                 import watch
                 answer = watch_summary(check_name(query.get("project", [""])[0]))
-                answer["ready"] = watch.readiness()
+                if not query.get("quick"):     # the board polls with quick=1 while a check runs: no gh or az calls
+                    answer["ready"] = watch.readiness()
                 return self.send(200, answer)
             if url.path == "/api/connect/callback":
                 import mcp
@@ -1209,7 +1250,7 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/connect", "/api/disconnect"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/connect", "/api/disconnect", "/api/watch/run"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -1231,6 +1272,8 @@ class Board(BaseHTTPRequestHandler):
                     return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/refresh":
                 return self.send(200, start_refresh(body.get("project")))
+            if path == "/api/watch/run":
+                return self.send(200, check_now(body.get("project"), body.get("ticket")))
             if path == "/api/refresh/cancel":
                 job = JOBS.get(check_name(body.get("project")))
                 if job:

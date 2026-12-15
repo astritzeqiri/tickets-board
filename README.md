@@ -226,6 +226,13 @@ Each ticket gets a print of the facts it rests on, and the print says whether it
 "Checked … ago" at the top of the board says when it last looked. The switch, and how
 often it runs, are on the board's Settings page.
 
+You don't have to wait for the next check:
+
+- **Check now**, beside "Checked … ago", runs the check at once, even when it is off.
+- **Recheck**, in a ticket's details, does the same, and has the agent judge that ticket
+  again even if nothing about it changed. Use it right after you move a ticket in Linear.
+  From a terminal: `tickets watch --project acme --ticket ABC-1`.
+
 | Source | How it is read | What you do once |
 | --- | --- | --- |
 | Git | The repositories on this machine | Nothing |

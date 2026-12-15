@@ -486,7 +486,7 @@ function Chat({ chat, primary, compact, now }) {
 
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
 // yours), and one quiet line of facts. Everything else waits behind a click.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, starters = [], places }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, starters = [], places, checking, checkNow }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -550,13 +550,15 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       </div>`}
       <div class="acts">
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`}
+        ${checkNow && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
+          title="Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens.">${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
         ${decide && !sub && html`<button class="small plain" onClick=${() => decide("snooze", id)}>Snooze a week</button>`}
       </div>
     </div>`}
   </div>`;
 }
 
-function Board({ state, decide, showAlerts, query, clear }) {
+function Board({ state, decide, showAlerts, query, clear, checking, checkNow }) {
   const [showDone, setShowDone] = useState(false);
   const { repo } = React.useContext(Filter);
   const tickets = state.tickets || {};
@@ -610,7 +612,7 @@ function Board({ state, decide, showAlerts, query, clear }) {
   const flags = {};
   for (const item of open) if (item.ticket) (flags[item.ticket] = flags[item.ticket] || []).push(item);
   const starters = state.starters || [];
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} starters=${starters} places=${state.places} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} ...${extra} />`;
   const doneRows = groups.done.map((id) => html`<div class="done-row" key=${id} title=${tickets[id].last || ""}>
     <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title}</span>
     ${flags[id] && html`<span class="flagged" title=${flags[id].map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}
@@ -679,16 +681,21 @@ function History({ rows }) {
 }
 
 // "Checked 3 min ago" in the header: when the automatic check last read the sources, and whether it could read them all.
-function Checked({ state }) {
+// Check now runs that check at once, whether the automatic check is on or off.
+function Checked({ state, checking, checkNow }) {
   const watch = state.watch || {};
   const at = watch.checked_at && watch.checked_at > (state.at || "") ? watch.checked_at : state.at;
   const old = new Date(state.now) - new Date(at) > 4 * 3600000;
   const missing = Object.entries(watch.sources || {}).filter(([, value]) => value !== "read" && value !== "not used by this project").map(([name]) => name);
   const title = (watch.on ? "Checked every " + watch.every_minutes + " min. The agent runs only when a ticket changed." : "The automatic check is off (Settings).")
     + (missing.length ? " Could not read: " + missing.join(", ") + "." : "") + (watch.error ? " Last problem: " + watch.error : "");
-  return html`<span class=${"checked" + (old ? " stale" : "")} title=${title} aria-live="polite">
-    ${watch.on && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${watch.running ? "Checking…" : at ? "Checked " + since(at, state.now) : "Not checked yet"}
-  </span>`;
+  const running = checking || watch.running;
+  const ticket = checking ? checking.ticket : watch.rechecking;
+  return html`<span class=${"checked" + (old && !running ? " stale" : "")} title=${title} aria-live="polite">
+    ${watch.on && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${running ? (ticket ? "Rechecking " + ticket + "…" : "Checking…") : at ? "Checked " + since(at, state.now) : "Not checked yet"}
+  </span>
+  ${!running && html`<button class="small plain" onClick=${() => checkNow()}
+    title="Read Linear, the pull requests and git now. Free; the agent runs only for tickets that changed.">Check now</button>`}`;
 }
 
 // The automatic check on the Settings page: on or off, how often, and which sources this machine can read.
@@ -1098,6 +1105,32 @@ function App() {
   }, [refresh]);
   useEffect(() => { if (project) history.replaceState(null, "", "?project=" + project); }, [project]);
 
+  // Check now, and Recheck on a card: the check runs in the background, and the board reloads when it ends.
+  const [checking, setChecking] = useState(null);
+  const checkNow = async (ticket) => {
+    setError("");
+    try {
+      const answer = await api("/api/watch/run", ticket ? { project, ticket } : { project });
+      if (!answer.started && !answer.running) { setError("A refresh is running. It reads every ticket anyway, so wait for it to finish."); return; }
+      setChecking({ ticket: answer.started ? ticket || null : answer.rechecking });
+    } catch (problem) { setError(String(problem.message || problem)); }
+  };
+  useEffect(() => {
+    if (!checking) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const watch = await api("/api/watch?quick=1&project=" + project);
+        if (watch.running) return;
+        setChecking(null);
+        await refresh();
+        if (watch.error) setError("The check did not finish: " + watch.error);
+        else if (watch.waiting) setError("The check " + watch.waiting + ", so it saved nothing.");
+      } catch (problem) { /* the next poll tries again */ }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [checking, project]);
+  useEffect(() => setChecking(null), [project]);
+
   // Dismiss and snooze take something off the board, so each asks first. Bringing one back does not.
   const [pending, setPending] = useState(null);
   useEffect(() => {
@@ -1131,7 +1164,7 @@ function App() {
       <span class="grow"></span>
       ${state && tab === "board" && html`<input class="search" type="search" ref=${search} value=${query} placeholder="Search   /"
         aria-label="Search tickets" onInput=${(event) => setQuery(event.target.value)} />`}
-      ${state && html`<${Checked} state=${state} />`}
+      ${state && html`<${Checked} state=${state} checking=${checking} checkNow=${checkNow} />`}
       ${state && tab === "board" && alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}>
         <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
       </button>`}
@@ -1159,7 +1192,8 @@ function App() {
     ${!projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
     <${Filter.Provider} value=${{ repo, setRepo }}>
       ${tab === "settings" && project && html`<${Settings} project=${project} setError=${setError} />`}
-      ${state && tab === "board" && html`<${Board} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} />`}
+      ${state && tab === "board" && html`<${Board} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear}
+        checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow} />`}
       ${state && tab === "history" && html`<${History} rows=${rows} />`}
     <//>
   <//>`;
