@@ -8,13 +8,13 @@
 :root {
   --bg: #f6f5f1; --card: #ffffff; --hover: #fbfaf7; --text: #1b1b1a; --dim: #6b6a64; --line: #e4e2da;
   --accent: #185fa5; --accent-bg: #e6f1fb; --warn: #854f0b; --warn-bg: #faeeda;
-  --danger: #a32d2d; --danger-bg: #fcebeb; --chip: #eeece5;
+  --danger: #a32d2d; --danger-bg: #fcebeb; --chip: #eeece5; --good: #3b6d11; --good-bg: #eaf3de;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #141413; --card: #1d1d1c; --hover: #232322; --text: #ecebe6; --dim: #9b9a93; --line: #2e2e2b;
     --accent: #85b7eb; --accent-bg: #0c2f52; --warn: #fac775; --warn-bg: #3d2a08;
-    --danger: #f09595; --danger-bg: #4a1717; --chip: #2a2a28;
+    --danger: #f09595; --danger-bg: #4a1717; --chip: #2a2a28; --good: #a8d47e; --good-bg: #1f3310;
   }
 }
 * { box-sizing: border-box; }
@@ -151,6 +151,13 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .meta > *:not(:last-child)::after { content: "·"; margin: 0 7px; color: var(--dim); font-weight: 400; }
 .next.wait { color: var(--dim); }
 .next.wait.stale { color: var(--warn); }
+/* Why the move is where it is, in a word: read down a column without reading every sentence. */
+.reason { display: inline-block; margin-right: 7px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 500; line-height: 18px; vertical-align: 1px; white-space: nowrap; background: var(--chip); color: var(--dim); }
+.reason.danger { background: var(--danger-bg); color: var(--danger); }
+.reason.warn { background: var(--warn-bg); color: var(--warn); }
+.reason.accent { background: var(--accent-bg); color: var(--accent); }
+.reason.good { background: var(--good-bg); color: var(--good); }
+.subline .reason { margin: 0 0 0 4px; flex: none; }
 .subline { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .subline .title { flex: 1; min-width: 0; color: var(--dim); }
 .col:not(.mine) .title { text-wrap-style: pretty; }
@@ -232,6 +239,57 @@ const html = htm.bind(React.createElement);
 
 const STAGES = { building: "In progress", plan: "Plan posted", review: "In review", waiting: "Waiting", merged: "Merged", staging: "On staging", production: "In production", done: "Done", not_started: "Not started" };
 const RANK = { mine: 0, theirs: 1, not_started: 2, done: 3 };
+// What the person has to do, or what they wait for: a label, a tone and what it means.
+const REASONS = {
+  feedback: ["Review feedback", "danger", "A reviewer left comments or asked for changes"],
+  checks: ["Checks failing", "danger", "The pull request's checks fail"],
+  conflicts: ["Conflicts", "danger", "The branch conflicts with main, or is far behind it"],
+  push: ["Not pushed", "warn", "Commits or files are only on this machine"],
+  answer: ["Question for you", "warn", "Someone asked you something"],
+  merge: ["Ready to merge", "good", "Approved: merge it"],
+  open_pr: ["Open a PR", "accent", "The branch is pushed with no pull request"],
+  reviewer: ["Needs a reviewer", "accent", "The pull request has no reviewer"],
+  draft: ["Draft PR", "accent", "The pull request is still a draft"],
+  release: ["Follow to production", "accent", "Merged: follow it to production"],
+  close: ["Check and close", "good", "In production: check it and close the ticket"],
+  build: ["To build", "", "Work to build"],
+  plan: ["Plan", "", "A plan to write or post"],
+  review: ["Review", "accent", "Waiting for a review"],
+  reply: ["Reply", "", "Waiting for an answer on the ticket or plan"],
+  blocked: ["Blocked", "warn", "Waiting on another ticket"],
+  deploy: ["Deploy", "", "Waiting for a deploy or release"],
+  subissues: ["Sub-issues", "", "Waiting on its sub-issues"],
+  owner: ["Someone else's", "", "Assigned to someone else"],
+  other: ["Waiting", "", "Waiting on someone"],
+};
+// The check names the reason. A ticket saved before it did gets a guess from its words.
+function reasonOf(ticket) {
+  if (ticket.move !== "mine" && ticket.move !== "theirs") return null;
+  if (REASONS[ticket.reason]) return ticket.reason;
+  if (ticket.move === "theirs") {
+    const on = ticket.waiting_on || "";
+    if (ticket.mine === false) return "owner";
+    if (/sub-?issue/i.test(on)) return "subissues";
+    if (/^[A-Z][A-Z0-9]*-\d+/.test(on) || ticket.stage === "waiting" && /block/i.test(ticket.last || "")) return "blocked";
+    if (/reply|answer/i.test(on)) return "reply";
+    if (/deploy|release/i.test(on)) return "deploy";
+    return ticket.stage === "review" || ticket.stage === "plan" ? "review" : "other";
+  }
+  if (ticket.stage === "production") return "close";
+  if (ticket.stage === "merged" || ticket.stage === "staging") return "release";
+  const words = (ticket.next || "") + " " + (ticket.last || "");
+  const rules = [[/conflict/i, "conflicts"], [/check|pipeline|\bci\b|build fails/i, "checks"], [/\b(push|commit)/i, "push"],
+    [/review comment|address|changes|feedback/i, "feedback"], [/\bmerge it\b|approved/i, "merge"], [/reviewer/i, "reviewer"],
+    [/draft/i, "draft"], [/open a pull request|open a pr/i, "open_pr"], [/answer|reply|asked/i, "answer"], [/plan/i, "plan"]];
+  const hit = rules.find(([test]) => test.test(words));
+  return hit ? hit[1] : "build";
+}
+function Reason({ ticket }) {
+  const key = reasonOf(ticket);
+  if (!key) return null;
+  const [label, tone, meaning] = REASONS[key];
+  return html`<span class=${"reason" + (tone ? " " + tone : "")} title=${meaning}>${label}</span>`;
+}
 const COLUMNS = [["mine", "Your move"], ["theirs", "Waiting on others"], ["not_started", "Not started"], ["done", "Done recently"]];
 
 // Titles and links come from other systems: only plain web links and the Claude and Codex apps' own links become links.
@@ -518,10 +576,10 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       ${focus && html`<span class="num" title="Focus today, in this order">${focus.n}</span>`}
       <div class="what">
         ${!sub && html`<div class="title">${ticket.title}${ticket.new && html`<span class="dot" title="New since the last run"></span>`}</div>`}
-        ${!sub && action && next && html`<div class="next">${next}</div>`}
-        ${!sub && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}>Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
+        ${!sub && action && next && html`<div class="next"><${Reason} ticket=${ticket} />${next}</div>`}
+        ${!sub && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${Reason} ticket=${ticket} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && facts}
-        ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span><${State} chat=${live} now=${now} short idle=${working} />${flags.length > 0 && html`<span class="flagged" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}</div>`}
+        ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${ticket.move === "theirs" && html`<${Reason} ticket=${ticket} />`}<${State} chat=${live} now=${now} short idle=${working} />${flags.length > 0 && html`<span class="flagged" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}</div>`}
       </div>
       <div class="do">
         ${!action && !sub && flags.length > 0 && html`<span class="flagged count" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /> ${flags.length}</span>`}
@@ -543,7 +601,8 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       ${ticket.last && html`<div><span class="dim">Last: </span>${ticket.last}</div>`}
       ${ticket.next && (!action || focus) && ticket.next !== next && html`<div><span class="dim">Next: </span>${ticket.next}</div>`}
       ${sub && waiting && html`<div class=${stale ? "stale" : "dim"}>Waiting on ${ticket.waiting_on}, ${ago(ticket.waiting_since, now)}</div>`}
-      <div class="dim">${[sub ? stage : null, ticket.linear_status && "Linear: " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
+      <div class="dim">${[sub ? stage : null, ticket.linear_status && "Linear: " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null,
+        ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
       ${((ticket.links || []).length > 0 || chats.length > 0) && html`<div class="links">
         ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
         ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
@@ -893,6 +952,8 @@ function Settings({ project, setError }) {
       <span class="dim" role="status">${note || (changed ? "Not saved yet. A refresh that is running keeps the settings it started with." : "")}</span>
     </div>
 
+    <${Usage} usage=${data.usage} />
+
     <section>
       <h2>Chats found</h2>
       <p class="lede">The board reads each agent's saved sessions on this machine to find the chats about a ticket.</p>
@@ -921,6 +982,24 @@ function Settings({ project, setError }) {
       ${row("Code", html`<span class="path">${data.places.code}</span>`)}
     </section>
   </div>`;
+}
+
+// What the board's agent runs used, over every project: from usage.jsonl, one line per run that reached the agent.
+function Usage({ usage }) {
+  if (!usage) return null;
+  const row = (name, value, hint) => html`<div class="set" key=${name}><span class="name">${name}</span><span>${value}</span>${hint && html`<span class="hint">${hint}</span>`}</div>`;
+  const runs = (one) => one.runs + (one.runs === 1 ? " run" : " runs") + (one.auto ? " (" + one.auto + " automatic)" : "");
+  const tokens = (one) => count(one.fresh_in) + " in · " + count(one.cached_in) + " cached · " + count(one.out) + " out";
+  const cost = (one) => (one.cost_usd ? "$" + one.cost_usd.toFixed(2) + " at API rates" : "");
+  return html`<section>
+    <h2>Usage</h2>
+    <p class="lede">What the board's agent used, across every project: the Refresh button, Recheck and the automatic check. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
+    ${usage.since
+      ? usage.periods.map((one) => row(one.label, one.runs ? html`${runs(one)}<div class="dim">${tokens(one)}</div>` : html`<span class="dim">No runs</span>`, one.runs ? cost(one) : ""))
+      : row("Runs", html`<span class="dim">None recorded yet. Each run is counted from now on.</span>`)}
+    ${usage.projects.length > 1 && usage.projects.map((one) => row(one.name + ", 30 days", html`${runs(one)}<div class="dim">${tokens(one)}</div>`, cost(one)))}
+    ${usage.since && row("Counted since", since(usage.since, new Date().toISOString()), html`<span class="path">${usage.file}</span>`)}
+  </section>`;
 }
 
 // Runs the whole check again with the configured agent on this machine, and shows how far it is.

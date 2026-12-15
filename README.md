@@ -176,6 +176,11 @@ another agent. A chat belongs to a ticket when it was started inside the project
 and the ticket's id is in its title (or in its folder's name, or, for a titled chat, in its
 branch). So name a chat after its ticket and it shows up.
 
+A ticket named in the title of a chat you used in the last 30 days, and have not archived,
+is on the board even when Linear assigns it to someone else or to nobody. Its card says
+whose it is, and the board notes that it is not assigned to you. Once it is closed it stays
+for three days, as yours do.
+
 | Agent | Read from | On the board |
 | --- | --- | --- |
 | Claude desktop app | its `claude-code-sessions` records | **Open chat** opens it in the app |

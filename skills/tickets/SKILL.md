@@ -149,6 +149,7 @@ tickets state save --project <project> --file run.json
    "priority": "Urgent | High | Medium | Low", "linear_status": "In Review",
    "last": "what happened last", "next": "the next step",
    "waiting_on": "who, when move is theirs", "parent": "ABC-0", "new": true,
+   "reason": "one word, for mine and theirs: feedback | checks | conflicts | push | open_pr | reviewer | draft | merge | answer | build | plan | release | close (mine); review | reply | blocked | deploy | subissues | owner | other (theirs)",
    "links": [{"label": "PR 123", "url": "..."}],
    "prompt": "a prompt that continues this ticket",
    "repo": "api", "branch": "abc-1",

@@ -4,6 +4,7 @@ __pycache__/
 # Settings and saved runs live in ~/.config/tickets-board, never here.
 state-*.json
 history-*.jsonl
+usage.jsonl
 board.json
 mcp.json
 projects.json

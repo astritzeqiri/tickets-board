@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import paths  # noqa: E402
 import mcp  # noqa: E402
 import stage as git_stage  # noqa: E402
+import chats as chat_finder  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 LANDED = ("merged", "staging", "production")
@@ -49,9 +50,16 @@ PRIORITY = {"Urgent": 1, "High": 2, "Medium": 3, "Low": 4}
 ADOPT_WITHIN = 45 * 60      # an agent's check this fresh is kept as it is, word for word
 FAR_BEHIND = 100            # commits behind main before a pull request is called out
 QUIET_DAYS = 5
+# A ticket you have a chat about is on the board even when Linear assigns it to someone else or nobody,
+# while that chat is open and was used in this many days.
+CHAT_DAYS = 30
+CLOSED_DAYS = 3
 KEYCHAIN = "tickets-board-linear"
 AZURE_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"  # Azure DevOps, the same for everyone
 VOLATILE = ("first_seen", "waiting_since")
+# Why the move is where it is, in one word the board shows as a chip: what the person has to do, or what they wait for.
+MINE_REASONS = ("feedback", "checks", "conflicts", "push", "open_pr", "reviewer", "draft", "merge", "answer", "build", "plan", "release", "close")
+THEIRS_REASONS = ("review", "reply", "blocked", "deploy", "subissues", "owner", "other")
 
 
 class Unreadable(Exception):
@@ -144,18 +152,19 @@ def linear_key():
 ISSUE_FIELDS = """identifier title url priorityLabel createdAt updatedAt
  state { name type } cycle { id } parent { identifier }
  assignee { isMe displayName }"""
+NODE_FIELDS = """%(fields)s
+   children(first: 25) { nodes { %(fields)s } }
+   first: comments(first: 6) { nodes { createdAt body user { isMe displayName } } }
+   last: comments(last: 6) { nodes { createdAt body user { isMe displayName } } }
+   inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
+   relations(first: 10) { nodes { type relatedIssue { identifier state { type } } } }"""
 LINEAR_QUERY = """query($after: String) {
  viewer { displayName name }
  issues(first: 25, after: $after, filter: {assignee: {isMe: {eq: true}}, or: [
    {state: {type: {in: ["started", "unstarted", "backlog", "triage"]}}},
    {completedAt: {gte: "%(since)s"}}, {canceledAt: {gte: "%(since)s"}}]}) {
   pageInfo { hasNextPage endCursor }
-  nodes { %(fields)s
-   children(first: 25) { nodes { %(fields)s } }
-   first: comments(first: 6) { nodes { createdAt body user { isMe displayName } } }
-   last: comments(last: 6) { nodes { createdAt body user { isMe displayName } } }
-   inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
-   relations(first: 10) { nodes { type relatedIssue { identifier state { type } } } }
+  nodes { """ + NODE_FIELDS + """
   }
  }
 }"""
@@ -202,7 +211,7 @@ def mcp_issue(one, mine=True, parent=None):
             "mine": mine, "owner": one.get("assignee"), "comments": [], "blocked_by": [], "blocks": []}
 
 
-def read_linear_mcp(prefixes, name):
+def read_linear_mcp(prefixes, name, extra=()):
     """The same facts as the API key reads, asked of Linear's MCP server with a few plain calls."""
     wanted = [prefix.upper() for prefix in prefixes or []]
     cache_file = os.path.join(paths.CACHE, "linear-%s.json" % name)
@@ -232,7 +241,26 @@ def read_linear_mcp(prefixes, name):
                 raw[one["id"]] = one
         me_id = next((one.get("assigneeId") for one in raw.values() if one.get("assigneeId")), None)
         me = next((one.get("assignee") for one in raw.values() if one.get("assignee")), None)
+        by_chat = set()
+        for ticket_id in extra:
+            if ticket_id in raw:
+                continue
+            try:
+                one = server.call("get_issue", {"id": ticket_id, "fields": MCP_FIELDS})
+            except mcp.Failed:      # a ticket id in a chat title that Linear does not know
+                continue
+            if not isinstance(one, dict) or not one.get("title"):
+                continue
+            one = dict(one, id=ticket_id)
+            if me_id and one.get("assigneeId") == me_id:
+                continue
+            if one.get("statusType") in ("completed", "canceled") and days_since(one.get("updatedAt")) > CLOSED_DAYS:
+                continue
+            raw[ticket_id] = one
+            by_chat.add(ticket_id)
         issues = {key: mcp_issue(one) for key, one in raw.items()}
+        for ticket_id in by_chat:
+            issues[ticket_id]["by_chat"] = True
 
         def closed(ticket_id):
             if ticket_id in raw:
@@ -280,10 +308,12 @@ def linear_connected():
     return bool((mcp.stored("linear") or {}).get("access"))
 
 
-def read_linear(prefixes, name=""):
+def read_linear(prefixes, name="", extra=()):
+    """The open tickets assigned to you, their sub-issues, and the tickets in `extra` (named by your chats) that are
+    not assigned to you, marked `by_chat`."""
     key = linear_key()
     if not key and linear_connected():
-        return read_linear_mcp(prefixes, name)
+        return read_linear_mcp(prefixes, name, extra)
     if not key:
         raise Unreadable("not connected: press Connect in Settings, or run `tickets connect linear`")
     since = (utc_now() - datetime.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -309,7 +339,53 @@ def read_linear(prefixes, name=""):
             break
         after = info.get("endCursor")
     wanted = [prefix.upper() for prefix in prefixes or []]
-    return {key: one for key, one in issues.items() if not wanted or key.split("-")[0] in wanted}, me
+    issues = {key: one for key, one in issues.items() if not wanted or key.split("-")[0] in wanted}
+    missing = [ticket_id for ticket_id in extra if ticket_id not in issues or not issues[ticket_id]["mine"]][:40]
+    if missing:
+        fields = NODE_FIELDS % {"fields": ISSUE_FIELDS}
+
+        def ask(ids):
+            query = "query { %s }" % " ".join("t%d: issue(id: %s) { %s }" % (index, json.dumps(ticket_id), fields)
+                                             for index, ticket_id in enumerate(ids))
+            return list(((call("https://api.linear.app/graphql", {"Authorization": key}, {"query": query}) or {}).get("data") or {}).values())
+
+        # An id Linear does not know comes back as an error beside the others' answers; should it fail the
+        # whole question, each is asked alone, and one that still fails is left out.
+        try:
+            nodes = ask(missing)
+        except Unreadable:
+            nodes = []
+            for ticket_id in missing:
+                try:
+                    nodes += ask([ticket_id])
+                except Unreadable:
+                    pass
+        for node in nodes:
+            # One assigned to you that the list above left out is closed and old: it stays off.
+            if not node or not node.get("identifier") or (node.get("assignee") or {}).get("isMe"):
+                continue
+            state = node.get("state") or {}
+            if state.get("type") in ("completed", "canceled") and days_since(node.get("updatedAt")) > CLOSED_DAYS:
+                continue
+            issue = linear_issue(node, mine=True)
+            issue["by_chat"] = True
+            issues[node["identifier"]] = issue
+            for child in ((node.get("children") or {}).get("nodes") or []):
+                if not (child.get("assignee") or {}).get("isMe"):
+                    child = dict(child, parent={"identifier": node["identifier"]})
+                    issues.setdefault(child["identifier"], linear_issue(child, mine=False))
+    return issues, me
+
+
+def chat_tickets(project):
+    """The tickets your chats are about, by the ticket id in the chat's title: open chats used in the last CHAT_DAYS days."""
+    since = (utc_now() - datetime.timedelta(days=CHAT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        found = chat_finder.scan(project)["chats"]
+    except Exception:  # the board still lists the tickets assigned to you
+        return []
+    return sorted(ticket_id for ticket_id, rows in found.items()
+                  if any(row.get("by") == "title" and not row.get("archived") and (row.get("at") or "") >= since for row in rows))
 
 
 # ---- Azure DevOps ----
@@ -514,7 +590,7 @@ def from_before(ticket_id, before):
             "priority": before.get("priority"), "created": before.get("created"), "updated": None,
             "state_name": before.get("linear_status"), "state_type": None, "parent": before.get("parent"),
             "cycle": False, "mine": before.get("mine") is not False, "owner": None, "comments": [],
-            "blocked_by": [], "blocks": [], "known": False}
+            "blocked_by": [], "blocks": [], "known": False, "by_chat": bool(before.get("by_chat"))}
 
 
 def main_row(rows):
@@ -537,7 +613,7 @@ def judge(issue, rows, prs, prs_known, before, me):
               "linear_status": issue["state_name"], "created": issue["created"]}
     stage = move = None
     last = step = ""
-    waiting_on = since = None
+    waiting_on = since = reason = None
     rank = 6
 
     held = before if before and (not known or not prs_known) else None
@@ -551,7 +627,7 @@ def judge(issue, rows, prs, prs_known, before, me):
         # A source this ticket rests on could not be read, and git shows nothing decisive: leave it as it was.
         stage, move = held.get("stage") or "not_started", held.get("move") or "not_started"
         last, step = held.get("last") or "", held.get("next") or ""
-        waiting_on, since = held.get("waiting_on"), held.get("waiting_since")
+        waiting_on, since, reason = held.get("waiting_on"), held.get("waiting_since"), held.get("reason")
         rank = 4 if move == "mine" else 6
     elif pr:
         stage = "review"
@@ -561,62 +637,64 @@ def judge(issue, rows, prs, prs_known, before, me):
         pending = [one["name"] for one in people if one["vote"] == "none"]
         label = "PR %s" % pr["id"]
         if pr["draft"]:
-            move, last, step, rank = "mine", "%s is a draft" % label, "Mark it ready for review", 4
+            move, last, step, rank, reason = "mine", "%s is a draft" % label, "Mark it ready for review", 4, "draft"
         elif against:
-            move, last, step, rank = "mine", "%s asked for changes on %s" % (names(against), label), "Address the review", 1
+            move, last, step, rank, reason = "mine", "%s asked for changes on %s" % (names(against), label), "Address the review", 1, "feedback"
         elif pr["open_threads"]:
             count = pr["open_threads"]
-            move, last, rank = "mine", "%s has %d unresolved comment%s" % (label, count, "" if count == 1 else "s"), 1
+            move, last, rank, reason = "mine", "%s has %d unresolved comment%s" % (label, count, "" if count == 1 else "s"), 1, "feedback"
             step = "Answer the review comments"
         elif pr["checks"] == "failing":
-            move, last, step, rank = "mine", "Checks fail on %s" % label, "Fix the failing checks", 1
+            move, last, step, rank, reason = "mine", "Checks fail on %s" % label, "Fix the failing checks", 1, "checks"
         elif pr["conflicts"]:
-            move, last, step, rank = "mine", "%s conflicts with the main branch" % label, "Merge main and fix the conflicts", 1
+            move, last, step, rank, reason = "mine", "%s conflicts with the main branch" % label, "Merge main and fix the conflicts", 1, "conflicts"
         elif row and row.get("pushed") is False:
-            move, last, step, rank = "mine", "Local commits are not on %s" % label, "Push your commits", 3
+            move, last, step, rank, reason = "mine", "Local commits are not on %s" % label, "Push your commits", 3, "push"
         elif not people:
-            move, last, step, rank = "mine", "%s has no reviewer" % label, "Add a reviewer", 3
+            move, last, step, rank, reason = "mine", "%s has no reviewer" % label, "Add a reviewer", 3, "reviewer"
         elif approved and not pending:
-            move, last, step, rank = "mine", "%s approved %s" % (names(approved), label), "Merge it", 2
+            move, last, step, rank, reason = "mine", "%s approved %s" % (names(approved), label), "Merge it", 2, "merge"
         else:
-            move, waiting_on, since = "theirs", names(pending) or "a reviewer", pr["created"]
+            move, waiting_on, since, reason = "theirs", names(pending) or "a reviewer", pr["created"], "review"
             last = "%s is waiting for a review" % label
             step = "Wait for %s" % waiting_on
     elif where in LANDED:
         place = {"merged": "merged to the main branch", "staging": "on staging", "production": "on production"}[where]
         stage, move, rank = where, "mine", 5
+        reason = "close" if where == "production" else "release"
         last = "The work is %s" % place
         step = "Check it and close the ticket" if where == "production" else "Follow it to production, then close the ticket"
     elif blockers or (issue["state_name"] and "block" in issue["state_name"].lower()):
-        stage, move, since = "waiting", "theirs", issue["updated"]
+        stage, move, since, reason = "waiting", "theirs", issue["updated"], "blocked"
         waiting_on = names(blockers) or "whatever blocks it"
         last = "Blocked by %s" % waiting_on if blockers else "Marked %s in Linear" % issue["state_name"]
         step = "Wait for %s" % waiting_on
     elif where == "review":
         # The branch is pushed and no open pull request was found for it.
         if prs_known:
-            stage, move, rank = "building", "mine", 4
+            stage, move, rank, reason = "building", "mine", 4, "open_pr"
             last, step = "The branch is pushed, with no pull request", "Open a pull request"
         else:
             stage, move = "review", "mine"
             last, step = "The branch is pushed; its pull request could not be read", "Look at the pull request"
     elif where == "building":
         stage, move, rank = "building", "mine", 4
+        reason = "push" if row.get("pushed") is False else "build"
         last = "Work on the branch is not pushed" if row.get("pushed") is False else "Work on the branch"
         step = "Finish, push and open a pull request"
     elif where == "plan":
         stage = "plan"
         if comment and comment["me"]:
-            move, waiting_on, since = "theirs", "a reply on the ticket", comment["at"]
+            move, waiting_on, since, reason = "theirs", "a reply on the ticket", comment["at"], "reply"
             last, step = "You commented last; the plan has no branch yet", "Wait for a reply to the plan"
         elif comment:
-            move, rank = "mine", 3
+            move, rank, reason = "mine", 3, "answer"
             last, step = "%s replied on the ticket" % comment["by"], "Read the reply, then start building"
         else:
-            move, rank = "mine", 4
+            move, rank, reason = "mine", 4, "plan"
             last, step = "A plan is written, with no branch yet", "Post the plan for review, or start building"
     elif issue["state_type"] == "started":
-        stage, move, rank = "building", "mine", 4
+        stage, move, rank, reason = "building", "mine", 4, "build"
         last = "%s in Linear, with no plan or branch on this machine" % issue["state_name"]
         step = "Write a plan, or start the branch"
     else:
@@ -626,19 +704,24 @@ def judge(issue, rows, prs, prs_known, before, me):
     if comment and not comment["me"] and not done and stage in ("not_started", "building", "waiting") and not pr:
         asks = "?" in comment["text"] or (me and me.lower() in comment["text"].lower())
         if asks:
-            move, rank, waiting_on, since = "mine", min(rank, 3), None, None
+            move, rank, waiting_on, since, reason = "mine", min(rank, 3), None, None, "answer"
             last, step = "%s asked on the ticket" % comment["by"], "Answer %s" % comment["by"]
         elif stage != "waiting":
             last = "%s commented on the ticket" % comment["by"]
     if issue["blocks"] and move == "mine":
         rank = 0
+    if issue.get("by_chat"):
+        ticket["by_chat"] = True
+        ticket["owner"] = issue["owner"] or "unassigned"
     if not issue["mine"]:
         ticket["mine"] = False
         if move != "done":
-            move, waiting_on = "theirs", issue["owner"] or "nobody yet: it is unassigned"
+            move, waiting_on, reason = "theirs", issue["owner"] or "nobody yet: it is unassigned", "owner"
             since = since or issue["updated"]
 
     ticket.update(stage=stage, move=move, last=last, next=step)
+    if reason in (MINE_REASONS if move == "mine" else THEIRS_REASONS if move == "theirs" else ()):
+        ticket["reason"] = reason
     if move == "theirs":
         ticket["waiting_on"] = waiting_on or "someone"
         if since:
@@ -679,7 +762,7 @@ def fingerprint(issue, rows, prs, prs_known):
         return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:12]
     return {
         "issue": digest([issue["title"], issue["priority"], issue["state_name"], issue["state_type"],
-                         issue["parent"], issue["mine"], issue["comments"][-1]["at"] if issue["comments"] else None,
+                         issue["parent"], issue["mine"], issue.get("by_chat") and issue["owner"], issue["comments"][-1]["at"] if issue["comments"] else None,
                          sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])])
         if issue.get("known", True) else None,
         "git": digest(sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
@@ -775,6 +858,9 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
         if len({one["stage"] for one in rows}) > 1 and len({one["repo"] for one in rows}) > 1:
             add(ticket_id, "two-repos", "It has work in %s at different stages: %s."
                 % (names(sorted({one["repo"] for one in rows})), ", ".join("%s is %s" % (one["repo"], one["stage"]) for one in rows)))
+        if known and issue.get("by_chat") and not done:
+            add(ticket_id, "chat-not-assigned", "You have a chat about it, but Linear has it %s."
+                % ("assigned to %s" % issue["owner"] if issue["owner"] else "unassigned"))
         if known and issue["blocked_by"] and all(one["done"] for one in issue["blocked_by"]) and issue["state_name"] and "block" in issue["state_name"].lower():
             add(ticket_id, "unblocked", "%s is done, so this is free to start." % names([one["id"] for one in issue["blocked_by"]]))
     for one in loose_rows:
@@ -822,7 +908,7 @@ def gather(project, old):
     before = old.get("tickets") or {}
     issues, me = None, None
     try:
-        issues, me = read_linear(project.get("ticket_prefixes"), project["name"])
+        issues, me = read_linear(project.get("ticket_prefixes"), project["name"], chat_tickets(project))
         sources["linear"] = "read"
     except Unreadable as error:
         problems.append("Linear: %s. Tickets, statuses and comments are as the last check left them." % error)
@@ -899,7 +985,7 @@ def build(project, facts, problems, old, detail=None):
                     same_wait = key != "waiting_since" or (before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on"))
                     if same_wait:
                         ticket[key] = before[key]
-            shown = ("stage", "move", "last", "next", "waiting_on", "linear_status", "title", "priority")
+            shown = ("stage", "move", "last", "next", "waiting_on", "reason", "linear_status", "title", "priority")
             moved = before is None or any(before.get(key) != ticket.get(key) for key in shown)
             if before and before.get("facts") and moved:
                 # A source coming back changes the facts under a ticket without changing what it says: that is not news.
@@ -945,7 +1031,7 @@ def build(project, facts, problems, old, detail=None):
 
 STAGES = ("not_started", "plan", "building", "review", "waiting", "merged", "staging", "production", "done")
 MOVES = ("mine", "theirs", "not_started", "done")
-ANSWERED = ("stage", "move", "last", "next", "waiting_on")
+ANSWERED = ("stage", "move", "last", "next", "waiting_on", "reason")
 
 
 def short(text, limit):
@@ -962,6 +1048,8 @@ def told(ticket_id, one, before):
         entry["short_title"] = before["title"]
     if not issue["mine"]:
         entry["mine"], entry["owner"] = False, issue["owner"] or "unassigned"
+    if issue.get("by_chat"):
+        entry["by_chat"], entry["owner"] = True, issue["owner"] or "unassigned"
     if issue["blocked_by"]:
         entry["blocked_by"] = ["%s (%s)" % (other["id"], "closed" if other["done"] else "open") for other in issue["blocked_by"]]
     if issue["blocks"]:
@@ -1070,6 +1158,12 @@ def agent_merge(old, run, detail, answer):
         else:
             ticket.pop("waiting_on", None)
             ticket.pop("waiting_since", None)
+        allowed = MINE_REASONS if said["move"] == "mine" else THEIRS_REASONS if said["move"] == "theirs" else ()
+        reason = said.get("reason") if said.get("reason") in allowed else ticket.get("reason") if ticket.get("reason") in allowed else None
+        if reason:
+            ticket["reason"] = reason
+        else:
+            ticket.pop("reason", None)
         if said["move"] in ("mine", "not_started"):
             ticket["prompt"] = short(said.get("prompt") or ticket.get("prompt") or "Continue %s: %s." % (ticket_id, ticket["title"]), 600)
         else:

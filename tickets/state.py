@@ -393,6 +393,7 @@ def settings(project):
         "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [],
                       "azure_devops": ["%s/%s" % (entry.get("project"), entry.get("repository")) for entry in one.get("azure_devops") or []],
                       "github_owners": one.get("github_owners") or []} for name, one in sorted(known.items())],
+        "usage": usage_summary(),
         "places": {"code": paths.REPO, "settings": paths.HOME, "projects": paths.projects_file(), "cache": paths.CACHE},
     }
 
@@ -637,6 +638,72 @@ def finish(project, job):
         job.update(status="failed", error="The worker stopped unexpectedly.", finished=now())
     note(job, "end", "%s%s" % (job["status"], ": " + job["error"] if job.get("error") else ""), job["status"] == "failed")
     keep_job(project, job)
+    record_usage(project, job)
+
+
+# ---- What the agent used: one line per run that reached the agent, across every project ----
+
+def usage_path():
+    return os.path.join(paths.HOME, "usage.jsonl")
+
+
+def record_usage(project, job):
+    """Add the run to usage.jsonl. A run where the agent was not asked (nothing changed) used nothing and is left out."""
+    tokens = job.get("tokens") or {}
+    if not (tokens.get("turns") or tokens.get("out") or tokens.get("fresh_in") or job.get("cost_usd")):
+        return
+    line = {"at": job.get("finished") or now(), "project": project, "agent": job.get("agent"), "model": job.get("model"),
+            "auto": bool(job.get("auto")), "mode": job.get("mode"), "status": job.get("status"),
+            "fresh_in": tokens.get("fresh_in") or 0, "cached_in": tokens.get("cached_in") or 0,
+            "out": tokens.get("out") or 0, "cost_usd": job.get("cost_usd") or 0}
+    try:
+        os.makedirs(paths.HOME, exist_ok=True)
+        with open(usage_path(), "a") as handle:
+            handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def add_usage(total, one):
+    total["runs"] += 1
+    total["auto"] += 1 if one.get("auto") else 0
+    for field in ("fresh_in", "cached_in", "out"):
+        total[field] += int(one.get(field) or 0)
+    total["cost_usd"] += float(one.get("cost_usd") or 0)
+
+
+PERIODS = (("today", "Today"), ("week", "Last 7 days"), ("month", "Last 30 days"), ("all", "All time"))
+
+
+def usage_summary():
+    """Totals from usage.jsonl for today (local time), the last 7 and 30 days, and all time."""
+    local = datetime.datetime.now().astimezone()
+    starts = {"today": local.replace(hour=0, minute=0, second=0, microsecond=0),
+              "week": local - datetime.timedelta(days=7), "month": local - datetime.timedelta(days=30)}
+    empty_total = lambda: {"runs": 0, "auto": 0, "fresh_in": 0, "cached_in": 0, "out": 0, "cost_usd": 0.0}
+    totals = {key: empty_total() for key, _ in PERIODS}
+    projects_month, first = {}, None
+    try:
+        with open(usage_path()) as handle:
+            lines = handle.readlines()
+    except OSError:
+        lines = []
+    for text in lines:
+        try:
+            one = json.loads(text)
+            at = datetime.datetime.strptime(one["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        except (ValueError, KeyError, TypeError):
+            continue
+        first = min(first, one["at"]) if first else one["at"]
+        for key, _ in PERIODS:
+            if key != "all" and at < starts[key]:
+                continue
+            add_usage(totals[key], one)
+        if at >= starts["month"]:
+            add_usage(projects_month.setdefault(one.get("project") or "?", empty_total()), one)
+    return {"file": usage_path(), "since": first,
+            "periods": [dict(totals[key], id=key, label=label) for key, label in PERIODS],
+            "projects": [dict(total, name=name) for name, total in sorted(projects_month.items(), key=lambda item: -item[1]["out"])]}
 
 
 def run_refresh(project, job):
