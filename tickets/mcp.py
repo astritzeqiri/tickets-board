@@ -219,6 +219,45 @@ class Program:
     def call(self, tool, arguments, timeout=60):
         return unwrap(self.ask("tools/call", {"name": tool, "arguments": arguments}, timeout))
 
+    def call_many(self, calls, timeout=60):
+        """Several tool calls sent at once and answered in any order: [(tool, arguments)] → a list holding
+        each one's data, or the Failed it ended in. One call that fails leaves the others' answers alone."""
+        numbers = []
+        for tool, arguments in calls:
+            self.count += 1
+            numbers.append(self.count)
+            message = {"jsonrpc": "2.0", "id": self.count, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+            try:
+                self.process.stdin.write(json.dumps(message) + "\n")
+            except OSError:
+                self.broken = True
+                raise Failed("the server stopped")
+        try:
+            self.process.stdin.flush()
+        except OSError:
+            self.broken = True
+            raise Failed("the server stopped")
+        answers, until = {}, time.time() + timeout
+        while len(answers) < len(numbers):
+            try:
+                line = self.lines.get(timeout=max(0.1, until - time.time()))
+            except queue.Empty:
+                self.broken = True
+                raise Failed("the server did not answer in %d seconds" % timeout)
+            if line is None:
+                self.broken = True
+                raise Failed("the server stopped")
+            try:
+                got = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(got, dict) and got.get("id") in numbers and "method" not in got:
+                try:
+                    answers[got["id"]] = unwrap(answer_of(got))
+                except Failed as error:
+                    answers[got["id"]] = error
+        return [answers[number] for number in numbers]
+
     def alive(self):
         return not self.broken and self.process.poll() is None
 

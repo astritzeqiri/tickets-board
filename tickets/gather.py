@@ -229,11 +229,29 @@ def fetch(repo):
         return False
 
 
-def tickets_here(repo):
+def families(paths):
+    """Repositories with their worktrees, as [(main checkout, [every checkout])]. A worktree shares its
+    repository's branches, so git is read once per family; plan files and uncommitted work are per checkout."""
+    groups = {}
+    for path in paths:
+        shared = hook.git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        groups.setdefault(os.path.realpath(shared) if shared else os.path.realpath(path), []).append(path)
+    found = []
+    for members in groups.values():
+        main = next((path for path in members if os.path.isdir(os.path.join(path, ".git"))), members[0])
+        found.append((main, members))
+    return sorted(found)
+
+
+def plan_files(members):
+    return [path for member in members
+            for path in sorted(glob.glob(os.path.join(member, ".ai-assisted-engineering", "plans", "active", "*")))]
+
+
+def tickets_here(repo, members=None):
     """Tickets this machine has a local branch or an active plan file for."""
     names = hook.git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
-    plans = glob.glob(os.path.join(repo, ".ai-assisted-engineering", "plans", "active", "*"))
-    names += [os.path.basename(path) for path in plans]
+    names += [os.path.basename(path) for path in plan_files(members or [repo])]
     found = set()
     for name in names:
         ticket = hook.find_ticket(name)
@@ -242,30 +260,45 @@ def tickets_here(repo):
     return found
 
 
-def branch_of(repo, namespace, ticket):
+def branches_of(repo, namespace, ticket):
+    """The ticket's branches in a namespace, newest commit first."""
     pattern = re.compile(r"(^|[^A-Za-z0-9])%s([^0-9]|$)" % re.escape(ticket), re.IGNORECASE)
     rows = hook.git(
         repo, "for-each-ref", "--sort=-committerdate",
         "--format=%(refname:short)\t%(objectname:short)\t%(committerdate:short)\t%(subject)\t%(committerdate:unix)",
         namespace,
     )
+    found = []
     for row in rows.splitlines():
         parts = row.split("\t")
         if len(parts) == 5 and pattern.search(parts[0]):
-            return {"name": parts[0], "tip": parts[1], "date": parts[2], "subject": parts[3],
-                    "days": int((time.time() - int(parts[4])) // 86400)}
-    return None
+            found.append({"name": parts[0], "tip": parts[1], "date": parts[2], "subject": parts[3],
+                          "days": int((time.time() - int(parts[4])) // 86400)})
+    return found
 
 
-def facts(repo, ticket, main):
+def branch_of(repo, namespace, ticket):
+    found = branches_of(repo, namespace, ticket)
+    return found[0] if found else None
+
+
+def facts(repo, ticket, main, members=None):
+    members = members or [repo]
+    plans = [path for path in plan_files(members) if ticket.lower() in os.path.basename(path).lower()]
     stage = hook.detect_stage(repo, ticket)
+    if stage == "none" and plans:
+        stage = "plan"         # a plan written in one of the repository's worktrees
     if stage == "none":
         return None
     row = {"ticket": ticket, "repo": os.path.basename(repo), "stage": stage,
            "icon": hook.ICONS[stage]}
 
-    local = branch_of(repo, "refs/heads", ticket)
-    remote = branch_of(repo, "refs/remotes/origin", ticket)
+    locals_ = branches_of(repo, "refs/heads", ticket)
+    remotes = {one["name"][len("origin/"):]: one for one in branches_of(repo, "refs/remotes/origin", ticket)}
+    # The ticket's branch is the newest local one that is on origin; a local-only side branch
+    # (a test or a spike) is that only when there is no other.
+    local = next((one for one in locals_ if one["name"] in remotes), locals_[0] if locals_ else None)
+    remote = remotes.get(local["name"]) if local else next(iter(remotes.values()), None)
     if local:
         row["branch"] = local["name"]
         row["last_commit"] = "%s %s" % (local["date"], local["subject"])
@@ -278,11 +311,15 @@ def facts(repo, ticket, main):
         if remote is None:
             row["pushed"] = False
         else:
-            row["pushed"] = local["tip"] == remote["tip"]
+            # Pushed means nothing local is missing from origin; a branch behind origin is pushed too.
+            unpushed = hook.git(repo, "rev-list", "--count", "%s..%s" % (remote["name"], local["name"]))
+            row["pushed"] = (unpushed or "0") == "0"
             if not row["pushed"]:
-                row["note"] = "local and remote tips differ"
-        if hook.git(repo, "rev-parse", "--abbrev-ref", "HEAD") == local["name"]:
-            dirty = hook.git(repo, "status", "--porcelain", "--untracked-files=no")
+                row["note"] = "%s local commit%s not on %s" % (unpushed, "" if unpushed == "1" else "s", remote["name"])
+        # Uncommitted work is in whichever checkout has the branch out.
+        here = next((member for member in members if hook.git(member, "rev-parse", "--abbrev-ref", "HEAD") == local["name"]), None)
+        if here:
+            dirty = hook.git(here, "status", "--porcelain", "--untracked-files=no")
             row["uncommitted_files"] = len(dirty.splitlines()) if dirty else 0
     elif remote:
         row["branch"] = remote["name"]
@@ -291,23 +328,14 @@ def facts(repo, ticket, main):
         row["pushed"] = True
 
     if stage in LANDED and main:
-        subject = re.compile(r"(^|[^A-Za-z0-9])%s([^0-9]|$)" % re.escape(ticket), re.IGNORECASE)
-        rows = hook.git(repo, "log", main, "-20", "-i", "-E", "--format=%ct\t%cs\t%s",
-                        "--grep=%s([^0-9]|$)" % ticket)
-        for line in rows.splitlines():
-            stamp, _, rest = line.partition("\t")
-            date, _, text = rest.partition("\t")
-            if subject.search(text):
-                row["merged"] = "%s %s" % (date, text)
-                row["merged_days_ago"] = int((time.time() - int(stamp)) // 86400)
-                break
+        stamp, _, text = hook.history_index(repo, main).get(ticket.upper(), (0, "", ""))
+        if stamp:
+            row["merged"] = "%s %s" % (time.strftime("%Y-%m-%d", time.localtime(stamp)), text)
+            row["merged_days_ago"] = int((time.time() - stamp) // 86400)
 
-    plans = glob.glob(os.path.join(repo, ".ai-assisted-engineering", "plans", "active", "*"))
-    for path in plans:
-        if ticket.lower() in os.path.basename(path).lower():
-            row["plan_file"] = os.path.relpath(path, repo)
-            row["plan_days_old"] = int((time.time() - os.path.getmtime(path)) // 86400)
-            break
+    for path in plans[:1]:
+        row["plan_file"] = os.path.relpath(path, repo)
+        row["plan_days_old"] = int((time.time() - os.path.getmtime(path)) // 86400)
     return row
 
 
@@ -343,25 +371,26 @@ def main():
         if ticket and own_ticket(project, ticket):
             asked.add(ticket)
 
-    repos = [(repo, {t for t in tickets_here(repo) if own_ticket(project, t)})
-             for repo in repositories(project)]
-    repos = [(repo, local) for repo, local in repos if local or asked]
+    hook.CACHE = {}
+    repos = [(repo, members, {t for t in tickets_here(repo, members) if own_ticket(project, t)})
+             for repo, members in families(repositories(project))]
+    repos = [(repo, members, local) for repo, members, local in repos if local or asked]
 
     stale = []
     if do_fetch:
         # Fetched together: one slow remote should not make the whole check wait.
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=8) as pool:
-            done = list(pool.map(fetch, [repo for repo, _ in repos]))
-        stale = [os.path.basename(repo) for (repo, _), ok in zip(repos, done) if not ok]
+            done = list(pool.map(fetch, [repo for repo, _, _ in repos]))
+        stale = [os.path.basename(repo) for (repo, _, _), ok in zip(repos, done) if not ok]
 
-    # Each repository's git answers are kept for this run, and the repositories are read side by side.
+    # Each repository's git answers are kept for this run (from after the fetch), and the repositories are read side by side.
     hook.CACHE = {}
 
     def read(item):
-        repo, local_tickets = item
+        repo, members, local_tickets = item
         main_branch = hook.default_branch(repo)
-        return [(repo, ticket, facts(repo, ticket, main_branch)) for ticket in sorted(local_tickets | asked)]
+        return [(repo, ticket, facts(repo, ticket, main_branch, members)) for ticket in sorted(local_tickets | asked)]
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as pool:

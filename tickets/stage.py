@@ -229,7 +229,7 @@ def branches_for(repo, namespace, ticket):
 
 
 def history_index(repo, ref):
-    """Every ticket named in a commit subject on ref, with its newest such commit: {TICKET: (time, sha)}."""
+    """Every ticket named in a commit subject on ref, with its newest such commit: {TICKET: (time, sha, subject)}."""
     key = ("index", repo, ref)
     if key not in CACHE:
         found = {}
@@ -243,7 +243,7 @@ def history_index(repo, ref):
             sha, _, text = rest.partition(" ")
             if stamp.isdigit():
                 for ticket in ANY_ID.findall(text):
-                    found.setdefault(ticket.upper(), (int(stamp), sha))
+                    found.setdefault(ticket.upper(), (int(stamp), sha, text))
         CACHE[key] = found
     return CACHE[key]
 
@@ -251,7 +251,7 @@ def history_index(repo, ref):
 def ticket_commit(repo, ref, ticket):
     """The newest commit on ref whose subject names the ticket: (time, sha), or (0, "")."""
     if CACHE is not None:
-        return history_index(repo, ref).get(ticket.upper(), (0, ""))
+        return history_index(repo, ref).get(ticket.upper(), (0, "", ""))[:2]
     # --grep reads the whole message, and a body often names a related ticket,
     # so the subject is checked again here.
     subject = re.compile(r"(^|[^A-Za-z0-9])%s([^0-9]|$)" % re.escape(ticket), re.IGNORECASE)

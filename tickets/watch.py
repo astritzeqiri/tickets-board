@@ -448,20 +448,44 @@ def open_threads(listed):
     return found
 
 
+AZURE_SEEN = {}     # each open pull request's reviewers and threads as last read, for when one call fails
+
+
 def read_azure_mcp(server, organization, entry):
+    """Every call of a stage goes out at once: the two lists, then each open pull request's details and threads.
+    When one pull request's call fails, what was last read for it stands in, so one hiccup does not stop the check."""
     prs = []
     where = {"project": entry["project"], "repositoryId": entry["repository"]}
     base = "https://dev.azure.com/%s/%s/_git/%s/pullrequest/" % tuple(urllib.parse.quote(part) for part in (organization, entry["project"], entry["repository"]))
-    for status, top in (("Active", 50), ("Completed", 10)):
-        for one in server.call("repo_pull_request", dict(where, action="list", created_by_me=True, status=status, top=top)) or []:
+    lists = server.call_many([("repo_pull_request", dict(where, action="list", created_by_me=True, status=status, top=top))
+                              for status, top in (("Active", 50), ("Completed", 10))])
+    for one in lists:
+        if isinstance(one, Exception):
+            raise one
+    active = [one["pullRequestId"] for one in lists[0] or []]
+    more = server.call_many([call for number in active for call in (
+        ("repo_pull_request", dict(where, action="get", pullRequestId=number)),
+        ("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)))])
+    details = {}
+    for index, number in enumerate(active):
+        got, listed = more[2 * index], more[2 * index + 1]
+        seen = AZURE_SEEN.get((organization, number))
+        if isinstance(got, Exception) or isinstance(listed, Exception):
+            if not seen:
+                raise got if isinstance(got, Exception) else listed
+        if isinstance(got, Exception):
+            reviewers, conflicts = seen["reviewers"], seen["conflicts"]
+        else:
+            reviewers = got.get("reviewers") or []
+            conflicts = number_or_name(got.get("mergeStatus"), {2: "conflicts"}) == "conflicts"
+        said = seen["said"] if isinstance(listed, Exception) else open_threads(listed or [])
+        details[number] = AZURE_SEEN[(organization, number)] = {"reviewers": reviewers, "conflicts": conflicts, "said": said}
+    for status, found in zip(("Active", "Completed"), lists):
+        for one in found or []:
             number = one["pullRequestId"]
             threads, said, reviewers, conflicts = None, [], [], False
             if status == "Active":
-                more = server.call("repo_pull_request", dict(where, action="get", pullRequestId=number))
-                reviewers = more.get("reviewers") or []
-                conflicts = number_or_name(more.get("mergeStatus"), {2: "conflicts"}) == "conflicts"
-                listed = server.call("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)) or []
-                said = open_threads(listed)
+                reviewers, conflicts, said = details[number]["reviewers"], details[number]["conflicts"], details[number]["said"]
                 threads = len(said)
             prs.append({
                 "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
@@ -1072,19 +1096,48 @@ def load_project(name):
 
 def gather(project, old):
     """Read every source. Returns the facts and the lines for the sources that could not be read."""
-    problems, sources = [], {}
+    problems, sources, timings = [], {}, {}
     before = old.get("tickets") or {}
     issues, me = None, None
+    clock = time.time()
+
+    # Azure DevOps needs nothing the other sources give, and is the slowest: it is read beside them.
+    early = {}
+
+    def azure_early():
+        started = time.time()
+        try:
+            early["prs"] = read_azure(project)
+        except Unreadable as error:
+            early["error"] = error
+        except Exception as error:       # anything else is reported as the source failing, not lost in a thread
+            early["error"] = Unreadable(str(error))
+        early["seconds"] = round(time.time() - started, 1)
+
+    import threading
+    azure_thread = threading.Thread(target=azure_early, daemon=True) if project.get("azure_devops") else None
+    if azure_thread:
+        azure_thread.start()
+
+    def took(name):
+        nonlocal clock
+        timings[name] = round(time.time() - clock, 1)
+        clock = time.time()
+
     try:
-        issues, me = read_linear(project.get("ticket_prefixes"), project["name"], chat_tickets(project))
+        wanted_by_chat = chat_tickets(project)
+        took("chats")
+        issues, me = read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat)
         sources["linear"] = "read"
     except Unreadable as error:
         problems.append("Linear: %s. Tickets, statuses and comments are as the last check left them." % error)
         sources["linear"] = str(error)
         issues = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}
+    took("linear")
 
     try:
         git = read_git(project, issues)
+        took("git")
         sources["git"] = "read"
         if git.get("not_fetched"):
             problems.append("git: could not fetch %s; their facts may be stale." % names(git["not_fetched"]))
@@ -1094,7 +1147,13 @@ def gather(project, old):
 
     prs, prs_known = [], True
     repos = [os.path.join(project["root"], name) for name in sorted({row["repo"] for row in git["tickets"]})]
-    for label, key, reader in (("Azure DevOps", "azure", lambda: read_azure(project)),
+    def azure_late():
+        azure_thread.join()
+        if "error" in early:
+            raise early["error"]
+        return early["prs"]
+
+    for label, key, reader in (("Azure DevOps", "azure", azure_late),
                                ("GitHub", "github", lambda: read_github(project, repos or [project["root"]]))):
         wanted = project.get("azure_devops") if key == "azure" else project.get("github_owners")
         if not wanted:
@@ -1107,7 +1166,10 @@ def gather(project, old):
             prs_known = False
             problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
             sources[key] = str(error)
-    return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known}, problems, sources
+        took(key)
+        if key == "azure" and "seconds" in early:
+            timings["azure"] = early["seconds"]      # its own time, not the wait at the end
+    return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "timings": timings}, problems, sources
 
 
 def build(project, facts, problems, old, detail=None, rules_only=False):

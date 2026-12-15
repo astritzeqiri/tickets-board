@@ -1083,7 +1083,8 @@ def auto_check(project, dry_run=False, ticket=None):
             # Asked for by hand: the agent looks again even though code saw nothing new.
             one["unchanged"] = False
             ready["changed"].append(ticket)
-    result.update(sources=ready["sources"], tickets=len(ready["run"]["tickets"]), changed=ready["changed"])
+    result.update(sources=ready["sources"], tickets=len(ready["run"]["tickets"]), changed=ready["changed"],
+                  timings=ready["facts"].get("timings"))
     if ready["unread"]:
         # Judging on half the facts would only be a guess, so it waits for the source to come back.
         result["waiting"] = "could not read %s" % ", ".join(ready["unread"])
