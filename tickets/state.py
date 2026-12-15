@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -1274,6 +1275,8 @@ def serve(ensure):
         with open(pid_file(), "w") as handle:
             handle.write(str(os.getpid()))
         threading.Thread(target=watch_loop, daemon=True).start()
+        # `tickets board stop` ends the board with this signal. Leaving the usual way stops the servers the check keeps running.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         server.serve_forever()
         return None
     if not running():

@@ -214,7 +214,9 @@ of calling a server, so plain code can do it: no agent or model takes part.
 
 - **Linear** opens its approval page in your browser. The board asks for read access only.
 - **Azure DevOps** starts the `@azure-devops/mcp` server with `npx`, so it needs Node.js.
-  The server opens its own sign-in window the first time and remembers it afterwards.
+  The server signs in through your browser and remembers that only while it runs, so the
+  board keeps one running and every check uses it. Expect one sign-in tab each time the
+  board starts, not one at every check.
 
 The same from a terminal, with the board running:
 

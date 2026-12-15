@@ -406,7 +406,7 @@ def read_azure(project):
         organization = azure_organization(project, entry)
         if azure_by_mcp(organization):
             try:
-                with mcp.azure(organization) as server:
+                with mcp.azure_kept(organization) as server:
                     prs += read_azure_mcp(server, organization, entry)
             except (mcp.Failed, KeyError, TypeError, AttributeError) as error:
                 if "did not answer" in str(error):
@@ -1144,7 +1144,7 @@ def readiness():
         except Unreadable:
             node = bool(shutil.which("npx"))
             rows["azure"] = {"ready": False, "connect": "offer" if node else None,
-                             "how": "Connect starts its MCP server, which opens a sign-in in your browser the first time" if node
+                             "how": "Connect starts its MCP server, which opens a sign-in in your browser each time the board starts" if node
                              else "install Node.js (for npx) to connect it here, or run: az login"}
     if trying.get("state") == "connecting" and time.time() - trying.get("at", 0) < 300:
         rows["azure"].update(connect="connecting", how="waiting for the sign-in in your browser")

@@ -3,12 +3,14 @@
 agents use. No agent and no model are involved: MCP is only a way of calling a server.
 
   Linear         https://mcp.linear.app/mcp, signed in to once in the browser ("Connect")
-  Azure DevOps   the `@azure-devops/mcp` server, started with npx; it keeps its own sign-in
+  Azure DevOps   the `@azure-devops/mcp` server, started with npx. Its sign-in lives only in
+                 that running server, so one is left running and every check uses it again
 
 What a sign-in leaves behind is kept in the macOS Keychain (item "tickets-board-mcp-<name>"), or
 elsewhere in <settings folder>/connections.json, readable by this user only. Nothing here
 writes to Linear or Azure DevOps: only tools that read are called.
 """
+import atexit
 import base64
 import hashlib
 import json
@@ -17,6 +19,7 @@ import queue
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -35,6 +38,7 @@ AZURE_PACKAGE = "@azure-devops/mcp"
 LOCK = threading.Lock()
 PENDING = {}       # sign-ins waiting for the browser to come back, by their state value
 TRYING = {}        # connections being made right now, for the Settings page
+KEPT = {}          # Azure DevOps servers left running between checks, by organization
 
 
 class Failed(Exception):
@@ -153,12 +157,15 @@ class Program:
         if not program:
             raise Failed("`%s` is not installed" % command)
         try:
+            # A group of its own: npx starts the server as a child, and closing has to end both.
             self.process = subprocess.Popen([program] + list(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                            stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, **(env or {})))
+                                            stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, **(env or {})),
+                                            start_new_session=True)
         except OSError as error:
             raise Failed("%s could not start (%s)" % (command, error))
         self.lines = queue.Queue()
         self.count = 0
+        self.broken = False     # it stopped, or stopped answering: not to be asked again
         threading.Thread(target=self.read, daemon=True).start()
         try:
             self.ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": CLIENT}, start_timeout)
@@ -190,14 +197,17 @@ class Program:
             self.process.stdin.write(json.dumps(message) + "\n")
             self.process.stdin.flush()
         except OSError:
+            self.broken = True
             raise Failed("the server stopped")
         until = time.time() + timeout
         while True:
             try:
                 line = self.lines.get(timeout=max(0.1, until - time.time()))
             except queue.Empty:
+                self.broken = True
                 raise Failed("the server did not answer in %d seconds" % timeout)
             if line is None:
+                self.broken = True
                 raise Failed("the server stopped")
             try:
                 got = json.loads(line)
@@ -209,11 +219,25 @@ class Program:
     def call(self, tool, arguments, timeout=60):
         return unwrap(self.ask("tools/call", {"name": tool, "arguments": arguments}, timeout))
 
+    def alive(self):
+        return not self.broken and self.process.poll() is None
+
     def close(self):
+        self.broken = True
         try:
-            self.process.kill()
+            if hasattr(os, "killpg"):
+                os.killpg(self.process.pid, signal.SIGKILL)
+            else:
+                self.process.kill()
+        except OSError:
+            pass
+        try:
             self.process.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
+            pass
+        try:
+            self.process.stdin.close()
+        except OSError:
             pass
 
     def __enter__(self):
@@ -413,6 +437,63 @@ def azure(organization, start_timeout=90):
     return Program(command, args, env, start_timeout)
 
 
+class Kept:
+    """One organization's server, left running between checks.
+
+    The server signs in through the browser and remembers that only while it runs, so a
+    server started for every check would open a sign-in tab at every check. One caller
+    uses it at a time. It is started again only after it stopped or stopped answering.
+    """
+
+    def __init__(self, organization):
+        self.organization, self.server, self.lock = organization, None, threading.Lock()
+
+    def __enter__(self):
+        self.lock.acquire()
+        try:
+            if self.server is None or not self.server.alive():
+                self.drop()
+                self.server = azure(self.organization)
+        except BaseException:
+            self.lock.release()
+            raise
+        return self.server
+
+    def __exit__(self, *_):
+        try:
+            if self.server is not None and not self.server.alive():
+                self.drop()
+        finally:
+            self.lock.release()
+
+    def drop(self):
+        server, self.server = self.server, None
+        if server is not None:
+            server.close()
+
+
+def azure_kept(organization):
+    """`with azure_kept(organization) as server:` the organization's running server, started when there is none."""
+    with LOCK:
+        return KEPT.setdefault(organization, Kept(organization))
+
+
+def azure_release(organization=None):
+    """Stop the server kept for one organization, or every one: at a disconnect, and when this program ends."""
+    with LOCK:
+        kept = [KEPT.pop(key) for key in list(KEPT) if organization in (None, key)]
+    for one in kept:
+        waited = one.lock.acquire(timeout=10)   # a check that is using it gets to finish
+        try:
+            one.drop()
+        finally:
+            if waited:
+                one.lock.release()
+
+
+atexit.register(azure_release)
+
+
 def azure_connected(organization):
     return ((stored_plain("azure") or {}).get(organization) or {}).get("connected_at")
 
@@ -430,13 +511,15 @@ def azure_mark(organization, works):
     else:
         seen.pop(organization, None)
     write_file(found)
+    if not works:
+        azure_release(organization)
 
 
 def azure_connect(organization):
-    """Start the server and ask it one thing. The first time, it opens its own sign-in window in the browser."""
+    """Start the server and ask it one thing, which opens its sign-in in the browser. The server stays for the checks."""
     TRYING["azure"] = {"state": "connecting", "at": time.time()}
     try:
-        with azure(organization) as server:
+        with azure_kept(organization) as server:
             server.call("core_list_projects", {"top": 1}, timeout=240)
         azure_mark(organization, True)
         TRYING["azure"] = {"state": "connected", "at": time.time()}
