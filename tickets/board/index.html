@@ -158,6 +158,8 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .reason.accent { background: var(--accent-bg); color: var(--accent); }
 .reason.good { background: var(--good-bg); color: var(--good); }
 .subline .reason { margin: 0 0 0 4px; flex: none; }
+.meta .reason.notmine { margin: 0 7px; vertical-align: 0; }
+.meta > .id:has(+ .notmine)::after, .meta > .notmine::after { content: none; }
 .subline { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .subline .title { flex: 1; min-width: 0; color: var(--dim); }
 .col:not(.mine) .title { text-wrap-style: pretty; }
@@ -563,8 +565,13 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const born = ticket.created || (ticket.seen && ticket.seen.linear_updated_at);
   const age = born ? (ago(born, now) === "today" ? "today" : ago(born, now) + " ago") : "";
   const classes = "item" + (sub ? " sub" : "") + (ticket.mine === false ? " other" : "") + (open ? " open" : "");
+  // A ticket on the board for its chat, that Linear gives to someone else or to nobody.
+  const notMine = ticket.by_chat && html`<span class="reason notmine" title=${ticket.owner && ticket.owner !== "unassigned"
+    ? "Linear assigns it to " + ticket.owner + ". It is here because a chat of yours is about it."
+    : "Nobody is assigned in Linear. It is here because a chat of yours is about it."}>Not assigned to you</span>`;
   const facts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
+    ${!sub && notMine}
     ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && html`<span>${stage}</span>`}
     ${!sub && (priority === "urgent" || priority === "high" || (fresh && priority)) && html`<span class=${priority}>${ticket.priority}</span>`}
     ${!sub && fresh && age && html`<span>${ticket.created ? "Created " : "Changed "}${age}</span>`}
@@ -579,7 +586,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${!sub && action && next && html`<div class="next"><${Reason} ticket=${ticket} />${next}</div>`}
         ${!sub && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${Reason} ticket=${ticket} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && facts}
-        ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${ticket.move === "theirs" && html`<${Reason} ticket=${ticket} />`}<${State} chat=${live} now=${now} short idle=${working} />${flags.length > 0 && html`<span class="flagged" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}</div>`}
+        ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${notMine}${ticket.move === "theirs" && html`<${Reason} ticket=${ticket} />`}<${State} chat=${live} now=${now} short idle=${working} />${flags.length > 0 && html`<span class="flagged" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}</div>`}
       </div>
       <div class="do">
         ${!action && !sub && flags.length > 0 && html`<span class="flagged count" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /> ${flags.length}</span>`}
