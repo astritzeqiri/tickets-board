@@ -67,6 +67,12 @@ gh search prs --author @me --state open --owner <owner> --limit 30 --json number
 
 An owner can hold repositories of several projects: keep the pull requests whose repository is a folder under the project's root.
 
+Then, for each of those folders whose `origin` is a repository of that owner, what merged since the last run, so a ticket keeps its pull request after the merge:
+
+```bash
+gh pr list --repo <owner>/<repository> --author @me --state merged --limit 30 --json number,title,url,headRefName,closedAt
+```
+
 ## 2. Git facts
 
 Run the gather script with every ticket id from step 1 (Linear, open pull requests, ticket chats):

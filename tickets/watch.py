@@ -447,6 +447,9 @@ def read_azure(project):
 
 # ---- GitHub ----
 
+GITHUB_REMOTE = re.compile(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$")
+GITHUB_MERGED = 30          # merged pull requests read per repository; releases with no ticket in their name take some
+
 def read_github(project, repos):
     prs = []
     if not project.get("github_owners"):
@@ -475,6 +478,21 @@ def read_github(project, repos):
                 "draft": bool(one.get("isDraft")), "conflicts": more.get("mergeable") == "CONFLICTING",
                 "checks": "failing" if any(result in ("FAILURE", "ERROR", "TIMED_OUT") for result in results) else None,
                 "open_threads": None, "reviewers": reviewers, "created": one.get("createdAt"), "closed": None,
+            })
+    # What merged lately, so a ticket keeps its pull request after the merge, as the Azure DevOps ones do.
+    # Read per repository: only that listing gives the branch, which is where most tickets are named.
+    for path in repos:
+        found = GITHUB_REMOTE.search((git_stage.git(path, "remote", "get-url", "origin") or "").strip())
+        if not found or found.group(1).lower() not in {owner.lower() for owner in project["github_owners"]}:
+            continue
+        listed = json.loads(run(["gh", "pr", "list", "--repo", "%s/%s" % found.groups(), "--author", "@me", "--state", "merged",
+                                 "--limit", str(GITHUB_MERGED), "--json", "number,title,url,headRefName,createdAt,closedAt"]) or "[]")
+        for one in listed:
+            prs.append({
+                "host": "github", "id": one["number"], "repo": os.path.basename(path), "title": one.get("title") or "",
+                "branch": one.get("headRefName") or "", "url": one["url"], "open": False, "draft": False,
+                "conflicts": False, "checks": None, "open_threads": None, "reviewers": [],
+                "created": one.get("createdAt"), "closed": one.get("closedAt"),
             })
     return prs
 
