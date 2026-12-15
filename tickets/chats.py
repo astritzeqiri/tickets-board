@@ -196,6 +196,14 @@ class Finder:
                         chat["ended"] = summary["status_category"]
                     if chat.get("ended") == "blocked" and isinstance(summary.get("needs_action"), str) and summary["needs_action"].strip():
                         chat["asks"] = summary["needs_action"].strip()[:300]
+                # A question the chat put to you at the end of its last turn, and you have not answered: the app keeps
+                # it as a standing ask. The app's summary can call such a turn finished, so the ask wins.
+                standing, wrap = record.get("standingAsk"), record.get("turnWrapUp")
+                if (isinstance(standing, dict) and standing.get("at") and standing.get("at") == record.get("lastTurnEdgeAt")
+                        and isinstance(wrap, dict) and wrap.get("asksUser")):
+                    chat["ended"] = "blocked"
+                    if isinstance(wrap.get("needsUser"), str) and wrap["needsUser"].strip():
+                        chat["asks"] = wrap["needsUser"].strip()[:300]
                 self.add(ids, by, chat)
         return "%d chats in %d app folders" % (count, len(apps))
 
