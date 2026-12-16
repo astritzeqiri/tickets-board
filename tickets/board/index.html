@@ -1123,12 +1123,14 @@ function Accounts({ project, setError, children }) {
   // A token is checked by the board before it is kept, and never shown again. Each row keeps what is typed in it:
   // Azure DevOps a personal access token, a Jira site an Atlassian email and an API token.
   const [typed, setTyped] = useState({});
+  // Where the az command already works, the token field opens only when asked for.
+  const [tokenOpen, setTokenOpen] = useState("");
   const type = (key, field, value) => setTyped({ ...typed, [key]: { ...(typed[key] || {}), [field]: value } });
   const saveToken = async (key, one) => {
     setError("");
     const given = typed[key] || {};
     const body = one.site ? { source: "jira", site: one.site, email: given.email || "", token: given.token || "" } : { source: "azure", token: given.token || "" };
-    try { await api("/api/connect", body); setTyped({ ...typed, [key]: {} }); await load(); }
+    try { await api("/api/connect", body); setTyped({ ...typed, [key]: {} }); setTokenOpen(""); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
   const disconnect = async (source, site) => {
@@ -1178,15 +1180,18 @@ function Accounts({ project, setError, children }) {
         ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
         ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
         ${one.token === "saved" && html` <button onClick=${() => disconnect(key, one.site)}>Forget the token</button>`}
-        ${one.token === "offer" && html`<span class="tokens">
+        ${one.token === "offer" && one.ready && tokenOpen !== id && html` <button onClick=${() => setTokenOpen(id)}>Use a token instead</button>`}
+        ${one.token === "offer" && (!one.ready || tokenOpen === id) && html`<span class="tokens">
           ${one.email && html`<input class="field" type="email" autocomplete="off" aria-label=${"Atlassian email for " + one.site}
             placeholder="Atlassian email" value=${given.email || ""} onInput=${(event) => type(id, "email", event.target.value)} />`}
           <input class="field" type="password" autocomplete="off" aria-label=${one.email ? "Jira API token for " + one.site : "Azure DevOps personal access token"}
             placeholder=${one.email ? "API token" : "Personal access token"} value=${given.token || ""} onInput=${(event) => type(id, "token", event.target.value)}
             onKeyDown=${(event) => event.key === "Enter" && ready && saveToken(id, one)} />
-          ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}</span>`}
+          ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}
+          ${one.ready && html`<button onClick=${() => setTokenOpen("")}>Cancel</button>`}</span>`}
         ${own(key, one)}</span>
       <span class=${"hint" + (one.ready || one.connect || one.token || one.own ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
+      ${tokenOpen === id && one.ready && one.token === "offer" && html`<span class="hint">Read for every project instead of the az command. Make one with the Code (Read) scope at${one.token_link && html` <a href=${one.token_link} target="_blank" rel="noopener">${one.token_link.replace(/^https:\/\//, "")}</a>`}</span>`}
       ${ownOpen === key && one.own === "offer" && html`<span class="hint">${"Used for this project only, before the shared one. "
         + (key === "linear" ? "Make a personal API key, with read access, at" : "Make one with the Code (Read) scope at")}${one.own_link && html` <a href=${one.own_link} target="_blank" rel="noopener">${one.own_link.replace(/^https:\/\//, "")}</a>`}</span>`}
     </div>`;

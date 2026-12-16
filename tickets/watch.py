@@ -2023,6 +2023,9 @@ def readiness(project=None):
             link = LINEAR_KEY_PAGE if key == "linear" else next(
                 (azure_token_page(one) for one in azure_organizations(project)), None)
             rows[key] = dict(rows.get(key) or {"ready": False, "how": ""}, own="offer", own_link=link)
+            if rows[key].get("ready") and rows[key].get("token") == "offer":
+                rows[key].pop("token")      # a shared token is offered in Settings for all projects, not here
+                rows[key].pop("token_link", None)
         return rows
     signed_in = bool(shutil.which("gh")) and subprocess.run(["gh", "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
     rows["github"] = {"ready": signed_in, "how": "the gh command" if signed_in else "install gh and run: gh auth login"}
@@ -2040,7 +2043,9 @@ def readiness(project=None):
     else:
         try:
             azure_auth()
-            rows["azure"] = {"ready": True, "how": "the az command", "connect": "offer"}
+            # The az command works, but a token can still be saved instead: it is read before the az command.
+            rows["azure"] = {"ready": True, "how": "the az command", "connect": "offer",
+                             "token": "offer", "token_link": azure_token_page(organizations[0])}
         except Unreadable:
             rows["azure"] = {"ready": False, "token": "offer", "link": azure_token_page(organizations[0]),
                              "how": "paste a personal access token with the Code (Read) scope. Make one at"}
