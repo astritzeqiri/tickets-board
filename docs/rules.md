@@ -1,5 +1,7 @@
 # Judging tickets by rule, with no agent
 
+For the whole flow around these rules, see [how-it-works.md](how-it-works.md).
+
 The automatic check judges every ticket by rule unless `"judge": "agent"` is set (Settings,
 **Judge with**). This page is what the rules do, and why. The code is `judge()`,
 `cross_check()` and `focus()` in `tickets/watch.py`.

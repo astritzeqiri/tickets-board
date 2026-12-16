@@ -1,0 +1,237 @@
+# How the board works
+
+This page follows one check from what starts it to what the board shows. Code does
+nearly all of it: it reads the sources, judges every ticket by rule, and saves. An agent
+takes part only when you ask for one: Refresh, Recheck, or the `agent` setting.
+
+The examples use the project `acme` and tickets `ABC-1`, `ABC-2`.
+
+```mermaid
+flowchart TD
+    T1[Timer, every 2 minutes] --> C
+    T2[Commit, push, branch or plan on this machine] --> C
+    T3[Check now] --> C
+    T4[Recheck on a ticket] --> C
+    T5[Refresh] --> R
+
+    C[The check] --> G
+    R[Refresh] --> G
+    G["Read the sources (code)<br/>chats · Linear · git · Azure DevOps · GitHub"] --> B
+    B["Judge every ticket by rule (code)<br/>stage · move · reason · words · mismatches · focus"] --> D{Who judges?}
+    D -- "rules (default)" --> S
+    D -- "agent setting, Recheck, Refresh" --> A["The agent judges and words<br/>the changed tickets (AI)"]
+    A --> M[Code merges the answer, keeps the rules' answer beside it]
+    M --> S[Save the state and the history]
+    S --> P[The board page]
+    CH[Chats on this machine, read live] --> P
+```
+
+## 1. What starts a check
+
+| Trigger | When | Who judges |
+|---|---|---|
+| Timer | Every `watch_minutes` (default 2) while the automatic check is on | Rules, or the agent with `"judge": "agent"` |
+| A change on this machine | Within about 5 seconds of a commit, push, new branch, checkout or plan file; at most once every 20 seconds per project | The same |
+| **Check now** | When you press it, even with the automatic check off | The same |
+| **Recheck** on a ticket | When you press it | The agent, for that ticket |
+| **Refresh** | When you press it | The agent, for every ticket |
+
+The timer and the local trigger live in `watch_loop()` in `tickets/state.py`. Every 5
+seconds it takes a print of each project's repositories: the modification times of
+branch tips, remote-tracking branches, `HEAD`, `packed-refs` and the active plan files
+(`local_print()`). A print that differs from the last one starts a check. The check's own
+`git fetch` moves the remote-tracking branches too, so the print is taken again after
+every check and refresh (`settle_local()`); only what changed between checks counts.
+
+Changes in Linear, Azure DevOps or GitHub can only be seen by the timer or **Check now**:
+their webhooks need a public address, and the board runs on your machine.
+
+## 2. Reading the sources
+
+`gather()` in `tickets/watch.py`. Plain code, no model. It only reads.
+
+| Source | How | What it gives |
+|---|---|---|
+| Chats | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your chats are about, by the id in a chat's title, so a ticket assigned to someone else still shows when you have a chat about it |
+| Linear | Its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block |
+| Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit, the plan file |
+| Azure DevOps | Its MCP server, kept running by the board; else `az` or a token | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
+| GitHub | The `gh` command | The same, plus failing checks |
+
+**Git, in more detail.** `gather.py` fetches every repository at once, then for each
+ticket works out a stage with `detect_stage()` in `tickets/stage.py`:
+
+| Stage | When |
+|---|---|
+| `plan` | A plan file for it is in `.ai-assisted-engineering/plans/active/`, and no branch |
+| `building` | A local branch with commits newer than any merge of the ticket |
+| `review` | A remote branch with commits newer than any merge of the ticket |
+| `merged` | A commit on main names it, and no deploy tag contains that commit |
+| `staging` | A `stg-*` tag contains the merge commit (or, for a repository listed under `deploy_branches`, it is on the staging branch) |
+| `production` | A `prd-*` tag contains it (or it is on the production branch) |
+
+Three things keep this fast. Each branch's history is read once per check and indexed by
+every ticket id in its commit subjects (`stage.CACHE`, `history_index()`). A worktree is
+read with its repository, since they share branches; it adds only its plan files and its
+uncommitted work. And the repositories are read side by side.
+
+A ticket's branch is the newest local branch that is also on origin. A local-only side
+branch counts only when there is no other. It is pushed when origin has every commit of it.
+
+**Azure DevOps** is read beside Linear and git, since it needs nothing from them. Its MCP
+calls go out together: both lists, then every open pull request's details and threads.
+When one pull request's call fails, what was last read for it stands in.
+
+**When a source cannot be read**, the check names it and saves nothing, rather than judge
+on half the facts. Git is required: without it the check stops.
+
+Each check's status, in `watch-<project>.json` in the cache folder, records how long each
+source took, under `timings`. On a project with 7 repositories, 5 worktrees and 26 tickets:
+Linear about 5 seconds, git about 7 including the fetch, GitHub about 4.5, Azure about 4
+alongside the others: about 18 seconds in all.
+
+## 3. Judging by rule
+
+`build()` in `tickets/watch.py` turns the facts into a run. No model takes part.
+
+1. **Match.** Each pull request goes to the ticket named in its branch or title. Each
+   sub-issue is listed under its parent. A list of names is made from every person in the
+   facts, so a mention like `@dana.lee` or `@Dana Lee` can be read as Dana Lee.
+2. **Judge.** `judge()` gives each ticket a stage, a move, a reason chip, who it waits on,
+   two lines of text (`last` and `next`), a prompt for a new chat, and a rank for the focus
+   list. It goes through an ordered table of rules and the first that fits wins; then a few
+   overlays apply. The whole table is in [rules.md](rules.md). In short:
+
+   | Order | Situation | Card |
+   |---|---|---|
+   | A | Done or canceled in Linear | Done recently, with how far the work got |
+   | B | An open pull request: draft, changes asked, unresolved comments, failing checks, conflicts or far behind main, unpushed commits, a question on the ticket since it opened, your own question waiting, no reviewer, approved | Your move, with the matching chip |
+   | B | An open pull request nobody has voted on | Waiting on the reviewers; after 2 working days, "Nudge Dana" |
+   | C | Merged or on staging, ticket open | Your move: follow it to production |
+   | C | On production, ticket open | Your move: check it and close it |
+   | D | Blocked by another ticket, or a Blocked status | Waiting on that ticket, or on the person your last comment asked |
+   | D | Started, with open sub-issues and no work of its own | Waiting on its sub-issues |
+   | E | A branch: pushed with no pull request, unpushed, or in progress | Your move: open a PR, push, or build |
+   | E | A plan: someone approved it, replied, or nobody answered your question | Your move: build or answer; or waiting on whom you asked |
+   | F | Started in Linear with nothing on this machine | Your move: write a plan or start the branch |
+   | F | Nothing at all | Not started |
+
+   **Reading comments without a model.** A comment asks you something when it
+   @-mentions you, or has a `?` (outside links and code) and mentions nobody else. On a
+   ticket not started yet, a mention with no `?` is only a heads-up. A comment approves
+   when it says *LGTM*, *looks good*, *approved*, *go ahead*, *ship it* or is a 👍. The
+   card quotes the comment's first sentence, about 100 characters at most, with the
+   mentions it opens with left out: *Dana replied on the ticket: "Use the new API instead."*
+3. **Mismatches.** `cross_check()` finds where the sources disagree: done in Linear with
+   an open pull request, merged but still open in Linear, a pull request open on a ticket
+   that says Todo, uncommitted or unpushed work, no reviewer, a pull request with no vote
+   for 2 working days, your comment mentions a pull request that is not found, a plan
+   approved days ago with no branch, a ticket a chat is about that Linear gives to someone
+   else. Each has a fixed key, so dismissing one holds.
+4. **Focus.** `focus()` picks at most three tickets that are your move and not snoozed:
+   another ticket blocked on it first, then review feedback, then approved work, then
+   what stands still until you act, then priority.
+5. **What changed.** Each ticket gets a print of the facts it rests on, one per source. A
+   ticket whose prints did not change keeps its card as it was. Only a changed one is
+   marked new for the day.
+
+## 4. Saving, or asking the agent
+
+`auto_check()` in `tickets/state.py` decides.
+
+- **Rules** (the default, `"judge": "rules"`): if the run differs from the saved one, it is
+  saved; otherwise nothing happens. No agent, no tokens.
+- **Agent** (`"judge": "agent"`): when no ticket changed, the same. When some did, the
+  agent is asked about those tickets only (step 5). If it fails, it is not asked about the
+  same set of changes again for 30 minutes.
+
+`save()` writes `state-<project>.json` in the settings folder. It carries over your
+decisions (dismissed mismatches, snoozed tickets), when each ticket was first seen, and
+since when it has been waiting. Each move is added to `history-<project>.jsonl`, which the
+History tab shows: "review → merged", "move: mine → theirs", "now waiting on Dana",
+"appeared as not_started", "left the list".
+
+## 5. Where the AI comes in
+
+There are four ways an agent takes part. In each one code gathers the facts; the agent
+only judges and writes. It never changes a ticket or a pull request.
+
+| Path | What starts it | What the agent gets | Tools |
+|---|---|---|---|
+| **Agent judging** | A check with `"judge": "agent"` that found changed tickets | The changed tickets | None |
+| **Recheck** | Recheck on a ticket | That ticket, judged again even if nothing changed | None |
+| **Refresh** (lean, the default) | The Refresh button | Every ticket (`refresh_scope: all`), or the changed ones (`changed`) | None |
+| **Refresh** (full) | Refresh with `refresh_mode: full`, or a lean refresh when code could not read a source | It runs the `/tickets` check itself | The tracker's and the pull requests' MCP servers, and `tickets` commands |
+
+**The lean run.** `agent_brief()` builds one page: the rules in `tickets/judge.md`, today's
+date and who you are, then a line per ticket with what Linear says, its latest comments,
+its git rows, its pull requests, `before` (what the last check said) and `rule` (what the
+rules make of it). The agent runs headless in an empty temporary folder, with no tools, no
+MCP servers, no skills and no project instructions (`judge_command()`), and answers with
+one JSON object: each ticket's stage, move, reason, waiting_on, last, next, a short title
+and a prompt; the focus list; mismatches to add or drop; a one-line summary.
+
+**Merging the answer.** `agent_merge()` trusts only what fits: a stage or move it does not
+know, or a ticket it left out, keeps the rules' version. A reason must be one of the known
+chips. Then:
+
+- the rules' `stage`, `move`, `reason` and `waiting_on` are kept beside the agent's, under
+  `rule`, and `tickets watch compare` lists where they disagree;
+- the agent's words stay while the ticket does not change. In rules mode the next check
+  that sees a change rewords it by rule.
+
+**The `/tickets` skill** (`skills/tickets/SKILL.md`) is the same check run from inside an
+agent's own chat, with its tools. It saves through `tickets state save`, so its run lands
+on the same board.
+
+**What each costs.** The board records every agent run's tokens, shown under Usage in
+Settings. A lean run of a whole project is one model call of about 10,000 tokens; asking
+about a few changed tickets is less. A full run reads hundreds of thousands. Rules cost
+nothing.
+
+## 6. The board
+
+`tickets/board/index.html`, served by `tickets/state.py`. The page reloads the saved state
+every 30 seconds, and at once when a check it started ends.
+
+When the page loads it reads the chats again, live: which chats are about each ticket, and
+whether each is running, stopped with a question, or ended its last turn waiting on your
+reply. So a chat's state does not wait for a check.
+
+| Column | Tickets |
+|---|---|
+| Working on now | Tickets with an open chat, under the chat's banner |
+| Your move | Move `mine`, in focus order, with the reason chip and the next step |
+| Waiting on others | Move `theirs`: on whom, and for how long |
+| Not started | Move `not_started` |
+| Done recently | Move `done`: closed in the last 3 days |
+
+The header shows when the last check ran, the mismatch count, and **Check now**. A ticket's
+details have **Recheck**, the new chat menu with its prompt, its links, and snooze.
+
+## 7. Settings that change the flow
+
+In `~/.config/tickets-board/board.json`, or on the Settings page:
+
+| Key | Default | Effect |
+|---|---|---|
+| `watch` | off | The automatic check |
+| `watch_minutes` | 2 | How often the timer runs a check |
+| `judge` | `rules` | `rules`: no agent in checks. `agent`: the agent judges changed tickets |
+| `refresh_mode` | `lean` | `lean`: code gathers, the agent judges. `full`: the agent gathers too |
+| `refresh_scope` | `all` | What Refresh asks the agent about: every ticket, or the changed ones |
+| `agent`, `model`, `effort` | `claude` | Which agent Refresh, Recheck and agent judging use |
+
+## 8. Where the code is
+
+| File | Part |
+|---|---|
+| `tickets/state.py` | The board's server, the timer and local trigger, `auto_check`, Refresh, saving |
+| `tickets/watch.py` | Reading Linear, Azure DevOps and GitHub; the rules (`judge`, `cross_check`, `focus`); the agent's brief and merge |
+| `tickets/gather.py` | Git facts per ticket |
+| `tickets/stage.py` | A ticket's stage from git, shared with the chat-title hook |
+| `tickets/chats.py` | Finding chats and what each is doing |
+| `tickets/mcp.py` | Calling MCP servers from code |
+| `tickets/judge.md` | The agent's instructions for judging |
+| `tickets/board/index.html` | The page |
+| `docs/rules.md` | The rule table, and why each rule is there |

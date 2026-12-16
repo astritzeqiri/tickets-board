@@ -215,6 +215,9 @@ Claude Code sessions of a second profile are found through `profile_dir`.
 
 ## The automatic check
 
+[docs/how-it-works.md](docs/how-it-works.md) follows one check from start to finish: what
+starts it, what it reads, the rules, where an agent comes in, and what the board shows.
+
 The board can keep itself up to date, judging every ticket by rule, with no agent and no tokens.
 
 ```bash
@@ -420,6 +423,7 @@ tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
 tickets/watch.py     the automatic check: reads the sources and sees what changed
 tickets/judge.md     the rules the refresh agent judges by
+docs/how-it-works.md the whole flow, from what starts a check to the board
 docs/rules.md        the rules the automatic check judges by, with no agent
 tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
