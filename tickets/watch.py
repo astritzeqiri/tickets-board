@@ -673,6 +673,11 @@ def azure_pat():
 AZURE_PAT = "azure-pat"     # the saved token's name, in the Keychain or connections.json
 
 
+def azure_token_page(organization):
+    """Where a person makes a personal access token for an organization."""
+    return "https://dev.azure.com/%s/_usersSettings/tokens" % urllib.parse.quote(organization)
+
+
 def azure_token_auth(pat):
     return {"Authorization": "Basic " + base64.b64encode((":" + pat).encode()).decode()}
 
@@ -1968,9 +1973,8 @@ def readiness(project=None):
             azure_auth()
             rows["azure"] = {"ready": True, "how": "the az command", "connect": "offer"}
         except Unreadable:
-            rows["azure"] = {"ready": False, "token": "offer",
-                             "how": "paste a personal access token with Code: Read, made at dev.azure.com/%s/_usersSettings/tokens"
-                                    % organizations[0]}
+            rows["azure"] = {"ready": False, "token": "offer", "link": azure_token_page(organizations[0]),
+                             "how": "paste a personal access token with the Code (Read) scope. Make one at"}
     if trying.get("state") == "connecting" and time.time() - trying.get("at", 0) < 300:
         rows["azure"].update(connect="connecting", how="waiting for the sign-in in your browser")
     elif trying.get("state") == "failed" and time.time() - trying.get("at", 0) < 120 and not rows["azure"]["ready"]:

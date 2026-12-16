@@ -107,7 +107,8 @@ step 7 (`--jira <site>` for Jira); a project that names none reads Linear.
 The check reads with the board's own connections, not the agent's: Linear needs one press
 of **Connect** under Accounts in the board's Settings, on its main page (or `tickets connect linear`, which opens the
 sign-in in the person's browser), Azure DevOps a personal access token with the Code (Read)
-scope pasted in Settings (or `tickets connect azure --token`, which asks for it), and
+scope, made at `https://dev.azure.com/<organization>/_usersSettings/tokens` (Settings links
+the page) and pasted there (or `tickets connect azure --token`, which asks for it), and
 GitHub `gh auth login`. Jira needs the person's Atlassian email and an API token they make at
 id.atlassian.com/manage-profile/security/api-tokens, typed by them under Accounts in the
 board's Settings once the project names its site. Those are done in step 9, once the board runs. Connecting the agent

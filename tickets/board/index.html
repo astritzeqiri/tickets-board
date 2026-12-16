@@ -1157,7 +1157,7 @@ function Accounts({ project, setError, children }) {
             placeholder=${one.email ? "API token" : "Personal access token"} value=${given.token || ""} onInput=${(event) => type(id, "token", event.target.value)}
             onKeyDown=${(event) => event.key === "Enter" && ready && saveToken(id, one)} />
           ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}</span>`}</span>
-      <span class=${"hint" + (one.ready || one.connect || one.token ? "" : " path")}>${one.how}</span>
+      <span class=${"hint" + (one.ready || one.connect || one.token ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
     </div>`;
     })}
     ${project && data.checked_at && html`<div class="set">

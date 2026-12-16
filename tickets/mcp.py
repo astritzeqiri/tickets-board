@@ -593,6 +593,9 @@ def main():
             azure_mark(organization, False)
     elif verb == "connect" and source == "azure" and "--token" in args:
         import getpass
+        organizations = watch.azure_organizations()
+        if organizations and sys.stdin.isatty():
+            print("Make a token with the Code (Read) scope at %s" % watch.azure_token_page(organizations[0]))
         # Read from the terminal (or a pipe), never from the command line, where it would land in the shell's history.
         token = getpass.getpass("Personal access token (Code: Read): ") if sys.stdin.isatty() else sys.stdin.readline()
         try:
