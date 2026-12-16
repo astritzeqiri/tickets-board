@@ -1,0 +1,22 @@
+{
+  "display_information": {
+    "name": "Tickets board",
+    "description": "Lets your own tickets board find the Slack messages that name your tickets. It only reads."
+  },
+  "oauth_config": {
+    "scopes": {
+      "user": [
+        "search:read.public",
+        "search:read.private",
+        "search:read.im",
+        "search:read.mpim",
+        "users:read"
+      ]
+    }
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

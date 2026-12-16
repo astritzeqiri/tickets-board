@@ -35,6 +35,7 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 | Agents | Any agent that can read a file and run a shell command. Skills are installed for Claude Code, Codex, Cursor, Gemini CLI and OpenCode. |
 | Ticket tracker | Linear, through the agent's Linear connector or MCP server; Jira Cloud, with an API token. Each project picks its own |
 | Pull requests | GitHub (`gh`), Azure DevOps (a personal access token, or its MCP server) |
+| What is said about a ticket (optional) | Slack messages and Wispr Flow meeting notes that name it, through their MCP servers |
 | Board's Refresh button | Claude Code and Codex built in; any other agent by giving its command line |
 | System | macOS or Linux, Python 3.8 or newer, git |
 
@@ -270,6 +271,8 @@ You don't have to wait for the next check:
 | GitHub | The `gh` command | `gh auth login` |
 | Azure DevOps | A personal access token saved on this machine | Paste it in Settings |
 | Linear | Its MCP server, the one your agent uses | Press **Connect** in Settings |
+| Wispr Flow (optional) | Its MCP server | Press **Connect** in Settings |
+| Slack (optional) | Slack's MCP server, with a user token of a Slack app of your own | Make the app, paste its token in Settings |
 
 **Linear: Connect** signs the check in to the same MCP server the agents use, and opens
 its approval page in your browser. The board asks for read access only. MCP is only a way
@@ -309,6 +312,31 @@ tickets connect azure --project acme
 
 `tickets connect linear --project acme` does the same with a Linear personal API key, and
 `tickets disconnect azure --project acme` forgets it.
+
+**Slack and Wispr Flow** are optional. Once connected, the check searches each for the id of
+every open ticket on the board, and a ticket's details show the newest messages and meetings that
+name it: who wrote it and where, the line that names the ticket, and a link to the message or the
+meeting's notes. Refresh and Recheck with the agent give them to the agent too, who reads a
+question or decision there as it reads a comment. The rules do not use them, so they never move a
+ticket by themselves, and a check that cannot read them goes on without them and says so.
+
+- **Wispr Flow: Connect** under Accounts in Settings opens Wispr Flow in your browser to approve
+  the board, as Linear does (or `tickets connect wispr`).
+- **Slack: a user token.** Slack's MCP server only works with a Slack app, and it sends a
+  sign-in back only to an https address, which the board on your machine does not have. So
+  make an app of your own: at <https://api.slack.com/apps>, **Create New App**, **From a
+  manifest**, pick your workspace and paste [examples/slack-app.json](examples/slack-app.json).
+  It asks only to search messages and read names. **Install to Workspace**, then copy the
+  **User OAuth Token** (it starts with `xoxp-`) from **OAuth & Permissions** and paste it in the
+  Slack row of Settings (or `tickets connect slack`, which asks for it). The board tries it
+  against Slack's MCP server before keeping it. Your workspace may need an admin to approve
+  the app.
+
+Each ticket is searched over the last 14 days, again at most every 10 minutes, and a check
+searches at most 10 tickets in each, so a busy board stays within their limits. The messages
+and meetings found are kept with the saved run on this machine and shown only on your board.
+`tickets disconnect slack` or `tickets disconnect wispr` forgets the token or sign-in, kept as
+`tickets-board-mcp-slack` and `tickets-board-mcp-wispr` with the others.
 
 `tickets connect azure` without `--token` signs in through the `@azure-devops/mcp` server
 instead. That server forgets its sign-in when it stops, so the board keeps one running and

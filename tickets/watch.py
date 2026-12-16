@@ -17,6 +17,8 @@ Reading costs nothing: git from the repositories on this machine, GitHub with `g
 and Azure DevOps through their MCP servers once connected (`tickets connect`), or with an API
 key, `az` or a token, and Jira with an email and API token saved on the board. Each project
 reads the tracker its entry names ("tracker": Linear unless it says "jira"). Each ticket gets a print of the facts it rests on.
+Slack and Wispr Flow, once connected, are searched for each open ticket's id; what they say is shown with the
+ticket and given to the agent, and the rules do not use it.
 
   nothing changed   nothing is saved and no agent runs
   a ticket changed  the rules judge and word it; with "judge": "agent", the refresh agent does
@@ -1201,6 +1203,233 @@ def read_git(project, ids, fetch=True):
     return json.loads(out)
 
 
+# ---- What is said about a ticket elsewhere: Slack messages and Wispr Flow meetings ----
+# Both are read through their MCP servers, by searching for each open ticket's id. Neither is needed to judge a
+# ticket: what they say is shown with it and given to the agent, and a check that cannot read them goes on without.
+# A ticket is searched again only after TALK_EVERY, and a check asks at most TALK_PER_CHECK, so a busy board does
+# not run into either server's limits.
+
+TALKERS = {"slack": "Slack", "wispr": "Wispr Flow"}
+TALK_FIELDS = {"slack": "slack", "wispr": "meetings"}     # the field each one fills on a ticket
+TALK_DAYS = 14
+TALK_EVERY = 10 * 60
+TALK_PER_CHECK = 10
+TALK_SHOWN = 5
+TALK_TICKETS = 40
+SLACK_HOW = "https://api.slack.com/apps"
+SLACK_SEARCH = "slack_search_public_and_private"
+SLACK_MENTION = re.compile(r"@(U[A-Z0-9]{6,})\b")      # a mention whose name Slack's answer did not give
+
+
+def slack_save_token(token):
+    """Check a Slack user token against Slack's MCP server, then save it."""
+    token = token_shape(token, "a Slack user token")
+    if token.startswith("xoxb-"):
+        raise Unreadable("that is a bot token (xoxb-). Slack's MCP server reads as a person: copy the User OAuth Token, which starts with xoxp-")
+    if not token.startswith("xoxp-"):
+        raise Unreadable("that does not look like a Slack user token, which starts with xoxp-")
+    yesterday = (utc_now() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    try:
+        server = mcp.slack(token)
+        me = slack_me(server)
+        server.call(SLACK_SEARCH, {"filters": "after:%s" % yesterday, "limit": 1, "include_context": False, "content_types": "messages",
+                                   "natural_language_query": "", "response_format": "concise"})
+    except mcp.Failed as error:
+        raise Unreadable("Slack's MCP server did not accept it (%s), so it was not saved" % error)
+    mcp.keep("slack", {"token": token, "me": me, "connected_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
+def slack_me(server):
+    """The signed-in person's Slack user id, which Slack's server writes into its search tool's description."""
+    for tool in server.tools():
+        found = re.search(r"user_id is (U[A-Z0-9]+)", str(tool.get("description") or ""))
+        if found:
+            return found.group(1)
+    return None
+
+
+def slack_text(text, known):
+    """A Slack message's words as a person reads them: links by their label, mentions by name."""
+    text = re.sub(r"<(https?://[^|>]+)\|([^>]+)>", r"\2", text)
+    text = re.sub(r"<(https?://[^>]+)>", r"\1", text)
+    text = re.sub(r"<@(\w+)(?:\|([^>]+))?>", lambda found: "@" + (found.group(2) or known.get(found.group(1)) or found.group(1)), text)
+    text = re.sub(r"<#\w+\|([^>]*)>", r"#\1", text)
+    text = re.sub(r"<!(here|channel|everyone)[^>]*>", r"@\1", text)
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def about_ticket(text, ticket_id, limit=200):
+    """The line of a text that names the ticket, cut to about `limit` characters around the id. Empty when none does."""
+    pattern = re.compile(r"(?<![A-Za-z0-9])%s(?!\d)" % re.escape(ticket_id), re.IGNORECASE)
+    for line in (text or "").splitlines():
+        found = pattern.search(line)
+        if not found:
+            continue
+        line = " ".join(re.sub(r"^\s*([>•*-]|\d+\.)\s+", "", line).split())
+        found = pattern.search(line)
+        if len(line) > limit and found and found.start() > limit - 60:
+            line = "…" + line[max(0, found.start() - 40):].split(" ", 1)[-1]
+        return short(line, limit)
+    return ""
+
+
+def slack_results(text, ticket_id, me, known):
+    """The messages in one answer of Slack's search tool, which is Markdown written for an agent: a block per message."""
+    found = []
+    for block in re.split(r"^#+ Result \d+ of \d+[ \t]*$", text, flags=re.MULTILINE)[1:]:
+        def field(name):
+            got = re.search(r"^%s:[ \t]*(.*)$" % name, block, re.MULTILINE)
+            return got.group(1).strip() if got else ""
+        for name, person in re.findall(r"([^,(]+?)\s*\(ID: (U\w+)\)", field("Participants")):
+            known.setdefault(person, name.strip())
+        sender = re.match(r"(.*?)\s*\(ID: (\w+)\)", field("From"))
+        person = sender.group(2) if sender else None
+        if sender and sender.group(1).strip() and person:
+            known.setdefault(person, sender.group(1).strip())
+        channel = re.match(r"(.*?)\s*\(ID: (\w+)\)", field("Channel"))
+        where = channel.group(1).strip() if channel else ""
+        if where == "DM":
+            others = [name.strip() for name, one in re.findall(r"([^,(]+?)\s*\(ID: (U\w+)\)", field("Participants")) if one != me]
+            where = "a DM with %s" % names(others) if others else "a DM"
+        elif where == "Group DM":
+            where = "a group DM"
+        stamp = field("Message_ts")
+        try:
+            at = datetime.datetime.fromtimestamp(float(stamp), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            continue
+        link = re.search(r"\((https://[^)\s]+)\)", field("Permalink"))
+        body = block.split("\nText:", 1)[1] if "\nText:" in block else ""
+        body = "\n".join(re.sub(r"^>[ \t]?", "", line) for line in re.split(r"\n-{3,}[ \t]*(?:\n|$)", body, 1)[0].strip().splitlines())
+        words = slack_text(body, known)
+        found.append({"at": at, "by": person, "me": bool(me) and person == me, "where": where,
+                      "text": about_ticket(words, ticket_id) or short(" ".join(words.split()), 200),
+                      "url": link.group(1) if link else None})
+    return found
+
+
+def slack_find(server, ticket_id, since, me, known):
+    got = server.call(SLACK_SEARCH, {"keywords": ['"%s"' % ticket_id], "after": str(int(since)), "limit": 10, "sort": "timestamp",
+                                     "content_types": "messages", "include_context": False, "include_bots": False,
+                                     "natural_language_query": ""})
+    if not isinstance(got, dict) or not isinstance(got.get("results"), str):
+        raise mcp.Failed("its search answered in a shape this does not know")
+    return slack_results(got["results"], ticket_id, me, known)
+
+
+def slack_name(server, person):
+    """A person's name from their Slack profile, whose first line is `handle (Real Name)`."""
+    got = server.call("slack_read_user_profile", {"user_id": person, "response_format": "concise"})
+    first = (str(got.get("result") or "") if isinstance(got, dict) else "").strip().splitlines()
+    named = re.match(r"^\S+ \((.+)\)$", first[0]) if first else None
+    return (named.group(1) if named else first[0] if first else "").strip() or None
+
+
+def wispr_find(server, ticket_id, since, me, known):
+    """The meetings whose title, summary or notes name the ticket. Wispr Flow matches part of a word, so a meeting
+    that shows only a longer id (ABC-12 for ABC-1) is left out."""
+    got = server.call("search_meetings", {"query": ticket_id, "field": "both", "limit": 10,
+                                          "since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    if not isinstance(got, dict) or not isinstance(got.get("meetings"), list):
+        raise mcp.Failed("its search answered in a shape this does not know")
+    exact = re.compile(r"(?<![A-Za-z0-9])%s(?!\d)" % re.escape(ticket_id), re.IGNORECASE)
+    longer = re.compile(r"(?<![A-Za-z0-9])%s\d" % re.escape(ticket_id), re.IGNORECASE)
+    found = []
+    for one in got["meetings"]:
+        if not isinstance(one, dict):
+            continue
+        shown = "%s\n%s" % (one.get("title") or "", one.get("content_excerpt") or "")
+        if longer.search(shown) and not exact.search(shown):
+            continue
+        link = one.get("share_link") if str(one.get("share_link") or "").startswith("https://") else None
+        meeting = {"at": one.get("start") or one.get("modified_at"), "title": short(one.get("title") or "A meeting", 120),
+                   "text": about_ticket(one.get("content_excerpt"), ticket_id), "url": link,
+                   "shared_by": (one.get("owner") or {}).get("name") if one.get("shared") and isinstance(one.get("owner"), dict) else None}
+        found.append({key: value for key, value in meeting.items() if value})
+    return found
+
+
+def talk_connected(source):
+    return bool((mcp.stored("slack") or {}).get("token")) if source == "slack" else mcp.connected(source)
+
+
+def read_talk(source, project, ids):
+    """What Slack (`source` "slack") or Wispr Flow ("wispr") says about each ticket in `ids`: ticket id -> the newest
+    messages or meetings that name it, newest first. Each ticket's answer is kept, and asked again after TALK_EVERY."""
+    cache_file = os.path.join(paths.CACHE, "%s-%s.json" % (source, project["name"]))
+    try:
+        with open(cache_file) as handle:
+            cache = json.load(handle)
+    except (OSError, ValueError):
+        cache = {}
+    kept, known = cache.get("tickets") or {}, cache.get("names") or {}
+    now = time.time()
+    due = sorted((ticket_id for ticket_id in ids if now - (kept.get(ticket_id) or {}).get("at", 0) > TALK_EVERY),
+                 key=lambda ticket_id: (kept.get(ticket_id) or {}).get("at", 0))[:TALK_PER_CHECK]
+    if due:
+        since = now - TALK_DAYS * 86400
+        try:
+            server = mcp.slack() if source == "slack" else mcp.wispr()
+            me = (mcp.stored("slack") or {}).get("me") if source == "slack" else None
+            find = slack_find if source == "slack" else wispr_find
+
+            def ask(ticket_id):
+                try:
+                    return find(server, ticket_id, since, me, known)
+                except mcp.Failed as error:
+                    return error
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                answers = list(pool.map(ask, due))
+            failed = [one for one in answers if isinstance(one, mcp.Failed)]
+            if failed and len(failed) == len(answers):
+                raise failed[0]
+            for ticket_id, answer in zip(due, answers):
+                if not isinstance(answer, mcp.Failed):      # one that failed keeps what it said, and is asked again next check
+                    kept[ticket_id] = {"at": now, "found": sorted(answer, key=lambda one: one.get("at") or "", reverse=True)[:TALK_SHOWN]}
+            if source == "slack":
+                # Who wrote or is mentioned, where Slack's answer gave only an id: asked of their profile, a few each check.
+                unknown = sorted({person for entry in kept.values() for one in entry.get("found") or []
+                                  for person in [one.get("by")] + SLACK_MENTION.findall(one.get("text") or "")
+                                  if person and person not in known and person != me})[:5]
+                for person in unknown:
+                    try:
+                        name = slack_name(server, person)
+                    except mcp.Failed:
+                        break
+                    if name:
+                        known[person] = name
+        except mcp.SignIn as error:
+            raise Unreadable("%s (Settings, or `tickets connect %s`)" % (error, source))
+        except mcp.Failed as error:
+            raise Unreadable("its MCP server %s" % error)
+        os.makedirs(paths.CACHE, exist_ok=True)
+        with open(cache_file, "w") as handle:
+            json.dump({"tickets": {key: value for key, value in kept.items() if key in ids or now - value.get("at", 0) < 86400},
+                       "names": known}, handle)
+    me = (mcp.stored("slack") or {}).get("me") if source == "slack" else None
+    said = {}
+    for ticket_id in ids:
+        found = [dict(one) for one in (kept.get(ticket_id) or {}).get("found") or []]
+        for one in found:
+            if source == "slack":
+                one["by"] = "you" if one.get("me") else known.get(one.get("by")) or "someone"
+                one["text"] = SLACK_MENTION.sub(lambda got: "@" + ("you" if got.group(1) == me else known.get(got.group(1), got.group(1))),
+                                                one.get("text") or "")
+                one.pop("me", None)
+        if found:
+            said[ticket_id] = found
+    return said
+
+
+def talk_tickets(issues, before):
+    """The tickets worth searching for: open ones that are the person's, or on the board for a chat of theirs."""
+    wanted = [ticket_id for ticket_id, issue in issues.items()
+              if (issue.get("mine") or issue.get("by_chat")) and issue.get("state_type") not in ("completed", "canceled")
+              and ((before.get(ticket_id) or {}).get("move") != "done" or issue.get("known", True))]
+    return sorted(wanted, key=lambda ticket_id: (before.get(ticket_id) or {}).get("move") != "mine")[:TALK_TICKETS]
+
+
 # ---- the rules ----
 
 def where_said(issue):
@@ -1797,7 +2026,9 @@ def gather(project, old):
 
     The four sources are read side by side, so a check takes as long as its slowest one. Git is asked
     about the tickets the last run and the chats know, which is nearly always every ticket Linear
-    lists; an id Linear adds is read afterwards without a fetch. GitHub reads the project's repositories."""
+    lists; an id Linear adds is read afterwards without a fetch. GitHub reads the project's repositories.
+    Slack and Wispr Flow, once connected, are searched for the open tickets the tracker lists, while git
+    and the pull requests are still being read. A check goes on without them."""
     problems, sources, timings = [], {}, {}
     before = old.get("tickets") or {}
     clock = time.time()
@@ -1816,7 +2047,7 @@ def gather(project, old):
         return go
 
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         tracker = tracker_of(project)
         notes = []      # what the tracker read only in part: its tickets stand, the missing part is named
         reader = (lambda: read_jira(project, wanted_by_chat, notes)) if tracker == "jira" else \
@@ -1835,6 +2066,9 @@ def gather(project, old):
             issues, me = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}, None
         for issue in issues.values():
             issue["tracker"] = TRACKER_NAMES[tracker]      # the name the wording uses: "In Review in Jira"
+        talking = talk_tickets(issues, before)
+        talk_jobs = {key: pool.submit(timed(key, lambda key=key: read_talk(key, project, talking)))
+                     for key in TALKERS if talk_connected(key)}
         try:
             git = jobs["git"].result()
             sources["git"] = "read"
@@ -1883,7 +2117,18 @@ def gather(project, old):
                 prs_known = False
                 problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
                 sources[key] = str(error)
-    return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "timings": timings}, problems, sources
+
+        # None for a source that could not be read: each ticket then keeps what it said at the last check.
+        talk = {}
+        for key, job in talk_jobs.items():
+            try:
+                talk[key] = job.result()
+                sources[key] = "read"
+            except Exception as error:      # Unreadable, or anything else: it is named, and the check goes on
+                talk[key] = None
+                problems.append("%s: %s. What it says about each ticket is as the last check left it." % (TALKERS[key], error))
+                sources[key] = str(error)
+    return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "talk": talk, "timings": timings}, problems, sources
 
 
 def build(project, facts, problems, old, detail=None, rules_only=False, recheck=None):
@@ -1917,6 +2162,7 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
     stamp = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
     today = stamp[:10]
     tickets, ranks, changed, kept_ids = {}, {}, [], set()
+    talk = facts.get("talk") or {}
     for ticket_id, issue in issues.items():
         before = before_all.get(ticket_id)
         rows, prs = rows_by.get(ticket_id, []), prs_by.get(ticket_id, [])
@@ -1926,9 +2172,17 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"], people)
         prints = fingerprint(issue, rows, prs, prs_known)
         kept = bool(before) and ticket_id != recheck and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
+        # Slack messages and meetings that name it. Not connected: none. Could not be read: what the last check had.
+        said = {}
+        for key, field in TALK_FIELDS.items():
+            if key not in talk:
+                continue
+            found = (before or {}).get(field) if talk[key] is None else talk[key].get(ticket_id)
+            if found:
+                said[field] = found
         if detail is not None:
             detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept,
-                                                           "reads": not kept and new_text(issue, prs, before)}
+                                                           "reads": not kept and new_text(issue, prs, before), "said": said}
         if kept and rules_only and before.get("facts") and "rule" not in before:
             # Nothing changed, but the words are from before the rules judged: give it the rules' words, and no news.
             # Words an agent wrote on Refresh or Recheck carry `rule`, and stay while the ticket does not change.
@@ -1966,6 +2220,9 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         known_before = before.get("facts") if before and isinstance(before.get("facts"), dict) else {}
         ticket["facts"] = {part: prints[part] if prints[part] is not None else known_before.get(part) for part in prints}
         ticket["new"] = (ticket.get("changed_at") or "")[:10] == today
+        for field in TALK_FIELDS.values():
+            ticket.pop(field, None)
+        ticket.update(said)
         tickets[ticket_id] = ticket
 
     snoozed = (old.get("decisions") or {}).get("snoozed") or {}
@@ -2073,6 +2330,14 @@ def told(ticket_id, one, before):
         prs.append(kept)
     if prs:
         entry["prs"] = prs
+    said = one.get("said") or {}
+    if said.get("slack"):
+        entry["slack"] = [{"at": (message.get("at") or "")[:16], "by": "me" if message.get("by") == "you" else message.get("by"),
+                           "where": message.get("where"), "text": short(message.get("text"), 300)} for message in said["slack"][:3]]
+    if said.get("meetings"):
+        entry["meetings"] = [{key: value for key, value in (("at", (meeting.get("at") or "")[:10]), ("title", meeting.get("title")),
+                                                            ("text", meeting.get("text"))) if value}
+                             for meeting in said["meetings"][:2]]
     if before:
         entry["before"] = {key: (before[key][:10] if key == "waiting_since" else before[key])
                            for key in ANSWERED + ("waiting_since",) if before.get(key)}
@@ -2172,6 +2437,9 @@ def agent_merge(old, run, detail, answer):
         elif before and before.get("changed_at"):
             ticket["changed_at"] = before["changed_at"]
         ticket["facts"] = kept.get("facts")
+        for field in TALK_FIELDS.values():
+            if kept.get(field):
+                ticket[field] = kept[field]
         ticket["new"] = (ticket.get("changed_at") or "")[:10] == stamp[:10]
         # What the rules said, kept beside the agent's answer so the two can be compared (`tickets watch compare`).
         ticket["rule"] = {key: one["judged"].get(key) for key in COMPARED if one["judged"].get(key)}
@@ -2245,21 +2513,44 @@ def jira_row(site):
             "how": "your Atlassian email and an API token made at id.atlassian.com/manage-profile/security/api-tokens, for %s" % site}
 
 
+def talk_rows():
+    """Slack and Wispr Flow: neither is needed, so a row that is not set up says what it would add."""
+    rows = {}
+    if talk_connected("wispr"):
+        rows["wispr"] = {"ready": True, "how": "its MCP server, signed in. Meetings whose notes name an open ticket are shown with it",
+                         "connect": "connected"}
+    else:
+        rows["wispr"] = {"ready": False, "optional": True, "connect": "offer",
+                         "how": "optional. Connect opens Wispr Flow in your browser; then each open ticket shows the meetings whose notes name it"}
+    if talk_connected("slack"):
+        rows["slack"] = {"ready": True, "token": "saved",
+                         "how": "a user token, read through Slack's MCP server. Messages that name an open ticket are shown with it"}
+    else:
+        rows["slack"] = {"ready": False, "optional": True, "token": "offer", "token_kind": "Slack user token (xoxp-)", "link": SLACK_HOW,
+                         "how": "optional. Paste the User OAuth Token (xoxp-) of a Slack app of your own, made from examples/slack-app.json, "
+                                "and each open ticket shows the messages that name it. Make the app at"}
+    return rows
+
+
 def readiness(project=None):
     """What each source is read with. `connect` marks the ones the Settings page can connect with a button.
-    With a project, only the sources that project reads: its tracker, git, and the pull request hosts it lists."""
+    With a project, only the sources that project reads: its tracker, git, and the pull request hosts it lists,
+    and Slack and Wispr Flow when they are connected, since every project is then searched in them."""
     rows = {"git": {"ready": bool(shutil.which("git")), "how": "the repositories on this machine"}}
     if project:
         try:
             described = load_project(project)
         except (OSError, ValueError, KeyError):
             described = {}
-        uses = {"git", tracker_of(described)}
+        uses = {"git", tracker_of(described)} | {key for key in TALKERS if talk_connected(key)}
         if described.get("github_owners"):
             uses.add("github")
         if described.get("azure_devops"):
             uses.add("azure")
         rows = {key: value for key, value in readiness().items() if key in uses}
+        for key in TALKERS:
+            if key in rows:     # connected for every project at once, so it is changed in Settings for all projects
+                rows[key] = {"ready": True, "how": rows[key]["how"]}
         if "jira" in uses:
             site = jira_site((described.get("jira") or {}).get("site"))
             rows["jira"] = jira_row(site) if site else {"ready": False, "how": "name the project's Jira site in Sources above"}
@@ -2315,6 +2606,7 @@ def readiness(project=None):
         rows["linear"] = {"ready": True, "how": "its MCP server, signed in", "connect": "connected"}
     else:
         rows["linear"] = {"ready": False, "how": "Connect opens Linear in your browser to approve read access", "connect": "offer"}
+    rows.update(talk_rows())
     return rows
 
 
