@@ -4,6 +4,8 @@ Each ticket in FACTS has what the tracker says, the comments the last check did 
 
 A ticket with `by_chat: true` is not assigned to the person in the tracker (`owner` says to whom, or `unassigned`): it is listed because one of their chats is about it. Judge it as their work all the same.
 
+A ticket with `by_mention: true` is not assigned to the person either: it is listed because someone mentioned them on it (`mention` says who, when, where and what) and they have not commented since. With no branch or pull request of theirs on it, it is their move: `answer`, with `next` naming whom to answer.
+
 ## Stage
 
 - `not_started`: assigned, no plan, no branch.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for Jira Cloud's REST API: only the calls the check's Jira reader makes, with made-up issues
 that cover its cases (two pages of results, a sub-task, a blocker, a "Won't Do", more comments than a
-search returns, a mention of you, an unknown key). For trying Jira without a Jira site.
+search returns, a mention of you, issues of others that mention you, an unknown key). For trying Jira without a Jira site.
 
   python3 dev/fake_jira.py 8765
   TICKETS_HOME=/tmp/th TICKETS_CACHE=/tmp/tc TICKETS_BOARD_PORT=4778 TICKETS_JIRA_URL=http://127.0.0.1:8765 bin/tickets board
@@ -51,8 +51,22 @@ ISSUES = {
   "ABC-4": {"summary": "Login page copy", "status": status("To Do", "new"), "priority": {"name": "Medium"}, "parent": {"key": "ABC-1"},
             "assignee": SAM, "created": t(5), "updated": t(5), "comment": {"total": 0, "comments": []}, "issuelinks": [], "subtasks": []},
   "ABC-9": {"summary": "Billing email typo", "status": status("In Progress", "indeterminate"), "priority": None,
-            "assignee": SAM, "created": t(4), "updated": t(1), "comment": {"total": 0, "comments": []}, "issuelinks": [], "subtasks": []},
+            "assignee": SAM, "reporter": SAM, "created": t(4), "updated": t(1), "issuelinks": [], "subtasks": [],
+            "comment": {"total": 1, "comments": [comment(20, DANA, adf(mention(ME), text(" which template does this use? I can't find it.")), 1)]}},
+  "ABC-10": {"summary": "Invoice footer wording", "status": status("To Do", "new"), "priority": {"name": "Low"},
+             "assignee": None, "reporter": SAM, "created": t(6), "updated": t(1), "issuelinks": [], "subtasks": [],
+             "comment": {"total": 2, "comments": [comment(21, SAM, adf(mention(ME), text(" thoughts?")), 2),
+                                                   comment(22, ME, adf(text("Keep it as it is.")), 1)]}},
+  "ABC-11": {"summary": "Retired report", "status": status("Done", "done"), "priority": None,
+             "assignee": SAM, "reporter": SAM, "created": t(9), "updated": t(1), "issuelinks": [], "subtasks": [],
+             "comment": {"total": 1, "comments": [comment(23, SAM, adf(mention(ME), text(" can you check?")), 1)]}},
+  "ABC-12": {"summary": "Onboarding checklist", "status": status("To Do", "new"), "priority": None,
+             "assignee": SAM, "reporter": DANA, "created": t(2), "updated": t(2), "issuelinks": [], "subtasks": [],
+             "description": adf(mention(ME), text(" please own the copy review once the draft is in.")),
+             "comment": {"total": 0, "comments": []}},
 }
+# Issues assigned to someone else that a text search for you finds: a mention of you in a comment or the description.
+MENTIONED = ["ABC-9", "ABC-10", "ABC-11", "ABC-12"]
 ALL_COMMENTS = {"ABC-7": [comment(i, DANA if i % 2 else ME, adf(text("Comment %d." % i)) if i < 15 else adf(mention(ME), text(" ready for another look?")), 15 - i) for i in range(1, 16)]}
 MINE = ["ABC-1", "ABC-2", "ABC-3", "ABC-6", "ABC-7"]
 CALLS = []
@@ -95,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             chunk = keys[:3] if page == 0 else keys[3:]
             return self.answer(200, {"issues": [{"key": k, "fields": ISSUES[k]} for k in chunk],
                                      **({"nextPageToken": "p2", "isLast": False} if page == 0 else {"isLast": True})})
+        if "comment ~ currentUser()" in jql:
+            return self.answer(200, {"issues": [{"key": k, "fields": ISSUES[k]} for k in MENTIONED], "isLast": True})
         keys = re.findall(r'"([A-Z]+-\d+)"', jql)
         unknown = [k for k in keys if k not in ISSUES]
         if unknown:

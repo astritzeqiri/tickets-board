@@ -806,9 +806,11 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const bySubs = reasonOf(ticket) === "subissues" && family.length > 0;
   // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
   const tracker = React.useContext(Tracker);
-  const notMine = ticket.by_chat && html`<span class="reason notmine" title=${ticket.owner && ticket.owner !== "unassigned"
-    ? tracker + " assigns it to " + ticket.owner + ". It is here because a chat of yours is about it."
-    : "Nobody is assigned in " + tracker + ". It is here because a chat of yours is about it."}>Not assigned to you</span>`;
+  const assigned = ticket.owner && ticket.owner !== "unassigned" ? tracker + " assigns it to " + ticket.owner + "." : "Nobody is assigned in " + tracker + ".";
+  // A ticket on the board because someone mentioned you on it and waits for your answer.
+  const notMine = ticket.by_chat ? html`<span class="reason notmine" title=${assigned + " It is here because a chat of yours is about it."}>Not assigned to you</span>`
+    : ticket.by_mention ? html`<span class="reason notmine" title=${assigned + " It is here because someone mentioned you on it and you have not commented since. It leaves the board once you reply."}>Mentioned you</span>`
+    : null;
   const facts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
     ${!sub && from}
@@ -870,7 +872,8 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         </div>`)}
       </div>`}
       <div class="dim">${[sub ? stage : null, ticket.linear_status && tracker + ": " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null,
-        ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
+        ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat"
+          : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board because you were mentioned" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
       ${((ticket.links || []).length > 0 || chats.length > 0) && html`<div class="links">
         ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
         ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}

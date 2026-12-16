@@ -58,8 +58,8 @@ their webhooks need a public address, and the board runs on your machine.
 | Source | How | What it gives |
 |---|---|---|
 | Chats | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your chats are about, by the id in a chat's title, so a ticket assigned to someone else still shows when you have a chat about it |
-| Linear | Its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block |
-| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token, saved per site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues |
+| Linear | Its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since |
+| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token, saved per site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each checked for a mention of your account |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
 | Azure DevOps | A personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
 | GitHub | The `gh` command | The same, plus failing checks |
@@ -126,6 +126,7 @@ all at once: about 8 seconds in all.
    | E | A plan: someone approved it, replied, or nobody answered your question | Your move: build or answer; or waiting on whom you asked |
    | F | Started in Linear with nothing on this machine | Your move: write a plan or start the branch |
    | F | Nothing at all | Not started |
+   | O7 | Someone else's ticket that mentions you, with no comment of yours since | Your move: answer them, with a "Mentioned you" pill |
 
    **Reading comments without a model.** A comment asks you something when it
    @-mentions you, or has a `?` (outside links and code) and mentions nobody else. On a

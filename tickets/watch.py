@@ -60,6 +60,9 @@ QUIET_DAYS = 5
 # A ticket you have a chat about is on the board even when Linear assigns it to someone else or nobody,
 # while that chat is open and was used in this many days.
 CHAT_DAYS = 30
+# A ticket assigned to someone else, or to nobody, is on the board while someone's mention of you in it, this many
+# days old at most, has no comment of yours after it: they are waiting for your answer.
+MENTION_DAYS = 14
 CLOSED_DAYS = 3
 KEYCHAIN = "tickets-board-linear"
 AZURE_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"  # Azure DevOps, the same for everyone
@@ -229,6 +232,58 @@ LINEAR_QUERY = """query($after: String) {
 }"""
 
 
+MENTION_QUERY = """query($after: String) {
+ notifications(first: 50, after: $after, includeArchived: true) {
+  pageInfo { hasNextPage endCursor }
+  nodes { type createdAt actor { displayName }
+   ... on IssueNotification { issue { identifier } comment { createdAt body } } }
+ }
+}"""
+
+
+def keep_mention(found, ticket_id, at, by, text, where):
+    """The latest mention of you per ticket: when, by whom, what it says, and where (a comment or the description)."""
+    if not ticket_id or not at:
+        return
+    ticket_id = ticket_id.upper()
+    if ticket_id not in found or after(at, found[ticket_id]["at"]):
+        found[ticket_id] = {"at": at, "by": by or "someone", "text": text or "", "where": where}
+
+
+def answered(issue, mention):
+    """True when you commented on the ticket after the mention."""
+    return any(comment["me"] and after(comment["at"], mention["at"]) for comment in issue["comments"])
+
+
+def linear_mentions(key):
+    """{ticket id: the latest mention of you}, from your Linear inbox, read or not, archived or not, in the last MENTION_DAYS days."""
+    since = utc_now() - datetime.timedelta(days=MENTION_DAYS)
+    found, cursor = {}, None
+    for _ in range(6):
+        answer = call("https://api.linear.app/graphql", {"Authorization": key},
+                      {"query": MENTION_QUERY, "variables": {"after": cursor}})
+        if answer.get("errors"):
+            raise Unreadable("refused the inbox query: %s" % str(answer["errors"][0].get("message"))[:160])
+        page = (answer.get("data") or {}).get("notifications") or {}
+        nodes = page.get("nodes") or []
+        old = 0
+        for node in nodes:
+            moment = parse_time(node.get("createdAt"))
+            if not moment or moment < since:
+                old += 1
+                continue
+            if "mention" not in (node.get("type") or "").lower() or not node.get("issue"):
+                continue
+            comment = node.get("comment") or {}
+            keep_mention(found, node["issue"].get("identifier"), comment.get("createdAt") or node.get("createdAt"),
+                         (node.get("actor") or {}).get("displayName"), comment.get("body"), "comment" if comment else "description")
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage") or (nodes and old == len(nodes)):
+            break
+        cursor = info.get("endCursor")
+    return found
+
+
 def linear_issue(node, mine=True):
     state = node.get("state") or {}
     comments = {}
@@ -270,7 +325,35 @@ def mcp_issue(one, mine=True, parent=None):
             "mine": mine, "owner": one.get("assignee"), "comments": [], "blocked_by": [], "blocks": []}
 
 
-def read_linear_mcp(prefixes, name, extra=()):
+MCP_MENTION = re.compile(r"^(.*?) mentioned you(?::\s*(.*))?$", re.DOTALL)
+MCP_ISSUE_URL = re.compile(r"/issue/([A-Za-z][A-Za-z0-9]*-\d+)")
+
+
+def mcp_mentions(server):
+    """linear_mentions, asked of Linear's MCP server: its inbox comes newest first."""
+    since = utc_now() - datetime.timedelta(days=MENTION_DAYS)
+    found, cursor = {}, None
+    for _ in range(6):
+        got = server.call("get_notifications", dict({"limit": 100}, **({"cursor": cursor} if cursor else {})))
+        listed = got.get("notifications") or []
+        for one in listed:
+            moment = parse_time(one.get("createdAt"))
+            if not moment or moment < since:
+                return found
+            if "mention" not in (one.get("type") or "").lower() and one.get("category") != "mentions":
+                continue
+            ticket = MCP_ISSUE_URL.search(one.get("url") or "")
+            said = MCP_MENTION.match(one.get("subtitle") or "")
+            keep_mention(found, ticket.group(1) if ticket else None, one.get("createdAt"),
+                         said.group(1) if said else None, (said.group(2) or "") if said else "",
+                         "comment" if "#comment" in (one.get("url") or "") else "description")
+        cursor = got.get("cursor")
+        if not got.get("hasNextPage") or not cursor or not listed:
+            break
+    return found
+
+
+def read_linear_mcp(prefixes, name, extra=(), notes=None):
     """The same facts as the API key reads, asked of Linear's MCP server with a few plain calls."""
     wanted = [prefix.upper() for prefix in prefixes or []]
     cache_file = os.path.join(paths.CACHE, "linear-%s.json" % name)
@@ -317,9 +400,35 @@ def read_linear_mcp(prefixes, name, extra=()):
                 continue
             raw[ticket_id] = one
             by_chat.add(ticket_id)
+        try:
+            mentions = mcp_mentions(server)
+        except mcp.SignIn:
+            raise
+        except (mcp.Failed, KeyError, TypeError, AttributeError) as error:
+            mentions = {}
+            if notes is not None:
+                notes.append("Linear: its inbox could not be read (%s). Tickets that mention you are left out." % error)
+        mentions = {ticket_id: one for ticket_id, one in mentions.items()
+                    if (not wanted or ticket_id.split("-")[0] in wanted) and (ticket_id not in raw or ticket_id in by_chat)}
+        for ticket_id in list(mentions)[:40]:
+            if ticket_id in raw:
+                continue
+            try:
+                one = server.call("get_issue", {"id": ticket_id, "fields": MCP_FIELDS})
+            except mcp.Failed:
+                del mentions[ticket_id]
+                continue
+            if (not isinstance(one, dict) or not one.get("title") or (me_id and one.get("assigneeId") == me_id)
+                    or one.get("statusType") in ("completed", "canceled")):
+                del mentions[ticket_id]
+                continue
+            raw[ticket_id] = dict(one, id=ticket_id)
         issues = {key: mcp_issue(one) for key, one in raw.items()}
         for ticket_id in by_chat:
             issues[ticket_id]["by_chat"] = True
+        for ticket_id, one in mentions.items():
+            if ticket_id in issues:
+                issues[ticket_id].update(by_mention=True, mention=one)
 
         def closed(ticket_id):
             if ticket_id in raw:
@@ -351,6 +460,8 @@ def read_linear_mcp(prefixes, name, extra=()):
             issue["comments"] = sorted(kept["comments"], key=lambda comment: comment["at"] or "")
             issue["blocked_by"] = [{"id": other, "done": closed(other)} for other in kept["blocked_by"]]
             issue["blocks"] = [other for other in kept["blocks"] if not closed(other)]
+            if issue.get("by_mention") and not issue.get("by_chat"):
+                continue        # someone else's ticket, here for a mention: its sub-issues are not yours to follow
             for child in kept["children"]:
                 issues.setdefault(child["id"], mcp_issue(child, mine=False, parent=ticket_id))
     except mcp.SignIn as error:
@@ -360,19 +471,21 @@ def read_linear_mcp(prefixes, name, extra=()):
     os.makedirs(paths.CACHE, exist_ok=True)
     with open(cache_file, "w") as handle:
         json.dump({"details": fresh, "statuses": statuses}, handle)
-    return issues, me
+    return drop_answered(issues), me
 
 
 def linear_connected():
     return bool((mcp.stored("linear") or {}).get("access"))
 
 
-def read_linear(prefixes, name="", extra=()):
-    """The open tickets assigned to you, their sub-issues, and the tickets in `extra` (named by your chats) that are
-    not assigned to you, marked `by_chat`."""
+def read_linear(prefixes, name="", extra=(), notes=None):
+    """The open tickets assigned to you, their sub-issues, the tickets in `extra` (named by your chats) that are
+    not assigned to you, marked `by_chat`, and the ones not assigned to you where a mention of you waits for your
+    answer, marked `by_mention`. A line for what could not be read goes in `notes`."""
+    notes = notes if notes is not None else []
     key = linear_key(name)
     if not key and linear_connected():
-        return read_linear_mcp(prefixes, name, extra)
+        return read_linear_mcp(prefixes, name, extra, notes)
     if not key:
         raise Unreadable("not connected: press Connect in Settings, or run `tickets connect linear`")
     since = (utc_now() - datetime.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -399,7 +512,19 @@ def read_linear(prefixes, name="", extra=()):
         after = info.get("endCursor")
     wanted = [prefix.upper() for prefix in prefixes or []]
     issues = {key: one for key, one in issues.items() if not wanted or key.split("-")[0] in wanted}
-    missing = [ticket_id for ticket_id in extra if ticket_id not in issues or not issues[ticket_id]["mine"]][:40]
+    mentions = {}
+    try:
+        mentions = linear_mentions(key)
+    except Unreadable as error:
+        notes.append("Linear: %s. Tickets that mention you are left out." % error)
+    # One assigned to you is on the board already; a sub-issue of yours shows under its parent.
+    mentions = {ticket_id: one for ticket_id, one in mentions.items()
+                if (not wanted or ticket_id.split("-")[0] in wanted) and (ticket_id not in issues or issues[ticket_id].get("by_chat"))}
+    for ticket_id, one in mentions.items():
+        if ticket_id in issues:
+            issues[ticket_id].update(by_mention=True, mention=one)
+    chats = [ticket_id for ticket_id in extra if ticket_id not in issues or not issues[ticket_id]["mine"]][:40]
+    missing = chats + [ticket_id for ticket_id in mentions if ticket_id not in issues and ticket_id not in chats][:40]
     if missing:
         fields = NODE_FIELDS % {"fields": ISSUE_FIELDS}
 
@@ -423,17 +548,48 @@ def read_linear(prefixes, name="", extra=()):
             # One assigned to you that the list above left out is closed and old: it stays off.
             if not node or not node.get("identifier") or (node.get("assignee") or {}).get("isMe"):
                 continue
+            ticket_id = node["identifier"]
             state = node.get("state") or {}
-            if state.get("type") in ("completed", "canceled") and days_since(node.get("updatedAt")) > CLOSED_DAYS:
-                continue
-            issue = linear_issue(node, mine=True)
-            issue["by_chat"] = True
-            issues[node["identifier"]] = issue
-            for child in ((node.get("children") or {}).get("nodes") or []):
-                if not (child.get("assignee") or {}).get("isMe"):
-                    child = dict(child, parent={"identifier": node["identifier"]})
-                    issues.setdefault(child["identifier"], linear_issue(child, mine=False))
-    return issues, me
+            closed = state.get("type") in ("completed", "canceled")
+            if ticket_id in chats:
+                if closed and days_since(node.get("updatedAt")) > CLOSED_DAYS:
+                    continue
+                issue = linear_issue(node, mine=True)
+                issue["by_chat"] = True
+                for child in ((node.get("children") or {}).get("nodes") or []):
+                    if not (child.get("assignee") or {}).get("isMe"):
+                        child = dict(child, parent={"identifier": ticket_id})
+                        issues.setdefault(child["identifier"], linear_issue(child, mine=False))
+            elif closed:
+                continue        # nobody waits for an answer on a closed ticket
+            else:
+                issue = linear_issue(node, mine=True)
+            if ticket_id in mentions:
+                issue.update(by_mention=True, mention=mentions[ticket_id])
+            issues[ticket_id] = issue
+    return drop_answered(issues), me
+
+
+def drop_answered(issues):
+    """A mentioned ticket you answered since leaves the board, unless a chat of yours keeps it there.
+    The mention's words come from the comment itself when it was read: an inbox gives a long one cut short."""
+    for ticket_id in list(issues):
+        issue = issues[ticket_id]
+        mention = issue.get("mention")
+        if mention and mention["where"] == "comment":
+            moment = parse_time(mention["at"])
+            for comment in issue["comments"]:
+                at = parse_time(comment["at"])
+                if (not comment["me"] and comment["by"] == mention["by"] and moment and at
+                        and abs((at - moment).total_seconds()) < 120 and len(comment["text"]) > len(mention["text"])):
+                    issue["mention"] = dict(mention, text=comment["text"])
+        if issue.get("by_mention") and answered(issue, issue["mention"]):
+            if issue.get("by_chat"):
+                issue.pop("by_mention")
+                issue.pop("mention")
+            else:
+                del issues[ticket_id]
+    return issues
 
 
 # ---- Jira (Cloud) ----
@@ -562,6 +718,17 @@ def adf_text(node):
     return inner + "\n" if kind in ("paragraph", "heading", "listItem", "blockquote", "rule", "panel", "tableRow") else inner
 
 
+def adf_mentions(node, account_id):
+    """True when a Jira rich-text body @-mentions the account."""
+    if isinstance(node, list):
+        return any(adf_mentions(one, account_id) for one in node)
+    if not isinstance(node, dict):
+        return False
+    if node.get("type") == "mention":
+        return bool(account_id) and (node.get("attrs") or {}).get("id") == account_id
+    return adf_mentions(node.get("content"), account_id)
+
+
 def jira_state(status):
     category = ((status or {}).get("statusCategory") or {}).get("key")
     name = (status or {}).get("name") or ""
@@ -630,7 +797,7 @@ def jql_list(keys):
     return ", ".join('"%s"' % key.replace('"', "") for key in keys)
 
 
-def read_jira(project, extra=()):
+def read_jira(project, extra=(), notes=None):
     """The open Jira issues assigned to you in the project's keys, their sub-tasks, and the issues in `extra` (named
     by your chats) that are not assigned to you, marked `by_chat`. The same facts read_linear gives."""
     site = jira_site((project.get("jira") or {}).get("site"))
@@ -683,6 +850,36 @@ def read_jira(project, extra=()):
             issue["by_chat"] = True
             issues[raw["key"]] = issue
             raws.append(raw)
+
+    # Someone else's issue, or nobody's, that mentions you: in a comment or its description.
+    try:
+        jql = ("(assignee != currentUser() OR assignee is EMPTY) AND (comment ~ currentUser() OR description ~ currentUser())"
+               " AND statusCategory != Done AND updated >= -%dd%s ORDER BY updated DESC" % (MENTION_DAYS, within))
+        mentioned = jira_search(base, auth, jql, JIRA_FIELDS + ["description", "reporter"], limit=40)
+    except Unreadable as error:
+        mentioned = []
+        if notes is not None:
+            notes.append("Jira: %s. Issues that mention you are left out." % error)
+    for raw in mentioned:
+        fields = raw.get("fields") or {}
+        if (fields.get("assignee") or {}).get("accountId") == me_id or jira_done(fields):
+            continue
+        listed = more_comments(raw) or ((fields.get("comment") or {}).get("comments") or [])
+        found = {}
+        if adf_mentions(fields.get("description"), me_id):
+            keep_mention(found, raw["key"], jira_time(fields.get("created")), (fields.get("reporter") or {}).get("displayName"),
+                         adf_text(fields.get("description")).strip(), "description")
+        for one in listed:
+            author = one.get("author") or {}
+            if author.get("accountId") != me_id and adf_mentions(one.get("body"), me_id):
+                keep_mention(found, raw["key"], jira_time(one.get("created")), author.get("displayName"),
+                             adf_text(one.get("body")).strip(), "comment")
+        if not found:
+            continue        # the text search matched, but no mention of you is in what was read
+        issue = issues.get(raw["key"]) or jira_issue(site, raw, me_id, comments=listed)
+        issue.update(by_mention=True, mention=found[raw["key"]])
+        issues[raw["key"]] = issue
+    drop_answered(issues)
 
     children = [child.get("key") for raw in raws if not jira_done(raw.get("fields"))
                 for child in (raw.get("fields") or {}).get("subtasks") or [] if child.get("key") and child["key"] not in issues]
@@ -1017,7 +1214,8 @@ def from_before(ticket_id, before):
             "priority": before.get("priority"), "created": before.get("created"), "updated": None,
             "state_name": before.get("linear_status"), "state_type": None, "parent": before.get("parent"),
             "cycle": False, "mine": before.get("mine") is not False, "owner": None, "comments": [],
-            "blocked_by": [], "blocks": [], "known": False, "by_chat": bool(before.get("by_chat"))}
+            "blocked_by": [], "blocks": [], "known": False, "by_chat": bool(before.get("by_chat")),
+            "by_mention": bool(before.get("by_mention"))}
 
 
 def main_row(rows):
@@ -1050,6 +1248,7 @@ def people_from(issues, prs, me):
     found = {}
     names = [me] + [issue.get("owner") for issue in issues.values()]
     names += [comment.get("by") for issue in issues.values() for comment in issue.get("comments") or []]
+    names += [issue["mention"]["by"] for issue in issues.values() if issue.get("mention")]
     names += [person.get("name") for pr in prs for person in pr.get("reviewers") or []]
     for name in names:
         if name and " " in name.strip():
@@ -1112,6 +1311,20 @@ def excerpt(comment, people, limit=100):
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
     return "“%s”" % text if text else ""
+
+
+def to_me(comment, me, people, limit=100):
+    """excerpt(), from the sentence that mentions the person: in a long comment, what was said to them comes later."""
+    # A list's numbers would end a sentence at "1.": what follows them is the sentence.
+    text = re.sub(r"(?<!\S)\d{1,2}[.)](?=\s)", " ", plain(comment["text"]))
+    mine = handles(me) | ({me.lower()} if me else set())
+    sentences = re.split(r"(?<=[.!?])\s", " ".join(text.split()))
+    for at, sentence in enumerate(sentences):
+        found = {handle.lower().rstrip(".") for handle in MENTION.findall(sentence)}
+        found |= {handle for name in named(sentence, people) for handle in handles(name)}
+        if found & mine:
+            return excerpt({"text": " ".join(sentences[at:])}, people, limit)
+    return excerpt(comment, people, limit)
 
 
 def asks_me(comment, me, people, question=False):
@@ -1315,10 +1528,33 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             last, step = "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"]
         elif stage != "waiting":
             last = "%s commented on the ticket%s" % (comment["by"], said)
+    mention = issue.get("mention")
+    if mention and not done and not held:
+        who = mention["by"] if mention["by"] != "someone" else "Someone"
+        words = to_me({"text": mention["text"]}, me, people) if mention.get("text") else ""
+        said_to_me = "%s mentioned you %s%s" % (who, "on the ticket" if mention["where"] == "comment" else "in its description",
+                                               (": " + words) if words else "")
+        if rows or prs:
+            # Work of yours is on it: its card stands, and says who waits for your answer as well.
+            if move == "theirs":
+                move, rank, waiting_on, since, reason = "mine", min(rank, 4), None, None, "answer"
+                last, step = "%s; %s" % (said_to_me, last[:1].lower() + last[1:] if last.startswith(("The ", "A ")) else last), "Answer %s" % who
+            else:
+                last = "%s; %s" % (said_to_me, last[:1].lower() + last[1:] if last.startswith(("The ", "A ")) else last) if last else said_to_me
+                step = "%s, and answer %s" % (step, who) if step else "Answer %s" % who
+        else:
+            # Someone else's ticket, with nothing of yours on it: here because someone waits for your answer.
+            stage = stage if issue.get("by_chat") else "not_started"
+            # Below a question on a ticket of your own (3), above starting new work.
+            move, rank, waiting_on, since, reason = "mine", min(rank, 4), None, None, "answer"
+            last, step = said_to_me, "Answer %s" % who
     if issue["blocks"] and move == "mine":
         rank = 0
     if issue.get("by_chat"):
         ticket["by_chat"] = True
+        ticket["owner"] = issue["owner"] or "unassigned"
+    if issue.get("by_mention"):
+        ticket["by_mention"] = True
         ticket["owner"] = issue["owner"] or "unassigned"
     if not issue["mine"]:
         ticket["mine"] = False
@@ -1359,7 +1595,14 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             ("The pull request is %s. " % pr["url"]) if pr else "",
             ("The latest comment on the ticket is from %s: %s" % ("you" if comment["me"] else comment["by"], quote)) if quote and reason in ("answer", "build", "reply") else "")
         ticket["prompt"] = ticket["prompt"].strip()
-    seen = {"linear_updated_at": issue["updated"], "last_comment_at": comment["at"] if comment else None}
+        if mention and not done and not held and not rows and not prs:
+            ticket["prompt"] = ("%s mentioned me on %s (%s), which is %s, and is waiting for my answer.%s Read the ticket and its "
+                                "comments, then help me answer." % (
+                                    mention["by"], issue["id"], ticket["title"],
+                                    "assigned to %s" % issue["owner"] if issue["owner"] else "unassigned",
+                                    (" They wrote: " + to_me({"text": mention["text"]}, me, people, limit=300)) if mention.get("text") else ""))
+    seen = {"linear_updated_at": issue["updated"], "last_comment_at": comment["at"] if comment else None,
+            "mentioned_at": mention["at"] if mention else None}
     if shown:
         seen["pr"] = {"id": shown["id"], "open": shown["open"], "open_threads": shown["open_threads"],
                       "votes": sorted("%s:%s" % (one["name"], one["vote"]) for one in shown["reviewers"])}
@@ -1378,7 +1621,8 @@ def fingerprint(issue, rows, prs, prs_known):
                          issue["parent"], issue["mine"], issue.get("by_chat") and issue["owner"], issue["comments"][-1]["at"] if issue["comments"] else None,
                          sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])]
                         # Added later: left out when empty, so the tickets saved before it keep their prints.
-                        + ([sorted((one["id"], one["done"]) for one in issue["children"])] if issue.get("children") else []))
+                        + ([sorted((one["id"], one["done"]) for one in issue["children"])] if issue.get("children") else [])
+                        + ([["mention", issue["mention"]["at"]]] if issue.get("mention") else []))
         if issue.get("known", True) else None,
         "git": digest(sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
                               bool(row.get("uncommitted_files")), row.get("merged"), bool(row.get("plan_file"))] for row in rows)),
@@ -1574,8 +1818,9 @@ def gather(project, old):
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=4) as pool:
         tracker = tracker_of(project)
-        reader = (lambda: read_jira(project, wanted_by_chat)) if tracker == "jira" else \
-            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat))
+        notes = []      # what the tracker read only in part: its tickets stand, the missing part is named
+        reader = (lambda: read_jira(project, wanted_by_chat, notes)) if tracker == "jira" else \
+            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat, notes))
         jobs = {tracker: pool.submit(timed(tracker, reader)),
                 "git": pool.submit(timed("git", lambda: read_git(project, known))),
                 "azure": pool.submit(timed("azure", lambda: read_azure(project))) if project.get("azure_devops") else None,
@@ -1583,6 +1828,7 @@ def gather(project, old):
         try:
             issues, me = jobs[tracker].result()
             sources[tracker] = "read"
+            problems += notes
         except Unreadable as error:
             problems.append("%s: %s. Tickets, statuses and comments are as the last check left them." % (TRACKER_NAMES[tracker], error))
             sources[tracker] = str(error)
@@ -1786,6 +2032,10 @@ def told(ticket_id, one, before):
         entry["mine"], entry["owner"] = False, issue["owner"] or "unassigned"
     if issue.get("by_chat"):
         entry["by_chat"], entry["owner"] = True, issue["owner"] or "unassigned"
+    if issue.get("mention"):
+        entry["by_mention"], entry["owner"] = True, issue["owner"] or "unassigned"
+        entry["mention"] = {"at": (issue["mention"]["at"] or "")[:16], "by": issue["mention"]["by"],
+                            "where": issue["mention"]["where"], "text": short(issue["mention"]["text"], 500)}
     if issue["blocked_by"]:
         entry["blocked_by"] = ["%s (%s)" % (other["id"], "closed" if other["done"] else "open") for other in issue["blocked_by"]]
     if issue["blocks"]:
