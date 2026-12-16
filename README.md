@@ -35,7 +35,7 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 | Agents | Any agent that can read a file and run a shell command. Skills are installed for Claude Code, Codex, Cursor, Gemini CLI and OpenCode. |
 | Ticket tracker | Linear, through the agent's Linear connector or MCP server; Jira Cloud, with an API token. Each project picks its own |
 | Pull requests | GitHub (`gh`), Azure DevOps (a personal access token, or its MCP server) |
-| What is said about a ticket (optional) | Slack messages and Wispr Flow meeting notes that name it, through their MCP servers |
+| What is said about a ticket (optional) | Slack messages and Wispr Flow meeting notes that name it, through their MCP servers; a Slack message asking you about a ticket brings it onto the board |
 | Board's Refresh button | Claude Code and Codex built in; any other agent by giving its command line |
 | System | macOS or Linux, Python 3.8 or newer, git |
 
@@ -324,6 +324,22 @@ name it: who wrote it and where, the line that names the ticket, and a link to t
 meeting's notes. Refresh and Recheck with the agent give them to the agent too, who reads a
 question or decision there as it reads a comment. The rules do not use them, so they never move a
 ticket by themselves, and a check that cannot read them goes on without them and says so.
+
+Slack does one thing more: **a Slack message that asks you about a ticket brings it onto the
+board**, as a mention of you on a Linear or Jira ticket does. A message counts when someone
+else wrote it in the last 14 days, it is a DM to you or names you with @, and it names a ticket
+with one of the project's prefixes; only the first ticket it names is the one asked about. The
+ticket shows under Your move with an **Asked in Slack** pill and the message quoted, such as
+*Dana Lee wrote to you in Slack: "Could you take ABC-1?"*. A ticket assigned to you is already
+on the board, so the ask changes nothing there. One assigned to nobody stays until someone is
+assigned, whatever you replied, since a "sure" does not take it; assign it to yourself and it is
+yours. One assigned to someone else leaves once you reply in that DM, or in the message's
+thread, or comment on the ticket. Snooze it to put it away for a while, or **Dismiss** it in
+its details when there is nothing more to do: it leaves the board until someone mentions you on
+it or asks you about it again. Dismiss works the same on a ticket that is there for a Linear or
+Jira mention. Dismissed by mistake? **Dismissed**, under Done recently, lists the last 30 days'
+dismissals; **Bring back** runs a check, and the ticket returns if the mention still waits for you. These searches, a few per
+prefix and one per unanswered ask, run at most every 10 minutes.
 
 - **Wispr Flow: Connect** under Accounts in Settings opens Wispr Flow in your browser to approve
   the board, as Linear does (or `tickets connect wispr`).

@@ -61,7 +61,7 @@ their webhooks need a public address, and the board runs on your machine.
 | Source | How | What it gives |
 |---|---|---|
 | Chats | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your chats are about, by the id in a chat's title, so a ticket assigned to someone else still shows when you have a chat about it |
-| Linear | The project's own API key, else its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since |
+| Linear | The project's own API key, else its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since, and the ones someone asked you about in Slack (below) |
 | Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token: the project's own, else the one saved for its site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each checked for a mention of your account |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
 | Azure DevOps | The project's own token, else a personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
@@ -115,6 +115,18 @@ found is kept in `slack-<project>.json` and `wispr-<project>.json` in the cache 
 searches. It goes on each ticket after the ticket is judged, so it never counts as a change to
 the card, and the rules do not read it.
 
+**Asks in Slack** are the one part of Slack that does change the board (`slack_asks()`). Before
+the tracker is read, Slack is searched for `to:me ABC` and `<@you> ABC` for each of the
+project's prefixes, over the last 14 days (`MENTION_DAYS`). A message counts when someone else
+wrote it, it is a 1:1 DM or names you with @, and it names a ticket; only the first ticket it
+names is the one asked about, so "Could you take ABC-1? It blocks ABC-2." asks about ABC-1. For
+each, one more search (`from:me in:<the conversation>`) says whether you wrote in that DM, or in
+the message's thread, after it; a reply once seen is kept. The asks go to the tracker reader as
+mentions (`where: "slack"`), so a ticket not assigned to you is read and judged like one that
+mentions you (O7). One assigned to nobody stays until it has an owner; one someone else has
+leaves once you reply. The searches run at most every 10 minutes and are kept in
+`slack-asks-<project>.json`; when they fail, the check notes it and goes on without them.
+
 **When a source cannot be read**, the check names it and saves nothing, rather than judge
 on half the facts. Git is required: without it the check stops. Slack and Wispr Flow are the
 exception: they are not needed to judge a ticket, so the check goes on without them, names them
@@ -151,6 +163,8 @@ all at once: about 8 seconds in all.
    | F | Started in Linear with nothing on this machine | Your move: write a plan or start the branch |
    | F | Nothing at all | Not started |
    | O7 | Someone else's ticket that mentions you, with no comment of yours since | Your move: answer them, with a "Mentioned you" pill |
+   | | A mention or ask you dismissed on the board (saved as `mention:ABC-1:<when it was said>`) | Leaves the board; a chat or branch of yours keeps the ticket without the mention. A newer mention or ask brings it back, and so does Bring back in the board's Dismissed list |
+   | O7 | A ticket someone asked you about in Slack (a DM to you, or a message naming you with @, whose first ticket id is this one), not assigned to you: while nobody is assigned, or, on someone else's, until you reply in that DM or thread or comment on the ticket | Your move: answer them, with an "Asked in Slack" pill |
 
    **Reading comments without a model.** A comment asks you something when it
    @-mentions you, or has a `?` (outside links and code) and mentions nobody else. On a

@@ -368,7 +368,7 @@ def mcp_mentions(server):
     return found
 
 
-def read_linear_mcp(prefixes, name, extra=(), notes=None):
+def read_linear_mcp(prefixes, name, extra=(), notes=None, asks=None):
     """The same facts as the API key reads, asked of Linear's MCP server with a few plain calls."""
     wanted = [prefix.upper() for prefix in prefixes or []]
     cache_file = os.path.join(paths.CACHE, "linear-%s.json" % name)
@@ -423,6 +423,7 @@ def read_linear_mcp(prefixes, name, extra=(), notes=None):
             mentions = {}
             if notes is not None:
                 notes.append("Linear: its inbox could not be read (%s). Tickets that mention you are left out." % error)
+        mentions = with_asks(mentions, asks, wanted)
         mentions = {ticket_id: one for ticket_id, one in mentions.items()
                     if (not wanted or ticket_id.split("-")[0] in wanted) and (ticket_id not in raw or ticket_id in by_chat)}
         for ticket_id in list(mentions)[:40]:
@@ -493,14 +494,14 @@ def linear_connected():
     return bool((mcp.stored("linear") or {}).get("access"))
 
 
-def read_linear(prefixes, name="", extra=(), notes=None):
+def read_linear(prefixes, name="", extra=(), notes=None, asks=None):
     """The open tickets assigned to you, their sub-issues, the tickets in `extra` (named by your chats) that are
     not assigned to you, marked `by_chat`, and the ones not assigned to you where a mention of you waits for your
-    answer, marked `by_mention`. A line for what could not be read goes in `notes`."""
+    answer, marked `by_mention`; `asks` (from slack_asks) count as mentions. A line for what could not be read goes in `notes`."""
     notes = notes if notes is not None else []
     key = linear_key(name)
     if not key and linear_connected():
-        return read_linear_mcp(prefixes, name, extra, notes)
+        return read_linear_mcp(prefixes, name, extra, notes, asks)
     if not key:
         raise Unreadable("not connected: press Connect in Settings, or run `tickets connect linear`")
     since = (utc_now() - datetime.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -532,6 +533,7 @@ def read_linear(prefixes, name="", extra=(), notes=None):
         mentions = linear_mentions(key)
     except Unreadable as error:
         notes.append("Linear: %s. Tickets that mention you are left out." % error)
+    mentions = with_asks(mentions, asks, wanted)
     # One assigned to you is on the board already; a sub-issue of yours shows under its parent.
     mentions = {ticket_id: one for ticket_id, one in mentions.items()
                 if (not wanted or ticket_id.split("-")[0] in wanted) and (ticket_id not in issues or issues[ticket_id].get("by_chat"))}
@@ -585,6 +587,52 @@ def read_linear(prefixes, name="", extra=(), notes=None):
     return drop_answered(issues), me
 
 
+SLACK_GREETING = re.compile(r"^(hey|hi|hello|yo|ciao|pozdrav|cc)\b", re.IGNORECASE)
+
+
+def slack_ask_words(text, ticket_id, people, limit=100):
+    """What a Slack ask says, for the card: from the sentence that names the ticket, unless it is only the ticket's
+    link or id; then from the first sentence that says something. A greeting, a link and a cc line are left out."""
+    text = re.sub(r"\S*(https?://|linear\.app/)\S*", " ", text or "")
+    lines = [line for line in text.splitlines() if line.strip() and not re.match(r"\s*cc\b", line, re.IGNORECASE)]
+    sentences = [one for one in re.split(r"(?<=[.!?])\s+", " ".join(" ".join(lines).split())) if one]
+    sentences = [one for one in sentences if not (SLACK_GREETING.match(one) and len(one.split()) <= 4)]
+    naming = re.compile(r"(?<![A-Za-z0-9])%s(?!\d)" % re.escape(ticket_id), re.IGNORECASE)
+    start = next((at for at, one in enumerate(sentences) if naming.search(one)), 0)
+    return excerpt({"text": " ".join(sentences[start:])}, people, limit) if sentences else ""
+
+
+def mention_key(ticket_id, mention):
+    """The key a dismissed mention is saved under: the ticket and when it was said, so a newer one is not dismissed."""
+    return "mention:%s:%s" % (ticket_id, mention.get("at") or "")
+
+
+def drop_dismissed(issues, rows, dismissed):
+    """Mentions and Slack asks you dismissed on the board leave it: the ticket goes, unless a chat or work of yours
+    (a branch, a plan) keeps it there, and then only the mention goes."""
+    working = {row["ticket"] for row in rows}
+    for ticket_id in list(issues):
+        issue = issues[ticket_id]
+        if not issue.get("by_mention") or mention_key(ticket_id, issue.get("mention") or {}) not in dismissed:
+            continue
+        if issue.get("by_chat") or ticket_id in working:
+            issue.pop("by_mention")
+            issue.pop("mention")
+            if not issue.get("by_chat"):
+                issue["mine"] = False       # someone else's ticket: it waits on them now
+        else:
+            del issues[ticket_id]
+
+
+def gone(issue, mention):
+    """True when a mention no longer waits for you. A Slack ask about a ticket nobody is assigned waits until someone is,
+    whatever you replied (a "sure" does not take it); on one someone else has, a reply of yours in Slack or on the
+    ticket answers it."""
+    if mention.get("where") == "slack":
+        return bool(issue["owner"]) and (mention.get("replied") or answered(issue, mention))
+    return answered(issue, mention)
+
+
 def drop_answered(issues):
     """A mentioned ticket you answered since leaves the board, unless a chat of yours keeps it there.
     The mention's words come from the comment itself when it was read: an inbox gives a long one cut short."""
@@ -598,7 +646,7 @@ def drop_answered(issues):
                 if (not comment["me"] and comment["by"] == mention["by"] and moment and at
                         and abs((at - moment).total_seconds()) < 120 and len(comment["text"]) > len(mention["text"])):
                     issue["mention"] = dict(mention, text=comment["text"])
-        if issue.get("by_mention") and answered(issue, issue["mention"]):
+        if issue.get("by_mention") and gone(issue, issue["mention"]):
             if issue.get("by_chat"):
                 issue.pop("by_mention")
                 issue.pop("mention")
@@ -816,7 +864,7 @@ def jql_list(keys):
     return ", ".join('"%s"' % key.replace('"', "") for key in keys)
 
 
-def read_jira(project, extra=(), notes=None):
+def read_jira(project, extra=(), notes=None, asks=None):
     """The open Jira issues assigned to you in the project's keys, their sub-tasks, and the issues in `extra` (named
     by your chats) that are not assigned to you, marked `by_chat`. The same facts read_linear gives."""
     site = jira_site((project.get("jira") or {}).get("site"))
@@ -898,6 +946,26 @@ def read_jira(project, extra=(), notes=None):
         issue = issues.get(raw["key"]) or jira_issue(site, raw, me_id, comments=listed)
         issue.update(by_mention=True, mention=found[raw["key"]])
         issues[raw["key"]] = issue
+    # Slack asks: the latest of them and the mentions above wins; an issue not read yet is asked for.
+    asks = {key: one for key, one in (asks or {}).items() if not keys or key.split("-")[0] in keys}
+    for key, ask in asks.items():
+        if key in issues and issues[key].get("mention") and not after(ask["at"], issues[key]["mention"]["at"]):
+            continue
+        if key in issues and (issues[key].get("by_mention") or issues[key].get("by_chat")):
+            issues[key].update(by_mention=True, mention=ask)
+    asked = [key for key in asks if key not in issues][:20]
+    if asked:
+        try:
+            found = jira_search(base, auth, "key in (%s)" % jql_list(asked), JIRA_FIELDS)
+        except Unreadable:
+            found = []      # a key Jira does not know fails the whole query: the asks wait for the next check
+        for raw in found:
+            fields = raw.get("fields") or {}
+            if (fields.get("assignee") or {}).get("accountId") == me_id or jira_done(fields):
+                continue
+            issue = jira_issue(site, raw, me_id, comments=more_comments(raw))
+            issue.update(by_mention=True, mention=asks[raw["key"]])
+            issues[raw["key"]] = issue
     drop_answered(issues)
 
     children = [child.get("key") for raw in raws if not jira_done(raw.get("fields"))
@@ -1374,9 +1442,17 @@ def slack_results(text, ticket_id, me, known):
         body = block.split("\nText:", 1)[1] if "\nText:" in block else ""
         body = "\n".join(re.sub(r"^>[ \t]?", "", line) for line in re.split(r"\n-{3,}[ \t]*(?:\n|$)", body, 1)[0].strip().splitlines())
         words = slack_text(body, known)
-        found.append({"at": at, "by": person, "me": bool(me) and person == me, "where": where,
-                      "text": about_ticket(words, ticket_id) or short(" ".join(words.split()), 200),
-                      "url": link.group(1) if link else None})
+        one = {"at": at, "by": person, "me": bool(me) and person == me, "where": where,
+               "text": about_ticket(words, ticket_id) or short(" ".join(words.split()), 200) if ticket_id else words,
+               "url": link.group(1) if link else None}
+        if not ticket_id:
+            # For slack_asks: the conversation and thread, to tell whether you replied there, and whether it names you.
+            thread = re.search(r"thread_ts=([0-9.]+)", field("Permalink"))
+            one.update(channel=channel.group(2) if channel else None, kind=channel.group(1).strip() if channel else "",
+                       ts=stamp, thread=thread.group(1) if thread else stamp,
+                       names_me=bool(me) and ("<@%s" % me in body or "@%s" % me in body
+                                              or bool(known.get(me)) and "@" + known[me] in words))
+        found.append(one)
     return found
 
 
@@ -1511,6 +1587,92 @@ def talk_tickets(issues, before):
               if (issue.get("mine") or issue.get("by_chat")) and issue.get("state_type") not in ("completed", "canceled")
               and ((before.get(ticket_id) or {}).get("move") != "done" or issue.get("known", True))]
     return sorted(wanted, key=lambda ticket_id: (before.get(ticket_id) or {}).get("move") != "mine")[:TALK_TICKETS]
+
+
+def slack_asks(project):
+    """Slack messages that ask something of you about a ticket you are not assigned: ticket id -> the latest one, shaped
+    as a mention (`where` "slack"). A message counts when it is someone else's, names a ticket with one of the
+    project's prefixes, and is a DM to you or names you with @; only the first ticket it names is the one asked about.
+    `replied` says whether you wrote in that DM, or that thread, after it. Searched at most every TALK_EVERY."""
+    prefixes = [prefix.upper() for prefix in project.get("ticket_prefixes") or []]
+    sign_in = slack_sign_in(project["name"])
+    me = sign_in.get("me")
+    if not prefixes or not me:
+        return {}
+    cache_file = os.path.join(paths.CACHE, "slack-asks-%s.json" % project["name"])
+    try:
+        with open(cache_file) as handle:
+            cache = json.load(handle)
+    except (OSError, ValueError):
+        cache = {}
+    now = time.time()
+    if now - cache.get("at", 0) > TALK_EVERY or cache.get("prefixes") != prefixes:
+        since = int(now - MENTION_DAYS * 86400)
+        known = {}
+        try:
+            server = mcp.slack(sign_in.get("token"))
+
+            def search(query):
+                got = server.call(SLACK_SEARCH, {"query": query, "after": str(since), "limit": 20, "sort": "timestamp",
+                                                 "content_types": "messages", "include_context": False, "include_bots": False})
+                if not isinstance(got, dict) or not isinstance(got.get("results"), str):
+                    raise mcp.Failed("its search answered in a shape this does not know")
+                return slack_results(got["results"], None, me, known)
+
+            queries = ["to:me %s" % prefix for prefix in prefixes] + ["<@%s> %s" % (me, prefix) for prefix in prefixes]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                answers = list(pool.map(search, queries))
+            ticket = re.compile(r"(?<![A-Za-z0-9])(%s)-(\d+)(?!\d)" % "|".join(map(re.escape, prefixes)), re.IGNORECASE)
+            found, where = {}, {}
+            for one in [message for answer in answers for message in answer]:
+                if one["me"] or not one["channel"] or not (one["kind"] == "DM" or one["names_me"]):
+                    continue
+                first = ticket.search(one["text"])
+                if not first:
+                    continue
+                ticket_id = "%s-%s" % (first.group(1).upper(), first.group(2))
+                if ticket_id in found and not after(one["at"], found[ticket_id]["at"]):
+                    continue
+                key = "%s/%s" % (one["channel"], one["ts"])
+                found[ticket_id] = {"at": one["at"], "by": known.get(one["by"]) or "someone", "where": "slack", "place": one["where"],
+                                    "text": one["text"].strip()[:600], "url": one["url"], "key": key,
+                                    "replied": key in (cache.get("replied") or [])}
+                where[key] = one
+
+            def replied(key):
+                # A DM is one conversation; in a channel or a group, only a reply in the message's own thread answers it.
+                one = where[key]
+                got = search("from:me in:<#%s>" % one["channel"]) if one["channel"] else []
+                return any(float(reply["ts"]) > float(one["ts"]) and (one["kind"] == "DM" or reply["thread"] == one["thread"])
+                           for reply in got)
+
+            # Whether you replied is asked of the newest few each time; a reply, once seen, is kept.
+            unknown = sorted((ask["key"] for ask in found.values() if not ask["replied"]),
+                             key=lambda key: where[key]["ts"], reverse=True)[:TALK_PER_CHECK]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                answered_now = {key for key, yes in zip(unknown, pool.map(replied, unknown)) if yes}
+            for ask in found.values():
+                ask["replied"] = ask["replied"] or ask["key"] in answered_now
+        except mcp.SignIn as error:
+            raise Unreadable("%s (Settings, or `tickets connect slack`)" % error)
+        except mcp.Failed as error:
+            raise Unreadable("its MCP server %s" % error)
+        cache = {"at": now, "prefixes": prefixes, "asks": found,
+                 "replied": sorted(ask["key"] for ask in found.values() if ask["replied"])}
+        os.makedirs(paths.CACHE, exist_ok=True)
+        with open(cache_file, "w") as handle:
+            json.dump(cache, handle)
+    return cache.get("asks") or {}
+
+
+def with_asks(mentions, asks, wanted):
+    """Linear's or Jira's mentions of you, with the Slack asks added: the latest one per ticket wins."""
+    for ticket_id, ask in (asks or {}).items():
+        if wanted and ticket_id.split("-")[0] not in wanted:
+            continue
+        if ticket_id not in mentions or after(ask["at"], mentions[ticket_id]["at"]):
+            mentions[ticket_id] = ask
+    return mentions
 
 
 # ---- the rules ----
@@ -1844,8 +2006,14 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     if mention and not done and not held:
         who = mention["by"] if mention["by"] != "someone" else "Someone"
         words = to_me({"text": mention["text"]}, me, people) if mention.get("text") else ""
-        said_to_me = "%s mentioned you %s%s" % (who, "on the ticket" if mention["where"] == "comment" else "in its description",
-                                               (": " + words) if words else "")
+        if mention["where"] == "slack":
+            words = slack_ask_words(mention["text"], issue["id"], people)
+            place = mention.get("place") or ""
+            said_to_me = "%s wrote to you %s%s" % (who, "in Slack" if place.startswith("a DM") or not place else "in %s on Slack" % place,
+                                                  (": " + words) if words else "")
+        else:
+            said_to_me = "%s mentioned you %s%s" % (who, "on the ticket" if mention["where"] == "comment" else "in its description",
+                                                   (": " + words) if words else "")
         if rows or prs:
             # Work of yours is on it: its card stands, and says who waits for your answer as well.
             if move == "theirs":
@@ -1868,6 +2036,10 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     if issue.get("by_mention"):
         ticket["by_mention"] = True
         ticket["owner"] = issue["owner"] or "unassigned"
+        if (issue.get("mention") or {}).get("where") == "slack":
+            ticket["asked_in"] = "slack"
+        if (issue.get("mention") or {}).get("at"):
+            ticket["mention_key"] = mention_key(issue["id"], issue["mention"])
     if not issue["mine"]:
         ticket["mine"] = False
         if move != "done":
@@ -2133,8 +2305,19 @@ def gather(project, old):
     with ThreadPoolExecutor(max_workers=6) as pool:
         tracker = tracker_of(project)
         notes = []      # what the tracker read only in part: its tickets stand, the missing part is named
-        reader = (lambda: read_jira(project, wanted_by_chat, notes)) if tracker == "jira" else \
-            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat, notes))
+        asking = pool.submit(timed("slack asks", lambda: slack_asks(project))) \
+            if talk_connected("slack", project["name"]) and "slack" not in talk_off(project) else None
+
+        def asks():
+            # Slack messages asking something of you about a ticket: they bring it onto the board as a mention does.
+            try:
+                return asking.result() if asking else {}
+            except Unreadable as error:
+                notes.append("Slack: %s. Tickets you were asked about there are left out." % error)
+                return {}
+
+        reader = (lambda: read_jira(project, wanted_by_chat, notes, asks())) if tracker == "jira" else \
+            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat, notes, asks()))
         jobs = {tracker: pool.submit(timed(tracker, reader)),
                 "git": pool.submit(timed("git", lambda: read_git(project, known))),
                 "azure": pool.submit(timed("azure", lambda: read_azure(project))) if project.get("azure_devops") else None,
@@ -2175,6 +2358,7 @@ def gather(project, old):
             row["in_linear_list"] = False
             rows.append(row)
         git["tickets"] = rows
+        drop_dismissed(issues, rows, (old.get("decisions") or {}).get("dismissed") or {})
         # An id Linear lists that git was not asked about: read it now, without fetching again.
         missing = sorted(set(issues) - known - {row["ticket"] for row in rows})
         if missing:
@@ -2376,6 +2560,8 @@ def told(ticket_id, one, before):
         entry["by_mention"], entry["owner"] = True, issue["owner"] or "unassigned"
         entry["mention"] = {"at": (issue["mention"]["at"] or "")[:16], "by": issue["mention"]["by"],
                             "where": issue["mention"]["where"], "text": short(issue["mention"]["text"], 500)}
+        if issue["mention"].get("place"):
+            entry["mention"]["place"] = issue["mention"]["place"]
     if issue["blocked_by"]:
         entry["blocked_by"] = ["%s (%s)" % (other["id"], "closed" if other["done"] else "open") for other in issue["blocked_by"]]
     if issue["blocks"]:
