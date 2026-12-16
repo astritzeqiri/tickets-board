@@ -1707,6 +1707,12 @@ PROMISES_DEPLOY = re.compile(r"\b(i|we)(['’]ll| will| can| have to| need to| a
                              r"[^.!?\n]{0,60}\b(deploy|releas|roll(ing)? (it |this |that )?out|ship(ping)? (it|this|that))", re.IGNORECASE)
 MENTIONS_PR = re.compile(r"\b(PR|pull request)\b|pullrequest/\d+|/pull/\d+", re.IGNORECASE)
 TAG = re.compile(r"^\s*\[[^\]]{1,15}\]\s*:?\s*")
+# "@Dana Lee could you…": a mention written as the person's full name.
+FULL_NAME = re.compile(r"(?<![\w.@])@([A-Z][a-zà-ž'’-]+) ([A-Z][a-zà-ž'’-]+)")
+NOT_A_SURNAME = {"can", "could", "would", "will", "please", "thanks", "thank", "do", "does", "is", "are",
+                 "what", "when", "why", "how", "i", "we", "the", "any", "just", "fyi", "ok", "hi", "hey"}
+# "CC: @x", "cc @x and @y": copying someone in, not asking them.
+CC = re.compile(r"\s*\(?cc\b", re.IGNORECASE)
 
 
 def handles(name):
@@ -1745,17 +1751,47 @@ def plain(text):
 
 
 def named(text, people):
-    """The known names a text @-mentions written out in full, as `@First Last`."""
+    """The names a text @-mentions written out in full, as `@First Last`: the known ones, then any other
+    capitalised pair, since a tracker writes a mention of someone the facts never named that way too."""
     lowered = text.lower()
-    return [name for name in sorted(set(people.values()), key=len, reverse=True) if "@" + name.lower() in lowered]
+    out = [name for name in sorted(set(people.values()), key=len, reverse=True) if "@" + name.lower() in lowered]
+    for first, last in FULL_NAME.findall(text):
+        name = "%s %s" % (first, last)
+        if last.lower() not in NOT_A_SURNAME and not any(name.lower() in one.lower() for one in out):
+            out.append(name)
+    return out
+
+
+def asked(comment, people, me=None):
+    """The people a comment asks something of: who it @-mentions, leaving out those only copied in (`CC: @x`)."""
+    sentences = re.split(r"(?<=[.!?])\s", plain(comment["text"]))
+    return mentioned({"text": " ".join(one for one in sentences if not CC.match(one))}, people, me)
+
+
+def my_ask(comments, people, me=None):
+    """In the comments the person wrote last, with no one answering in between, the one that asks someone
+    something, and whom: a question over a mention, the latest over an earlier one. A comment that only
+    copies someone in (`CC: @x`) after a question does not move the question to them."""
+    run = []
+    for comment in reversed(comments or []):
+        if not comment["me"]:
+            break
+        run.append(comment)
+    for wants in (True, False):
+        for comment in run:
+            who = asked(comment, people, me)
+            if who and (not wants or "?" in plain(comment["text"])):
+                return comment, who
+    return None, []
 
 
 def mentioned(comment, people, me=None):
     """The people a comment @-mentions, by name where it is known, leaving out the person themself."""
     mine = handles(me) | ({me.lower()} if me else set())
     text = plain(comment["text"])
-    out = [name for name in named(text, people) if not handles(name) & mine]
-    for name in out:
+    full = named(text, people)
+    out = [name for name in full if not handles(name) & mine]
+    for name in full:
         text = re.sub("@" + re.escape(name), " ", text, flags=re.IGNORECASE)
     for handle in MENTION.findall(text):
         handle = handle.lower().rstrip(".")
@@ -1790,9 +1826,10 @@ def excerpt(comment, people, limit=100):
 def to_me(comment, me, people, limit=100):
     """excerpt(), from the sentence that mentions the person: in a long comment, what was said to them comes later."""
     # A list's numbers would end a sentence at "1.": what follows them is the sentence.
-    text = re.sub(r"(?<!\S)\d{1,2}[.)](?=\s)", " ", plain(comment["text"]))
+    # A line ends a sentence too: a heading such as "**Questions**" has no full stop.
+    lines = [re.sub(r"(?<!\S)\d{1,2}[.)](?=\s)", " ", plain(line)) for line in (comment["text"] or "").splitlines()]
     mine = handles(me) | ({me.lower()} if me else set())
-    sentences = re.split(r"(?<=[.!?])\s", " ".join(text.split()))
+    sentences = [one for line in lines if line.strip() for one in re.split(r"(?<=[.!?])\s", " ".join(line.split()))]
     for at, sentence in enumerate(sentences):
         found = {handle.lower().rstrip(".") for handle in MENTION.findall(sentence)}
         found |= {handle for name in named(sentence, people) for handle in handles(name)}
@@ -1851,6 +1888,10 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     comment = issue["comments"][-1] if issue["comments"] else None
     quote = excerpt(comment, people) if comment else ""
     said = (": " + quote) if quote else ""
+    # Your own last comments may ask someone something: whom, and the sentence that asks them.
+    ask, asked_whom = my_ask(issue["comments"], people, me)
+    ask_quote = to_me(ask, asked_whom[0], people) if ask else ""
+    ask_said = (": " + ask_quote) if ask_quote else ""
     open_children = [one for one in issue.get("children") or [] if not one["done"]]
     read = False         # the latest comment already decided the ticket, so nothing below says it again
     ticket = {"title": clean_title(issue["title"]), "url": issue["url"], "priority": issue["priority"],
@@ -1901,11 +1942,10 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
         elif comment and after(comment["at"], pr["created"]) and asks_me(comment, me, people):
             # Asked on the ticket after the pull request was opened: the review waits less than the question does.
             move, last, step, rank, reason = "mine", "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"], 1, "answer"
-        elif (comment and comment["me"] and after(comment["at"], pr["created"]) and "?" in plain(comment["text"])
-              and mentioned(comment, people, me)):
-            asked, read = names(mentioned(comment, people, me)), True
-            move, waiting_on, since, reason = "theirs", asked, comment["at"], "reply"
-            last = "You asked %s on the ticket%s" % (asked, said)
+        elif ask and after(ask["at"], pr["created"]) and "?" in plain(ask["text"]):
+            asked, read = names(asked_whom), True
+            move, waiting_on, since, reason = "theirs", asked, ask["at"], "reply"
+            last = "You asked %s on the ticket%s" % (asked, ask_said)
             step = "Wait for %s to answer, then carry on with %s" % (asked, label)
         elif comment and after(comment["at"], pr["created"]) and promises_deploy(comment):
             # "I'll deploy this in the morning": the next move is theirs, and it is not the review.
@@ -1947,11 +1987,11 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
         waiting_on = names(blockers) or "whatever blocks it"
         last = "Blocked by %s" % waiting_on if blockers else "Marked %s in %s" % (issue["state_name"], where_said(issue))
         step = "Wait for %s" % waiting_on
-        asked = names(mentioned(comment, people, me)) if comment and comment["me"] else ""
+        asked = names(asked_whom)
         if not blockers and asked:
-            # Blocked on an answer, not on a ticket: the last comment says from whom.
-            waiting_on, since, reason, read = asked, comment["at"], "reply", True
-            last = "You asked %s on the ticket%s" % (asked, said)
+            # Blocked on an answer, not on a ticket: your last comments say from whom.
+            waiting_on, since, reason, read = asked, ask["at"], "reply", True
+            last = "You asked %s on the ticket%s" % (asked, ask_said)
             step = "Wait for %s to answer" % asked
     elif open_children and not rows and not prs and issue["state_type"] == "started":
         # The work is in the sub-issues: the parent moves when they do.
@@ -1975,9 +2015,9 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     elif where == "plan":
         stage = "plan"
         if comment and comment["me"]:
-            asked = names(mentioned(comment, people, me))
-            move, waiting_on, since, reason = "theirs", asked or "a reply on the ticket", comment["at"], "reply"
-            last = ("You asked %s on the ticket%s" % (asked, said)) if asked else "You commented last; the plan has no branch yet"
+            asked = names(asked_whom)
+            move, waiting_on, since, reason = "theirs", asked or "a reply on the ticket", (ask or comment)["at"], "reply"
+            last = ("You asked %s on the ticket%s" % (asked, ask_said)) if asked else "You commented last; the plan has no branch yet"
             step = "Wait for %s to answer the plan" % asked if asked else "Wait for a reply to the plan"
         elif approves(comment):
             stage, move, rank, reason, read = "building", "mine", 2, "build", True

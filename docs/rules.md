@@ -120,6 +120,7 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 | # | Rule |
 |---|---|
 | O1 | **"Asks me"**, **changed:** the comment is not mine and either @-mentions me, or has a `?` (outside links and code) and mentions nobody else. A mention is a handle built from a display name (`First Last` → `first.last`, `firstlast`, `first_last`) or the full name (`@First Last`). On a ticket not started yet, a mention without a `?` is a heads-up, not a question. |
+| O8 | **"Whom I asked"**, **new:** read from my own comments since anyone else last wrote, not from the newest one alone. The latest of them that @-mentions someone and has a `?` wins, else the latest that @-mentions someone. People in a sentence that opens with `CC` are copied in, not asked, so "CC: @dana.lee" after a question to Sam leaves the wait on Sam. A mention written as a full name (`@Sam Park`) counts even when no fact names Sam Park. The quote is the sentence that asks them. B8, D1 and E6 use it. |
 | O2 | **"Approves"**, **new:** the comment matches `lgtm`, `looks good`, `approved`, `go ahead`, `ship it`, or is only 👍. |
 | O6 | **"Promises a deploy"**, **new:** someone else's comment with no `?` that says *I'll / we will / I can / I have to / we're going to …* within a few words of *deploy*, *release*, *roll it out* or *ship it*. Linear's own tags (`<user id="…" notify />`, images) are stripped before any comment is read or quoted. |
 | O3 | Blocks another open ticket and the move is mine → rank 0. |
