@@ -175,7 +175,7 @@ def show(project, full=False, ticket=None):
     (dismissed ones marked), what could not be checked, and the history. With `ticket`, only that one."""
     state = load(project)
     today = now()[:10]
-    snoozed = {key: until for key, until in state["decisions"]["snoozed"].items() if until >= today}
+    snoozed = {key: until for key, until in state["decisions"]["snoozed"].items() if until > today}
     if not full:
         keep = ("stage", "move", "waiting_on", "waiting_since", "parent", "seen", "first_seen", "created")
         tickets = {}

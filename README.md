@@ -127,7 +127,7 @@ That is all the installer's skills do, so this works with any agent.
   started is there too for as long as a chat about it is open.
 - Click a repository label to show only that repository. `/` searches.
 - **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
-  for a week. Both ask first, and both can be undone from the board.
+  for a day, a week, or until a date you pick. Both ask first, and both can be undone from the board.
 - **History** lists every stage change the check has seen.
 - **Settings** shows what the Refresh button runs and lets you change the agent (Claude Code or
   Codex), its model, effort and time limit, and what the New chat menu offers. Everything else in

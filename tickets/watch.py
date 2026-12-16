@@ -1197,7 +1197,7 @@ def focus(tickets, ranks, snoozed):
                3: "it stands still until you act", 4: "it is in your hands", 5: "it only needs closing"}
     today = utc_now().strftime("%Y-%m-%d")
     mine = [ticket_id for ticket_id, ticket in tickets.items()
-            if ticket.get("move") == "mine" and ticket.get("mine") is not False and snoozed.get(ticket_id, "") < today]
+            if ticket.get("move") == "mine" and ticket.get("mine") is not False and snoozed.get(ticket_id, "") <= today]
     mine.sort(key=lambda ticket_id: (ranks.get(ticket_id, 6), PRIORITY.get(tickets[ticket_id].get("priority"), 5), ticket_id))
     return [{"ticket": ticket_id, "text": tickets[ticket_id].get("next") or tickets[ticket_id].get("last") or "",
              "why": reasons.get(ranks.get(ticket_id, 6), "it is next by priority").capitalize() + "."} for ticket_id in mine[:3]]
@@ -1389,7 +1389,7 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         found = {one["key"] for one in mismatches}
         mismatches += [one for one in old.get("mismatches") or [] if one.get("key") not in found]
     run = {"by": "watch", "folder": old.get("folder") or project["root"],
-           "focus": [one for one in old["focus"] if snoozed.get(one.get("ticket"), "") < today] if keep_focus else focus(tickets, ranks, snoozed),
+           "focus": [one for one in old["focus"] if snoozed.get(one.get("ticket"), "") <= today] if keep_focus else focus(tickets, ranks, snoozed),
            "tickets": tickets,
            "mismatches": mismatches,
            "could_not_check": problems}
@@ -1508,7 +1508,7 @@ def agent_brief(project, old, facts, run, detail, scope="all"):
     if loose:
         parts += ["", "work here for tickets not in the person's open list:"] + [dump(one) for one in loose]
     parts += ["", "mismatch_candidates:"] + [dump({"key": one["key"], "text": one["text"]}) for one in run["mismatches"]]
-    snoozed = sorted(key for key, until in ((old.get("decisions") or {}).get("snoozed") or {}).items() if until >= today.strftime("%Y-%m-%d"))
+    snoozed = sorted(key for key, until in ((old.get("decisions") or {}).get("snoozed") or {}).items() if until > today.strftime("%Y-%m-%d"))
     parts += ["", "snoozed: %s" % dump(snoozed), "could_not_check: %s" % dump(run["could_not_check"])]
     return "\n".join(parts) + "\n", len(full)
 

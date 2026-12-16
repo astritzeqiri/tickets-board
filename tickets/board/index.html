@@ -223,7 +223,11 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); }
 .more .links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
 .more .links a, .more .links button { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+/* The row is a toolbar: the chat button leads, and the other actions are outlined at the same height, not bare words. */
+.more .acts button.small { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; font-size: 12px; line-height: 1.45; color: var(--text); border-color: var(--line); }
+.more .acts button.small:hover { border-color: var(--dim); background: var(--hover); }
+.more .acts .snooze { display: inline-flex; }
 .fold { display: inline-flex; align-items: center; gap: 6px; margin-top: 28px; padding: 4px 0; border: 0; color: var(--dim); font-size: 13px; }
 .fold:hover { color: var(--text); }
 .fold .ico { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
@@ -457,6 +461,60 @@ function Copy({ text, label }) {
   if (!text) return null;
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); };
   return html`<button class="small" title=${text} onClick=${copy}>${done ? "Copied" : label || "Copy prompt"}</button>`;
+}
+
+// Snooze: a menu of how long. The date saved is the day the ticket comes back.
+const pad = (n) => String(n).padStart(2, "0");
+const dateOf = (date) => date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+const daysOn = (days) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + days); return dateOf(d); };
+const dayName = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, long ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
+const SNOOZES = [["1 day", 1], ["1 week", 7], ["Until a date…", null]];
+function SnoozeMenu({ id, onPick }) {
+  const [at, setAt] = useState(null);
+  const menu = React.useRef(null);
+  const trigger = React.useRef(null);
+  useEffect(() => {
+    if (!at) return undefined;
+    const close = () => setAt(null);
+    const key = (event) => { if (event.key === "Escape") { close(); if (trigger.current) trigger.current.focus(); } };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", key);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [at]);
+  useEffect(() => {
+    const first = menu.current && menu.current.querySelector('[role="menuitem"]');
+    if (first) first.focus();
+  }, [!!at]);
+  const keys = (event) => {
+    const items = [...menu.current.querySelectorAll('[role="menuitem"]')];
+    const index = items.indexOf(document.activeElement);
+    const to = { ArrowDown: index + 1, ArrowUp: index < 0 ? -1 : index - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (to !== undefined && items.length) { event.preventDefault(); items[(to + items.length) % items.length].focus(); }
+    else if (event.key === "Tab") { event.preventDefault(); setAt(null); if (trigger.current) trigger.current.focus(); }
+  };
+  React.useLayoutEffect(() => {
+    const box = menu.current && menu.current.getBoundingClientRect();
+    if (box && box.right > window.innerWidth - 8) menu.current.style.left = Math.max(8, window.innerWidth - 8 - box.width) + "px";
+  });
+  const toggle = (event) => {
+    event.stopPropagation();
+    const box = event.currentTarget.getBoundingClientRect();
+    setAt(at ? null : { top: box.bottom + 4 + "px", left: Math.max(8, Math.min(box.left, window.innerWidth - 200)) + "px" });
+  };
+  const pick = (days) => { setAt(null); if (trigger.current) trigger.current.focus(); onPick(days === null ? null : daysOn(days)); };
+  return html`<span class="snooze">
+    <button class="small plain" ref=${trigger} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}>Snooze <${Icon} name="chevron" cls="down" /></button>
+    ${at && html`<div class="menu" role="menu" aria-label=${"Snooze " + id} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
+      ${SNOOZES.map(([label, days]) => html`<button role="menuitem" key=${label} onClick=${() => pick(days)}>${label}${days !== null && html`<span class="how">back ${days === 1 ? "tomorrow" : dayName(daysOn(days))}</span>`}</button>`)}
+    </div>`}
+  </span>`;
 }
 
 // New chat: a menu of the agents on this machine. An app is opened by its own link with the prompt
@@ -739,7 +797,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
             : "Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens."}>${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
         ${askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => askAgent(id)}
           title="Read the sources now and have the agent read this ticket's comments and word it. Uses a few tokens.">Ask the agent</button>`}
-        ${decide && !sub && html`<button class="small plain" onClick=${() => decide("snooze", id)}>Snooze a week</button>`}
+        ${decide && !sub && html`<${SnoozeMenu} id=${id} onPick=${(until) => decide("snooze", id, until)} />`}
       </div>
     </div>`}
   </div>`;
@@ -750,7 +808,7 @@ function Board({ state, decide, showAlerts, query, clear, checking, checkNow, as
   const { repo } = React.useContext(Filter);
   const tickets = state.tickets || {};
   const today = state.now.slice(0, 10);
-  const snoozed = Object.entries(state.decisions.snoozed || {}).filter(([id, until]) => until >= today && tickets[id]);
+  const snoozed = Object.entries(state.decisions.snoozed || {}).filter(([id, until]) => until > today && tickets[id]);
   const asleep = new Set(snoozed.map(([id]) => id));
   // A ticket is being worked on when a chat about it is at work or waits for you. A chat that only shares the
   // ticket's branch may be about something else, so it does not count.
@@ -849,7 +907,7 @@ function Board({ state, decide, showAlerts, query, clear, checking, checkNow, as
         ${key === "not_started" && snoozed.length > 0 && html`<div style=${{ marginTop: "14px" }}>
           <div class="empty">Snoozed</div>
           ${snoozed.map(([id, until]) => html`<div class="done-row" key=${id}>
-            <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title} · until ${until}</span>
+            <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title} · back ${dayName(until)}</span>
             <button class="small plain" onClick=${() => decide("wake", id)}>Wake</button>
           </div>`)}
         </div>`}
@@ -1415,10 +1473,10 @@ function App() {
 
   // Dismiss and snooze take something off the board, so each asks first. Bringing one back does not.
   const [pending, setPending] = useState(null);
-  const decide = (action, key) => (action === "dismiss" || action === "snooze" ? setPending({ action, key }) : act(action, key));
-  const act = async (action, key) => {
+  const decide = (action, key, until) => (action === "dismiss" || action === "snooze" ? setPending({ action, key, until: until || "", asked: !!until }) : act(action, key));
+  const act = async (action, key, until) => {
     const body = { project, action, key };
-    if (action === "snooze") body.until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    if (action === "snooze") body.until = until;
     try { await api("/api/decide", body); await refresh(); } catch (problem) { setError(String(problem.message || problem)); }
   };
   // The views are tabs: the arrow keys, Home and End move between them.
@@ -1459,18 +1517,22 @@ function App() {
     </header>
     <main>
     ${error && html`<p class="error" role="alert">${error}</p>`}
-    ${pending && state && html`<${Dialog} cls="ask" label=${pending.action === "dismiss" ? "Dismiss this mismatch?" : "Snooze " + pending.key + " for a week?"} onClose=${() => setPending(null)}>
+    ${pending && state && html`<${Dialog} cls="ask" label=${pending.action === "dismiss" ? "Dismiss this mismatch?" : "Snooze " + pending.key + "?"} onClose=${() => setPending(null)}>
         ${pending.action === "dismiss"
           ? html`<b>Dismiss this mismatch?</b>
               <p>${((state.mismatches || []).find((item) => item.key === pending.key) || {}).text || pending.key}</p>
               <p class="dim">It stays hidden on later runs too. You can bring it back from the mismatches list.</p>`
-          : html`<b>Snooze ${pending.key} for a week?</b>
+          : html`<b>Snooze ${pending.key}${pending.until ? " until " + dayName(pending.until, true) : ""}?</b>
               <p>${(state.tickets[pending.key] || {}).title}</p>
-              <p class="dim">It leaves the board for seven days. You can wake it from the Snoozed list under Not started.</p>`}
+              ${!pending.asked && html`<p class="row"><label for="snooze-until">Back on</label>
+                <input id="snooze-until" class="field" style=${{ width: "auto" }} type="date" data-autofocus min=${daysOn(1)} value=${pending.until}
+                  onInput=${(event) => setPending({ ...pending, until: event.target.value >= daysOn(1) ? event.target.value : "" })} /></p>`}
+              <p class="dim">It leaves the board until then. You can wake it earlier from the Snoozed list under Not started.</p>`}
         <div class="row">
           <span class="grow"></span>
           <button onClick=${() => setPending(null)}>Cancel</button>
-          <button class="primary" data-autofocus onClick=${() => { const { action, key } = pending; setPending(null); act(action, key); }}>${pending.action === "dismiss" ? "Dismiss" : "Snooze"}</button>
+          <button class="primary" data-autofocus=${pending.action === "dismiss" || pending.asked || null} disabled=${pending.action === "snooze" && !pending.until}
+            onClick=${() => { const { action, key, until } = pending; setPending(null); act(action, key, until); }}>${pending.action === "dismiss" ? "Dismiss" : "Snooze"}</button>
         </div>
     <//>`}
     ${!projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
