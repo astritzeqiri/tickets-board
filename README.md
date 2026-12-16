@@ -297,6 +297,19 @@ tickets connect linear
 Keychain (items `tickets-board-mcp-linear` and `tickets-board-mcp-azure-pat`), or elsewhere
 in `~/.config/tickets-board/connections.json`, readable by you only.
 
+**A project of its own.** When one project's tickets are in another Linear workspace, or its
+pull requests in another Azure DevOps organization, give it a key or token of its own: on
+that project's Settings page, press **Use its own API key** in the Linear row or **Use its own
+token** in the Azure DevOps row. It is read with that one before the shared sign-in, and the
+other projects are not touched. **Use the shared …** forgets it again. From a terminal:
+
+```bash
+tickets connect azure --project acme
+```
+
+`tickets connect linear --project acme` does the same with a Linear personal API key, and
+`tickets disconnect azure --project acme` forgets it.
+
 `tickets connect azure` without `--token` signs in through the `@azure-devops/mcp` server
 instead. That server forgets its sign-in when it stops, so the board keeps one running and
 asks for a sign-in each time the board starts; the token is the steadier way.
@@ -306,7 +319,7 @@ Without MCP, each source has another way in, and the check uses it when it is th
 - **Linear:** a personal API key in `LINEAR_API_KEY`, in the Keychain item
   `tickets-board-linear`, or in `~/.config/tickets-board/linear-key`. Create and save it
   yourself; do not give it to your agent.
-- **Azure DevOps:** a token in `AZURE_DEVOPS_PAT` (used before a saved one), or `az login`.
+- **Azure DevOps:** a token in `AZURE_DEVOPS_PAT` (used before the shared saved one, after a project's own), or `az login`.
 
 - `tickets watch status` says which sources this machine can read, and when each project
   was last checked.

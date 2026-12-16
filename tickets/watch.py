@@ -142,9 +142,58 @@ def run(command, timeout=30):
     return done.stdout
 
 
+# ---- A project's own sign-in ----
+# A project can read Linear and Azure DevOps with a key or token of its own, for when its tickets or pull requests are
+# in another workspace or organization than the rest. Its own is used before the shared one.
+
+def own_name(source, project):
+    return "%s:%s" % ({"linear": "linear-key", "azure": "azure-pat"}[source], project)
+
+
+def known_project(name):
+    try:
+        load_project(name)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def own_token(source, project):
+    if not project:
+        return None
+    saved = mcp.stored(own_name(source, project))
+    return (saved.get("token") or "").strip() or None if isinstance(saved, dict) else None
+
+
+def token_shape(token, what):
+    token = (token or "").strip()
+    if not token or len(token) > 1000 or any(char.isspace() for char in token):
+        raise Unreadable("that does not look like %s" % what)
+    return token
+
+
 # ---- Linear ----
 
-def linear_key():
+LINEAR_KEY_PAGE = "https://linear.app/settings/account/security"
+
+
+def linear_save_key(project, key):
+    """Check a Linear API key, then save it for one project."""
+    key = token_shape(key, "a Linear API key")
+    try:
+        answer = call("https://api.linear.app/graphql", {"Authorization": key}, {"query": "query { viewer { id } }"})
+    except Unreadable as error:
+        raise Unreadable("Linear did not accept it (%s), so it was not saved" % error)
+    if not (answer.get("data") or {}).get("viewer"):
+        raise Unreadable("Linear did not accept it, so it was not saved")
+    mcp.keep(own_name("linear", project), {"token": key})
+
+
+def linear_key(project=None):
+    """The project's own API key, else LINEAR_API_KEY, else the shared one."""
+    own = own_token("linear", project)
+    if own:
+        return own
     if os.environ.get("LINEAR_API_KEY"):
         return os.environ["LINEAR_API_KEY"].strip()
     if sys.platform == "darwin":
@@ -321,7 +370,7 @@ def linear_connected():
 def read_linear(prefixes, name="", extra=()):
     """The open tickets assigned to you, their sub-issues, and the tickets in `extra` (named by your chats) that are
     not assigned to you, marked `by_chat`."""
-    key = linear_key()
+    key = linear_key(name)
     if not key and linear_connected():
         return read_linear_mcp(prefixes, name, extra)
     if not key:
@@ -661,8 +710,12 @@ def chat_tickets(project):
 AZURE_TOKEN = {"value": None, "until": 0}
 
 
-def azure_pat():
-    """A personal access token: from the environment, else the one saved with `tickets connect azure --token`."""
+def azure_pat(project=None):
+    """A personal access token: the project's own, else from the environment, else the one saved with
+    `tickets connect azure --token`."""
+    own = own_token("azure", project)
+    if own:
+        return own
     pat = os.environ.get("AZURE_DEVOPS_PAT") or os.environ.get("AZURE_DEVOPS_EXT_PAT")
     if pat:
         return pat.strip()
@@ -682,21 +735,22 @@ def azure_token_auth(pat):
     return {"Authorization": "Basic " + base64.b64encode((":" + pat).encode()).decode()}
 
 
-def azure_save_token(token):
-    """Check a personal access token against every organization the projects use, then save it.
-    The MCP sign-in is dropped: the check reads Azure DevOps with the token from now on."""
-    token = (token or "").strip()
-    if not token or len(token) > 1000 or any(char.isspace() for char in token):
-        raise Unreadable("that does not look like a personal access token")
-    organizations = azure_organizations()
+def azure_save_token(token, project=None):
+    """Check a personal access token against every organization the projects use, or one project's, then save it,
+    shared or for that project only. A shared one drops the MCP sign-in: the check reads with the token from now on."""
+    token = token_shape(token, "a personal access token")
+    organizations = azure_organizations(project)
     if not organizations:
-        raise Unreadable("no project here keeps its pull requests in Azure DevOps")
+        raise Unreadable("%s keeps no pull requests in Azure DevOps" % (project or "no project here"))
     for organization in organizations:
         try:
             call("https://dev.azure.com/%s/_apis/connectionData?api-version=7.1-preview" % urllib.parse.quote(organization),
                  azure_token_auth(token))
         except Unreadable as error:
             raise Unreadable("%s did not accept it: %s. Make one for that organization with the Code (Read) scope" % (organization, error))
+    if project:
+        mcp.keep(own_name("azure", project), {"token": token})
+        return organizations
     mcp.keep(AZURE_PAT, {"token": token})
     for organization in organizations:
         if mcp.azure_connected(organization):
@@ -705,16 +759,16 @@ def azure_save_token(token):
     return organizations
 
 
-def azure_forget_token():
-    mcp.forget(AZURE_PAT)
+def azure_forget_token(project=None):
+    mcp.forget(own_name("azure", project) if project else AZURE_PAT)
     AZURE_ME.clear()
 
 
-AZURE_ME = {}       # organization -> the token's user id, read once
+AZURE_ME = {}       # (organization, sign-in) -> the signed-in user's id, read once
 
 
-def azure_auth():
-    pat = azure_pat()
+def azure_auth(project=None):
+    pat = azure_pat(project)
     if pat:
         return azure_token_auth(pat)
     if AZURE_TOKEN["value"] and AZURE_TOKEN["until"] > time.time():
@@ -818,15 +872,15 @@ def read_azure_mcp(server, organization, entry):
     return prs
 
 
-def azure_by_mcp(organization):
-    return bool(mcp.azure_connected(organization)) and not azure_pat()
+def azure_by_mcp(organization, project=None):
+    return bool(mcp.azure_connected(organization)) and not azure_pat(project)
 
 
 def read_azure(project):
     prs = []
     for entry in project.get("azure_devops") or []:
         organization = azure_organization(project, entry)
-        if azure_by_mcp(organization):
+        if azure_by_mcp(organization, project.get("name")):
             try:
                 with mcp.azure_kept(organization) as server:
                     prs += read_azure_mcp(server, organization, entry)
@@ -838,13 +892,14 @@ def read_azure(project):
                 raise Unreadable("its MCP server %s" % (error if isinstance(error, mcp.Failed) else "answered in a shape this does not know (%s)" % error))
             continue
         try:
-            auth = azure_auth()
+            auth = azure_auth(project.get("name"))
         except Unreadable as error:
             raise Unreadable("not connected: %s" % error)
         base = "https://dev.azure.com/%s" % urllib.parse.quote(organization)
-        if organization not in AZURE_ME:
-            AZURE_ME[organization] = call(base + "/_apis/connectionData?api-version=7.1-preview", auth).get("authenticatedUser", {}).get("id")
-        me = AZURE_ME[organization]
+        signed_in = (organization, auth["Authorization"])
+        if signed_in not in AZURE_ME:
+            AZURE_ME[signed_in] = call(base + "/_apis/connectionData?api-version=7.1-preview", auth).get("authenticatedUser", {}).get("id")
+        me = AZURE_ME[signed_in]
         repo = "%s/%s/_apis/git/repositories/%s" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]))
 
         def fetch(url):
@@ -1908,7 +1963,9 @@ def last_status(project):
 
 # ---- what this machine can read ----
 
-def azure_organizations():
+def azure_organizations(only=None):
+    """The organizations of one project, or of every project read with the shared sign-in: one with a token of its
+    own is left out of those."""
     found = []
     try:
         with open(paths.projects_file()) as handle:
@@ -1916,6 +1973,8 @@ def azure_organizations():
     except (OSError, ValueError):
         listed = {}
     for name, project in listed.items():
+        if (only and name != only) or (not only and own_token("azure", name)):
+            continue
         project = dict(project, name=name, root=os.path.expanduser(project.get("root") or ""))
         for entry in project.get("azure_devops") or []:
             try:
@@ -1954,6 +2013,16 @@ def readiness(project=None):
         if "jira" in uses:
             site = jira_site((described.get("jira") or {}).get("site"))
             rows["jira"] = jira_row(site) if site else {"ready": False, "how": "name the project's Jira site in Sources above"}
+        # Linear and Azure DevOps can be read with a key or token of this project's own instead of the shared one.
+        for key, what in (("linear", "an API key"), ("azure", "a personal access token")):
+            if key not in uses:
+                continue
+            if own_token(key, project):
+                rows[key] = {"ready": True, "how": "%s for this project only, not the shared one" % what, "own": "saved"}
+                continue
+            link = LINEAR_KEY_PAGE if key == "linear" else next(
+                (azure_token_page(one) for one in azure_organizations(project)), None)
+            rows[key] = dict(rows.get(key) or {"ready": False, "how": ""}, own="offer", own_link=link)
         return rows
     signed_in = bool(shutil.which("gh")) and subprocess.run(["gh", "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
     rows["github"] = {"ready": signed_in, "how": "the gh command" if signed_in else "install gh and run: gh auth login"}

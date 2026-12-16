@@ -1564,9 +1564,24 @@ def check_everything():
         threading.Thread(target=watch_once, args=(project,), daemon=True).start()
 
 
-def connect(source, token=None, site=None, email=None):
+def connect(source, token=None, site=None, email=None, project=None):
     import mcp
     import watch
+    if project:
+        # A key or token for one project only, used before the shared one.
+        if not watch.known_project(project):
+            raise ValueError("there is no project named %s" % project)
+        if source not in ("linear", "azure") or token is None:
+            raise ValueError("a project can keep its own Linear API key or Azure DevOps token")
+        try:
+            if source == "linear":
+                watch.linear_save_key(project, token)
+            else:
+                watch.azure_save_token(token, project)
+        except watch.Unreadable as error:
+            raise ValueError(str(error))
+        threading.Thread(target=watch_once, args=(project,), daemon=True).start()
+        return {"connected": True}
     if source == "jira":
         try:
             watch.jira_save_token(site, email, token)
@@ -1602,9 +1617,15 @@ def connect(source, token=None, site=None, email=None):
     raise ValueError("connect linear, azure or jira")
 
 
-def disconnect(source, site=None):
+def disconnect(source, site=None, project=None):
     import mcp
     import watch
+    if project:
+        if source not in ("linear", "azure"):
+            raise ValueError("a project can keep its own Linear API key or Azure DevOps token")
+        mcp.forget(watch.own_name(source, project))
+        watch.AZURE_ME.clear()
+        return {"disconnected": source}
     if source == "jira":
         if not watch.jira_site(site):
             raise ValueError("say which Jira site to forget")
@@ -1737,10 +1758,10 @@ class Board(BaseHTTPRequestHandler):
             if path in ("/api/connect", "/api/disconnect"):
                 import mcp
                 try:
+                    text = lambda key: body.get(key) if isinstance(body.get(key), str) else None  # noqa: E731
                     if path == "/api/connect":
-                        text = lambda key: body.get(key) if isinstance(body.get(key), str) else None  # noqa: E731
-                        return self.send(200, connect(body.get("source"), text("token"), text("site"), text("email")))
-                    return self.send(200, disconnect(body.get("source"), body.get("site") if isinstance(body.get("site"), str) else None))
+                        return self.send(200, connect(body.get("source"), text("token"), text("site"), text("email"), text("project")))
+                    return self.send(200, disconnect(body.get("source"), text("site"), text("project")))
                 except mcp.Failed as error:
                     return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/refresh":

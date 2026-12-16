@@ -578,10 +578,42 @@ def board(path, body=None):
 
 
 def main():
-    """tickets connect [linear|azure|status], tickets disconnect linear|azure"""
+    """tickets connect [linear|azure|status], tickets disconnect linear|azure,
+    and a project's own: tickets connect linear|azure --project NAME, tickets disconnect linear|azure --project NAME"""
     import watch
     args = sys.argv[1:]
     verb, source = (args + ["", ""])[:2]
+    project = args[args.index("--project") + 1] if "--project" in args[:-1] else None
+    if project is not None:
+        if source not in ("linear", "azure") or verb not in ("connect", "disconnect"):
+            print("usage: tickets connect linear|azure --project NAME | tickets disconnect linear|azure --project NAME", file=sys.stderr)
+            return 2
+        if not watch.known_project(project):
+            print("There is no project named %s." % project, file=sys.stderr)
+            return 1
+        if verb == "disconnect":
+            forget(watch.own_name(source, project))
+            print("%s now reads %s with the shared sign-in." % (project, "Linear" if source == "linear" else "Azure DevOps"))
+            return 0
+        import getpass
+        what = "Linear API key" if source == "linear" else "Personal access token (Code: Read)"
+        if sys.stdin.isatty():
+            page = watch.LINEAR_KEY_PAGE if source == "linear" else next(
+                (watch.azure_token_page(one) for one in watch.azure_organizations(project)), None)
+            if page:
+                print("Make one at %s" % page)
+        # Read from the terminal (or a pipe), never from the command line, where it would land in the shell's history.
+        token = getpass.getpass("%s for %s only: " % (what, project)) if sys.stdin.isatty() else sys.stdin.readline()
+        try:
+            if source == "linear":
+                watch.linear_save_key(project, token)
+            else:
+                watch.azure_save_token(token, project)
+        except watch.Unreadable as error:
+            print("Not saved: %s" % error, file=sys.stderr)
+            return 1
+        print("Saved. %s reads %s with it, before the shared sign-in." % (project, "Linear" if source == "linear" else "Azure DevOps"))
+        return 0
     if verb == "connect" and source in ("", "status"):
         ready = watch.readiness()
         print(json.dumps({key: ready[key] for key in ("linear", "azure")}, indent=1))
@@ -632,7 +664,8 @@ def main():
             subprocess.run([opener, address], capture_output=True)
         return 0
     else:
-        print("usage: tickets connect [linear|azure|status] | tickets connect azure --token | tickets disconnect linear|azure", file=sys.stderr)
+        print("usage: tickets connect [linear|azure|status] | tickets connect azure --token | tickets disconnect linear|azure\n"
+              "       tickets connect linear|azure --project NAME | tickets disconnect linear|azure --project NAME", file=sys.stderr)
         return 2
     print(json.dumps({verb: source, "done": True}))
     return 0

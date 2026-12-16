@@ -1136,6 +1136,34 @@ function Accounts({ project, setError, children }) {
     try { await api("/api/disconnect", site ? { source, site } : { source }); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
+  // On a project's page, Linear and Azure DevOps can be given a key or token for that project only.
+  const [ownOpen, setOwnOpen] = useState("");
+  const saveOwn = async (key) => {
+    setError("");
+    try {
+      await api("/api/connect", { source: key, project, token: (typed["own:" + key] || {}).token || "" });
+      setTyped({ ...typed, ["own:" + key]: {} }); setOwnOpen(""); await load();
+    } catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const forgetOwn = async (key) => {
+    setError("");
+    try { await api("/api/disconnect", { source: key, project }); await load(); }
+    catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const ownWord = (key) => (key === "linear" ? "API key" : "token");
+  const own = (key, one) => {
+    if (one.own === "saved") return html` <button onClick=${() => forgetOwn(key)}>Use the shared ${ownWord(key)}</button>`;
+    if (one.own !== "offer") return null;
+    if (ownOpen !== key) return html` <button onClick=${() => setOwnOpen(key)}>Use its own ${ownWord(key)}</button>`;
+    const given = (typed["own:" + key] || {}).token || "";
+    return html`<span class="tokens">
+      <input class="field" type="password" autocomplete="off" autoFocus aria-label=${"This project's own " + (SOURCE_NAMES[key] || key) + " " + ownWord(key)}
+        placeholder=${key === "linear" ? "Linear API key" : "Personal access token"} value=${given}
+        onInput=${(event) => type("own:" + key, "token", event.target.value)}
+        onKeyDown=${(event) => (event.key === "Enter" && given ? saveOwn(key) : event.key === "Escape" && setOwnOpen(""))} />
+      ${given && html`<button onClick=${() => saveOwn(key)}>Save</button>`}
+      <button onClick=${() => setOwnOpen("")}>Cancel</button></span>`;
+  };
   if (!data) return html`<p class="dim">Loading…</p>`;
   const rows = Object.entries(data.ready || {}).flatMap(([key, one]) => (one.sites
     ? one.sites.map((site) => [key + ":" + site.site, key, site, (SOURCE_NAMES[key] || key) + " · " + site.site])
@@ -1156,8 +1184,11 @@ function Accounts({ project, setError, children }) {
           <input class="field" type="password" autocomplete="off" aria-label=${one.email ? "Jira API token for " + one.site : "Azure DevOps personal access token"}
             placeholder=${one.email ? "API token" : "Personal access token"} value=${given.token || ""} onInput=${(event) => type(id, "token", event.target.value)}
             onKeyDown=${(event) => event.key === "Enter" && ready && saveToken(id, one)} />
-          ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}</span>`}</span>
-      <span class=${"hint" + (one.ready || one.connect || one.token ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
+          ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}</span>`}
+        ${own(key, one)}</span>
+      <span class=${"hint" + (one.ready || one.connect || one.token || one.own ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
+      ${ownOpen === key && one.own === "offer" && html`<span class="hint">${"Used for this project only, before the shared one. "
+        + (key === "linear" ? "Make a personal API key, with read access, at" : "Make one with the Code (Read) scope at")}${one.own_link && html` <a href=${one.own_link} target="_blank" rel="noopener">${one.own_link.replace(/^https:\/\//, "")}</a>`}</span>`}
     </div>`;
     })}
     ${project && data.checked_at && html`<div class="set">
