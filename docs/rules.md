@@ -120,7 +120,7 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 | # | Rule |
 |---|---|
 | O1 | **"Asks me"**, **changed:** the comment is not mine and either @-mentions me, or has a `?` (outside links and code) and mentions nobody else. A mention is a handle built from a display name (`First Last` → `first.last`, `firstlast`, `first_last`) or the full name (`@First Last`). On a ticket not started yet, a mention without a `?` is a heads-up, not a question. |
-| O8 | **"Whom I asked"**, **new:** read from my own comments since anyone else last wrote, not from the newest one alone. The latest of them that @-mentions someone and has a `?` wins, else the latest that @-mentions someone. People in a sentence that opens with `CC` are copied in, not asked, so "CC: @dana.lee" after a question to Sam leaves the wait on Sam. A mention written as a full name (`@Sam Park`) counts even when no fact names Sam Park. The quote is the sentence that asks them. B8, D1 and E6 use it. |
+| O8 | **"Whom I asked"**, **new:** read from my own comments, not from the newest one alone. A question (an @-mention and a `?`) stays open until everyone it asks has commented after it: a comment by someone else does not answer for them, and only those who have not replied are waited on. With no open question, a comment that only @-mentions someone counts while no one wrote after it. The latest wins. People in a sentence that opens with `CC` are copied in, not asked, so "CC: @dana.lee" after a question to Sam leaves the wait on Sam. "Ignore my last comment" (or disregard, scratch, never mind) takes my comment before it out. A mention written as a full name (`@Sam Park`) counts even when no fact names Sam Park. The quote runs from the sentence that mentions them to the one with the `?`, or is the question alone when that is long. B8, D1 and E6 use it. In a plan (E), when someone else commented last without asking me or approving, and whom I asked has not replied: `theirs` / `reply`, "Kim commented on the ticket: “…”; no answer from Sam yet". |
 | O2 | **"Approves"**, **new:** the comment matches `lgtm`, `looks good`, `approved`, `go ahead`, `ship it`, or is only 👍. |
 | O6 | **"Promises a deploy"**, **new:** someone else's comment with no `?` that says *I'll / we will / I can / I have to / we're going to …* within a few words of *deploy*, *release*, *roll it out* or *ship it*. Linear's own tags (`<user id="…" notify />`, images) are stripped before any comment is read or quoted. |
 | O3 | Blocks another open ticket and the move is mine → rank 0. |
@@ -151,6 +151,9 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 - **Recheck with the agent** on one ticket runs the agent for that ticket. **Recheck by rule**
   judges it again by rule, even when nothing about it changed, and its words replace an agent's.
 - `"judge": "agent"` brings back the agent for every changed ticket.
+- A ticket nothing changed on keeps its words, an agent's too, unless the rules now give the
+  same facts a different stage, move, reason or `waiting_on` than when the words were written
+  (the rules were fixed since): then it is judged again, so an old mistake does not stay.
 
 Words an agent wrote on Refresh or Recheck with the agent stay while their ticket does not change; the
 rules reword it at its next change. Words saved before the rules judged are replaced by the

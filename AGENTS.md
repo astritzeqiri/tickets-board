@@ -20,6 +20,8 @@ Do not improvise an install from the README.
   only one agent has as that agent's only.
 - The check only reads. Nothing here may comment on, change or create a ticket or a pull
   request, or push or commit in a person's repositories.
+- Run the tests after a change to how comments are read: `python3 -m unittest discover tests`.
+  A new rule for reading comments gets a test there, with made-up names.
 - Try changes against a scratch copy, never the person's real data:
   `TICKETS_HOME=/tmp/th TICKETS_CACHE=/tmp/tc TICKETS_BOARD_PORT=4778 bin/tickets board`.
 - Do not restart a running board while a refresh is in progress; it kills the refresh.

@@ -489,9 +489,11 @@ git -C ~/tickets-board pull
 ~/tickets-board/install.py
 ```
 
-The board picks up a new page on reload. Restart it after an update that changes the
-server: `tickets stop`, then `tickets board`. With autostart on, `tickets stop` alone
-restarts it, and `tickets autostart on` rebuilds the menu bar icon when it changed.
+The board picks up a new page on reload, and starts itself again on updated code within
+about half a minute: once the update has settled and compiles, and never while a check or a
+refresh runs. A board started before this was added needs one restart by hand: `tickets stop`,
+then `tickets board`. With autostart on, `tickets stop` alone restarts it, and
+`tickets autostart on` rebuilds the menu bar icon when it changed.
 
 ## Removing it
 

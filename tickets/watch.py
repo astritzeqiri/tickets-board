@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1713,23 +1714,34 @@ NOT_A_SURNAME = {"can", "could", "would", "will", "please", "thanks", "thank", "
                  "what", "when", "why", "how", "i", "we", "the", "any", "just", "fyi", "ok", "hi", "hey"}
 # "CC: @x", "cc @x and @y": copying someone in, not asking them.
 CC = re.compile(r"\s*\(?cc\b", re.IGNORECASE)
+# "Ignore my last comment": what the person wrote just before no longer stands.
+RETRACTS = re.compile(r"\b(ignore|disregard|scratch|forget|never ?mind)\b[^.!?\n]{0,20}\b(my|the) (last|previous|above|earlier) "
+                      r"(comment|message|question|note)", re.IGNORECASE)
+
+
+def unaccented(text):
+    """A text with its accents taken off its letters: a handle is written `zoe`, the name `Zoë`."""
+    return "".join(letter for letter in unicodedata.normalize("NFKD", text) if not unicodedata.combining(letter))
 
 
 def handles(name):
     """The @-handles a person's display name is likely written as: `First Last` → first.last, firstlast, first_last."""
-    words = re.findall(r"[a-z0-9]+", (name or "").lower())
+    words = re.findall(r"[a-z0-9]+", unaccented(name or "").lower())
     if not words:
         return set()
     return {".".join(words), "".join(words), "_".join(words), "-".join(words)}
 
 
-def people_from(issues, prs, me):
+def people_from(issues, prs, me, talk=None):
     """Who the comments may mention, as handle → display name, from every name the facts hold."""
     found = {}
     names = [me] + [issue.get("owner") for issue in issues.values()]
     names += [comment.get("by") for issue in issues.values() for comment in issue.get("comments") or []]
     names += [issue["mention"]["by"] for issue in issues.values() if issue.get("mention")]
     names += [person.get("name") for pr in prs for person in pr.get("reviewers") or []]
+    # Who wrote about a ticket in Slack is often who a comment on it mentions.
+    names += [message.get("by") for said in ((talk or {}).get("slack") or {}).values() for message in said or []
+              if isinstance(message, dict) and message.get("by") != "you"]
     for name in names:
         if name and " " in name.strip():
             for handle in handles(name):
@@ -1768,19 +1780,35 @@ def asked(comment, people, me=None):
     return mentioned({"text": " ".join(one for one in sentences if not CC.match(one))}, people, me)
 
 
+def same_person(one, other):
+    """True when two names, or a name and a handle, are likely the same person: `Dana Lee` and `dana.lee`."""
+    return bool((handles(one) | {(one or "").lower()}) & (handles(other) | {(other or "").lower()}) - {""})
+
+
 def my_ask(comments, people, me=None):
-    """In the comments the person wrote last, with no one answering in between, the one that asks someone
-    something, and whom: a question over a mention, the latest over an earlier one. A comment that only
-    copies someone in (`CC: @x`) after a question does not move the question to them."""
-    run = []
+    """What the person asked on the ticket that still waits for its answer: the comment, and whom it asks.
+
+    A question (an @-mention and a `?`) stays open until everyone it asks has commented after it: a comment
+    by someone else in between does not answer for them. With no open question, a comment that only mentions
+    someone counts while it is among the comments the person wrote last, with no one writing after. The
+    latest wins. A comment that only copies someone in (`CC: @x`) asks no one, and "ignore my last comment"
+    takes the person's comment before it out."""
+    found, later, retracted = [], [], False
     for comment in reversed(comments or []):
         if not comment["me"]:
-            break
-        run.append(comment)
+            later.append(comment["by"])
+            continue
+        if retracted:
+            retracted = False
+            continue
+        text = plain(comment["text"])
+        retracted = bool(RETRACTS.search(text))
+        who = [name for name in asked(comment, people, me) if not any(same_person(name, by) for by in later)]
+        if who and ("?" in text or not later):
+            found.append((comment, who, "?" in text))
     for wants in (True, False):
-        for comment in run:
-            who = asked(comment, people, me)
-            if who and (not wants or "?" in plain(comment["text"])):
+        for comment, who, question in found:
+            if question or not wants:
                 return comment, who
     return None, []
 
@@ -1803,8 +1831,8 @@ def mentioned(comment, people, me=None):
     return out
 
 
-def excerpt(comment, people, limit=100):
-    """The first sentence of a comment, mentions written as names, cut to about `limit` characters."""
+def excerpt(comment, people, limit=100, whole=False):
+    """The first sentence of a comment (all of it with `whole`), mentions written as names, cut to about `limit` characters."""
     text = plain(comment["text"])
     full = named(text, people)
     while True:
@@ -1817,25 +1845,48 @@ def excerpt(comment, people, limit=100):
     for name in full:
         text = re.sub("@" + re.escape(name), name, text, flags=re.IGNORECASE)
     text = MENTION.sub(lambda found: people.get(found.group(1).lower(), "@" + found.group(1)), text)
-    text = re.split(r"(?<=[.!?])\s", text, 1)[0].strip()
+    if not whole:
+        text = re.split(r"(?<=[.!?])\s", text, 1)[0].strip()
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
     return "“%s”" % text if text else ""
 
 
-def to_me(comment, me, people, limit=100):
-    """excerpt(), from the sentence that mentions the person: in a long comment, what was said to them comes later."""
+def said_to(comment, who, people):
+    """A comment's sentences, and which of them first mentions `who` (None when none does)."""
     # A list's numbers would end a sentence at "1.": what follows them is the sentence.
     # A line ends a sentence too: a heading such as "**Questions**" has no full stop.
     lines = [re.sub(r"(?<!\S)\d{1,2}[.)](?=\s)", " ", plain(line)) for line in (comment["text"] or "").splitlines()]
-    mine = handles(me) | ({me.lower()} if me else set())
+    theirs = handles(who) | ({who.lower()} if who else set())
     sentences = [one for line in lines if line.strip() for one in re.split(r"(?<=[.!?])\s", " ".join(line.split()))]
     for at, sentence in enumerate(sentences):
         found = {handle.lower().rstrip(".") for handle in MENTION.findall(sentence)}
         found |= {handle for name in named(sentence, people) for handle in handles(name)}
-        if found & mine:
-            return excerpt({"text": " ".join(sentences[at:])}, people, limit)
+        if found & theirs:
+            return sentences, at
+    return sentences, None
+
+
+def to_me(comment, me, people, limit=100):
+    """excerpt(), from the sentence that mentions the person: in a long comment, what was said to them comes later."""
+    sentences, at = said_to(comment, me, people)
+    if at is not None:
+        return excerpt({"text": " ".join(sentences[at:])}, people, limit)
     return excerpt(comment, people, limit)
+
+
+def ask_words(comment, who, people, limit=140):
+    """What a comment asks `who`, quoted: from the sentence that mentions them up to the one with the question
+    mark, or the question alone when that is too long. "@dana.lee Two things about roles. Could you confirm?"
+    quotes both sentences, not only the first."""
+    sentences, at = said_to(comment, who, people)
+    ends = next((end for end in range(at or 0, len(sentences)) if "?" in sentences[end]), None)
+    if ends is None:
+        return to_me(comment, who, people, limit)
+    words = " ".join(sentences[at or 0:ends + 1])
+    if len(words) > limit and ends > (at or 0):
+        words = sentences[ends]
+    return excerpt({"text": words}, people, limit, whole=True)
 
 
 def asks_me(comment, me, people, question=False):
@@ -1890,7 +1941,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     said = (": " + quote) if quote else ""
     # Your own last comments may ask someone something: whom, and the sentence that asks them.
     ask, asked_whom = my_ask(issue["comments"], people, me)
-    ask_quote = to_me(ask, asked_whom[0], people) if ask else ""
+    ask_quote = ask_words(ask, asked_whom[0], people) if ask else ""
     ask_said = (": " + ask_quote) if ask_quote else ""
     open_children = [one for one in issue.get("children") or [] if not one["done"]]
     read = False         # the latest comment already decided the ticket, so nothing below says it again
@@ -2022,6 +2073,12 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
         elif approves(comment):
             stage, move, rank, reason, read = "building", "mine", 2, "build", True
             last, step = "%s approved the plan%s" % (comment["by"], said), "Start building"
+        elif comment and ask and not asks_me(comment, me, people):
+            # Someone else wrote, and whom you asked has not: the question still waits for them.
+            asked, read = names(asked_whom), True
+            move, waiting_on, since, reason = "theirs", asked, ask["at"], "reply"
+            last = "%s commented on the ticket%s; no answer from %s yet" % (comment["by"], said, asked)
+            step = "Read %s's comment; wait for %s to answer the plan" % (comment["by"], asked)
         elif comment:
             move, rank, reason = "mine", 3, "answer"
             last, step = "%s replied on the ticket%s" % (comment["by"], said), "Read the reply, then start building"
@@ -2450,7 +2507,7 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         if child.get("parent") in issues and child.get("known", True):
             issues[child["parent"]]["children"].append(
                 {"id": child_id, "done": child["state_type"] in ("completed", "canceled")})
-    people = people_from(issues, facts["prs"], facts["me"])
+    people = people_from(issues, facts["prs"], facts["me"], facts.get("talk"))
     before_all = old.get("tickets") or {}
     rows_by, loose = {}, []
     for row in facts["git"].get("tickets") or []:
@@ -2479,6 +2536,11 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"], people)
         prints = fingerprint(issue, rows, prs, prs_known)
         kept = bool(before) and ticket_id != recheck and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
+        if kept and before.get("facts"):
+            # The same facts, and the rules now answer differently than when these words were written: the rules
+            # were fixed or changed since, so the words are judged again and not kept.
+            was = before["rule"] if isinstance(before.get("rule"), dict) else before
+            kept = not any((was.get(key) or None) != (judged.get(key) or None) for key in COMPARED)
         # Slack messages and meetings that name it. Not connected: none. Could not be read: what the last check had.
         said = {}
         for key, field in TALK_FIELDS.items():
@@ -2489,7 +2551,8 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
                 said[field] = found
         if detail is not None:
             detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept,
-                                                           "reads": not kept and new_text(issue, prs, before), "said": said}
+                                                           "reads": not kept and new_text(issue, prs, before), "said": said,
+                                                           "people": people, "me": facts["me"]}
         if kept and rules_only and before.get("facts") and "rule" not in before:
             # Nothing changed, but the words are from before the rules judged: give it the rules' words, and no news.
             # Words an agent wrote on Refresh or Recheck carry `rule`, and stay while the ticket does not change.
@@ -2585,6 +2648,18 @@ def short(text, limit):
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+def comment_brief(text, limit=500):
+    """A comment cut to about `limit` characters for the agent, keeping the sentences that @-mention someone:
+    a long plan often asks its question at the end, and the cut would hide whom it asks."""
+    flat = " ".join(str(text or "").split())
+    if len(flat) <= limit:
+        return flat
+    head = flat[:limit // 2].rsplit(" ", 1)[0]
+    sentences = [" ".join(one.split()) for line in str(text).splitlines() for one in re.split(r"(?<=[.!?])\s", line) if one.strip()]
+    asks = [one for one in sentences if (MENTION.search(one) or FULL_NAME.search(one)) and one not in head]
+    return short(head + (" … " + " ".join(asks) if asks else ""), limit)
+
+
 def told(ticket_id, one, before):
     """One ticket, as the agent is told about it: only what changes a judgement, in few words."""
     issue = one["issue"]
@@ -2611,8 +2686,12 @@ def told(ticket_id, one, before):
         fresh = [comment for comment in issue["comments"] if not seen_at or after(comment["at"], seen_at)]
         older = [comment for comment in issue["comments"] if comment not in fresh]
         shown = (older[-1:] + fresh)[-4:] if fresh else issue["comments"][-2:]
-        entry["comments"] = [{"at": (comment["at"] or "")[:16], "by": "me" if comment["me"] else comment["by"], "text": short(comment["text"], 500)}
+        entry["comments"] = [{"at": (comment["at"] or "")[:16], "by": "me" if comment["me"] else comment["by"], "text": comment_brief(comment["text"])}
                              for comment in shown]
+        ask, whom = my_ask(issue["comments"], one.get("people") or {}, one.get("me"))
+        if ask:
+            # Whom the person's own latest comments ask, read across all of them: a later "CC: @x" does not ask x.
+            entry["asked"] = {"who": names(whom), "at": (ask["at"] or "")[:16], "text": ask_words(ask, whom[0], one.get("people") or {}, 300)}
     rows = []
     for row in one["rows"]:
         kept = {key: row[key] for key in ("repo", "stage", "branch", "pushed", "ahead_of_main", "behind_main", "uncommitted_files",

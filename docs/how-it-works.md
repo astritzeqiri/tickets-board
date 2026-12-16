@@ -143,7 +143,9 @@ all at once: about 8 seconds in all.
 
 1. **Match.** Each pull request goes to the ticket named in its branch or title. Each
    sub-issue is listed under its parent. A list of names is made from every person in the
-   facts, so a mention like `@dana.lee` or `@Dana Lee` can be read as Dana Lee.
+   facts, and everyone who wrote about a ticket in Slack, so a mention like `@dana.lee` or
+   `@Dana Lee` can be read as Dana Lee. Accents are dropped to match a handle: `@zoe.novak`
+   is Zoë Novák.
 2. **Judge.** `judge()` gives each ticket a stage, a move, a reason chip, who it waits on,
    two lines of text (`last` and `next`), a prompt for a new chat, and a rank for the focus
    list. It goes through an ordered table of rules and the first that fits wins; then a few

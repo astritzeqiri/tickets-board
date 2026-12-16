@@ -1532,10 +1532,64 @@ def settle_local(project):
         LOCAL.pop(project, None)
 
 
+def code_print():
+    """A print of the board's own code as it is on disk: it changes when the code is updated."""
+    seen = []
+    for path in sorted(glob.glob(os.path.join(HERE, "*.py"))):
+        try:
+            seen.append((path, os.stat(path).st_mtime_ns))
+        except OSError:
+            pass
+    return tuple(seen)
+
+
+def code_reads():
+    """True when every code file on disk compiles: an update half written must not take the board down."""
+    for path in glob.glob(os.path.join(HERE, "*.py")):
+        try:
+            with open(path, "rb") as handle:
+                compile(handle.read(), path, "exec")
+        except (OSError, SyntaxError, ValueError):
+            return False
+    return True
+
+
+STARTED_WITH = code_print()      # the code this board is running
+CODE_SEEN = [STARTED_WITH, 0.0]  # the newest print on disk, and when it was first seen
+CODE_SETTLES = 15                # seconds an update has to stay as it is before the board starts again on it
+
+
+def restart_on_new_code():
+    """Start the board again when its code was updated, so a fix is not left waiting behind a running board.
+    Waits for the update to settle and to compile, and never cuts off a check or a refresh."""
+    now = code_print()
+    if now == STARTED_WITH:
+        CODE_SEEN[0] = now
+        return
+    if now != CODE_SEEN[0]:
+        CODE_SEEN[0], CODE_SEEN[1] = now, time.time()
+        return
+    if time.time() - CODE_SEEN[1] < CODE_SETTLES:
+        return
+    with WATCH_LOCK:
+        if WATCHING or any(job["status"] == "running" for job in JOBS.values()):
+            return
+        if not code_reads():
+            CODE_SEEN[1] = time.time()      # look again once it has settled anew
+            return
+        import atexit
+        atexit._run_exitfuncs()             # stops the servers the check keeps running, as leaving would
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
 def watch_loop():
     import watch
     time.sleep(3)
     while True:
+        try:
+            restart_on_new_code()
+        except Exception:
+            pass
         try:
             for project in projects():
                 # Each project can keep its own automatic check: on or off, and how often.
