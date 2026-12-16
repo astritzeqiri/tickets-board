@@ -114,6 +114,31 @@ def history(project, limit=200):
     return rows
 
 
+def history_page(project, before=None, after=None, limit=50):
+    """One page of the history, newest first, for the board's endless list. Each row carries `n`, its line
+    in the file, which never changes because the file is only appended to. `before` gives the page older
+    than that line; `after` gives every row newer than it (at most 500), for the rows added since."""
+    path = history_path(project)
+    lines = []
+    if os.path.exists(path):
+        with open(path) as handle:
+            lines = handle.readlines()
+    if after is not None:
+        start, end = max(after + 1, len(lines) - 500), len(lines)
+    else:
+        end = len(lines) if before is None else max(0, min(before, len(lines)))
+        start = max(0, end - limit)
+    rows = []
+    for n in range(end - 1, start - 1, -1):
+        try:
+            row = json.loads(lines[n])
+        except ValueError:
+            continue
+        row["n"] = n
+        rows.append(row)
+    return {"rows": rows, "more": after is None and start > 0}
+
+
 def save(project, run):
     """Store a run. The user's decisions, first-seen and waiting-since dates carry over."""
     old = load(project)
@@ -1677,7 +1702,9 @@ class Board(BaseHTTPRequestHandler):
                 check_everything()
                 return self.send(200, page("Linear is connected", "The automatic check reads your tickets from now on. You can close this tab."), "text/html")
             if url.path == "/api/history":
-                return self.send(200, history(query.get("project", [""])[0]))
+                number = lambda name: int(query[name][0]) if query.get(name) else None
+                return self.send(200, history_page(query.get("project", [""])[0], before=number("before"), after=number("after"),
+                                                   limit=max(1, min(200, number("limit") or 50))))
         except ValueError as error:
             return self.send(400, {"error": str(error)})
         return self.send(404, {"error": "not found"})
