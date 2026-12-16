@@ -41,7 +41,7 @@ tickets watch --project <project>
 
 For `/tickets all`, run `tickets watch` with no `--project`: it prints one answer per project, and the report gets one section each.
 
-It fetches the project's repositories and reads Linear, Azure DevOps, GitHub and git as plain code, in about twenty seconds. Then it judges every ticket by rule (stage, whose move, the reason, what happened last, the next step), finds where the sources disagree, picks the focus for today, and saves the run when something changed. It prints one JSON object:
+It fetches the project's repositories and reads Linear, Azure DevOps, GitHub and git as plain code, side by side, in about ten seconds. Then it judges every ticket by rule (stage, whose move, the reason, what happened last, the next step), finds where the sources disagree, picks the focus for today, and saves the run when something changed. It prints one JSON object:
 
 - `sources`: per source, `read`, or why it was not.
 - `saved`: whether the run differed from the last one and was saved. `changed`: the tickets whose facts changed since the last run.

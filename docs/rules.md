@@ -160,8 +160,8 @@ each line is a rule worth writing.
 
 ## Speed
 
-With no agent, a check is only the reads: about 18 seconds on a project with 7 repositories,
-5 worktrees and 26 tickets, down from 80. Each check's status (`watch-<project>.json`) keeps
+With no agent, a check is only the reads: about 8 seconds on a project with 7 repositories,
+5 worktrees and 27 tickets, down from 80. Each check's status (`watch-<project>.json`) keeps
 how long each source took, under `timings`. What keeps it short:
 
 - Git: each branch's history is indexed once per check, with every ticket named in a commit
@@ -169,9 +169,10 @@ how long each source took, under `timings`. What keeps it short:
   are read side by side (`stage.CACHE`, set by `gather.py`). A worktree is read with its
   repository, since they share branches: it adds only its plan files and its uncommitted
   work. Git went from 43 seconds to 4, plus the fetch.
-- Azure DevOps is read beside Linear and git, and its MCP calls go out together: both
-  lists, then every open pull request's details and threads. A call that fails for one pull
-  request uses what was last read for it, so one hiccup does not stop the check.
+- Linear, git, Azure DevOps and GitHub are read side by side, so a check takes as long as
+  the git fetch, its slowest part. Azure's calls go out together: both lists, then every
+  open pull request's details and threads. A call that fails for one pull request uses what
+  was last read for it, so one hiccup does not stop the check.
 - The check runs every 2 minutes by default.
 - A change on this machine starts one sooner: every 5 seconds the board looks at branch
   tips, remote-tracking branches (a push moves them), `HEAD`, `packed-refs` and the active

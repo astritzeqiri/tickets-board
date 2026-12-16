@@ -47,6 +47,7 @@ import paths  # noqa: E402
 import mcp  # noqa: E402
 import stage as git_stage  # noqa: E402
 import chats as chat_finder  # noqa: E402
+import gather as git_gather  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 LANDED = ("merged", "staging", "production")
@@ -678,8 +679,9 @@ def read_github(project, repos):
 
 # ---- git ----
 
-def read_git(project, ids):
-    out = run([sys.executable, os.path.join(HERE, "gather.py"), "--project", project["name"]] + sorted(ids), timeout=300)
+def read_git(project, ids, fetch=True):
+    out = run([sys.executable, os.path.join(HERE, "gather.py"), "--project", project["name"]] + ([] if fetch else ["--no-fetch"]) + sorted(ids),
+              timeout=300)
     return json.loads(out)
 
 
@@ -1214,80 +1216,89 @@ def load_project(name):
 
 
 def gather(project, old):
-    """Read every source. Returns the facts and the lines for the sources that could not be read."""
+    """Read every source. Returns the facts and the lines for the sources that could not be read.
+
+    The four sources are read side by side, so a check takes as long as its slowest one. Git is asked
+    about the tickets the last run and the chats know, which is nearly always every ticket Linear
+    lists; an id Linear adds is read afterwards without a fetch. GitHub reads the project's repositories."""
     problems, sources, timings = [], {}, {}
     before = old.get("tickets") or {}
-    issues, me = None, None
     clock = time.time()
+    wanted_by_chat = chat_tickets(project)
+    timings["chats"] = round(time.time() - clock, 1)
+    known = set(before) | set(wanted_by_chat)
+    repos = git_gather.repositories(project)
 
-    # Azure DevOps needs nothing the other sources give, and is the slowest: it is read beside them.
-    early = {}
+    def timed(name, work):
+        def go():
+            started = time.time()
+            try:
+                return work()
+            finally:
+                timings[name] = round(time.time() - started, 1)
+        return go
 
-    def azure_early():
-        started = time.time()
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = {"linear": pool.submit(timed("linear", lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat))),
+                "git": pool.submit(timed("git", lambda: read_git(project, known))),
+                "azure": pool.submit(timed("azure", lambda: read_azure(project))) if project.get("azure_devops") else None,
+                "github": pool.submit(timed("github", lambda: read_github(project, repos or [project["root"]]))) if project.get("github_owners") else None}
         try:
-            early["prs"] = read_azure(project)
+            issues, me = jobs["linear"].result()
+            sources["linear"] = "read"
         except Unreadable as error:
-            early["error"] = error
-        except Exception as error:       # anything else is reported as the source failing, not lost in a thread
-            early["error"] = Unreadable(str(error))
-        early["seconds"] = round(time.time() - started, 1)
-
-    import threading
-    azure_thread = threading.Thread(target=azure_early, daemon=True) if project.get("azure_devops") else None
-    if azure_thread:
-        azure_thread.start()
-
-    def took(name):
-        nonlocal clock
-        timings[name] = round(time.time() - clock, 1)
-        clock = time.time()
-
-    try:
-        wanted_by_chat = chat_tickets(project)
-        took("chats")
-        issues, me = read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat)
-        sources["linear"] = "read"
-    except Unreadable as error:
-        problems.append("Linear: %s. Tickets, statuses and comments are as the last check left them." % error)
-        sources["linear"] = str(error)
-        issues = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}
-    took("linear")
-
-    try:
-        git = read_git(project, issues)
-        took("git")
-        sources["git"] = "read"
-        if git.get("not_fetched"):
-            problems.append("git: could not fetch %s; their facts may be stale." % names(git["not_fetched"]))
-    except (Unreadable, ValueError) as error:
-        # Every stage rests on git. Without it a check would only guess, so it stops and saves nothing.
-        raise Unreadable("git could not be read (%s); nothing was saved" % error)
-
-    prs, prs_known = [], True
-    repos = [os.path.join(project["root"], name) for name in sorted({row["repo"] for row in git["tickets"]})]
-    def azure_late():
-        azure_thread.join()
-        if "error" in early:
-            raise early["error"]
-        return early["prs"]
-
-    for label, key, reader in (("Azure DevOps", "azure", azure_late),
-                               ("GitHub", "github", lambda: read_github(project, repos or [project["root"]]))):
-        wanted = project.get("azure_devops") if key == "azure" else project.get("github_owners")
-        if not wanted:
-            sources[key] = "not used by this project"
-            continue
+            problems.append("Linear: %s. Tickets, statuses and comments are as the last check left them." % error)
+            sources["linear"] = str(error)
+            issues, me = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}, None
         try:
-            prs += reader()
-            sources[key] = "read"
-        except Unreadable as error:
-            prs_known = False
-            problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
-            sources[key] = str(error)
-        took(key)
-        if key == "azure" and "seconds" in early:
-            timings["azure"] = early["seconds"]      # its own time, not the wait at the end
+            git = jobs["git"].result()
+            sources["git"] = "read"
+            if git.get("not_fetched"):
+                problems.append("git: could not fetch %s; their facts may be stale." % names(git["not_fetched"]))
+        except (Unreadable, ValueError) as error:
+            # Every stage rests on git. Without it a check would only guess, so it stops and saves nothing.
+            raise Unreadable("git could not be read (%s); nothing was saved" % error)
+        # A ticket git was asked about that Linear no longer lists is a leftover, as gather.py would have called it.
+        rows = []
+        for row in git["tickets"]:
+            if row["ticket"] in issues or row.get("in_linear_list") is False:
+                rows.append(row)
+                continue
+            if row["stage"] in LANDED and row.get("merged_days_ago", 0) > git_gather.MERGED_FOR_DAYS:
+                continue
+            age = row.get("last_commit_days_ago", row.get("plan_days_old", 0))
+            if row["stage"] not in LANDED and age > git_gather.STALE_AFTER_DAYS:
+                git["old_leftovers_hidden"] = (git.get("old_leftovers_hidden") or 0) + 1
+                continue
+            row["in_linear_list"] = False
+            rows.append(row)
+        git["tickets"] = rows
+        # An id Linear lists that git was not asked about: read it now, without fetching again.
+        missing = sorted(set(issues) - known - {row["ticket"] for row in rows})
+        if missing:
+            started = time.time()
+            more = read_git(project, missing, fetch=False)
+            git["tickets"] += [row for row in more["tickets"] if row["ticket"] in missing]
+            timings["git"] = round(timings.get("git", 0) + time.time() - started, 1)
+
+        prs, prs_known = [], True
+        for label, key in (("Azure DevOps", "azure"), ("GitHub", "github")):
+            job = jobs[key]
+            if job is None:
+                sources[key] = "not used by this project"
+                continue
+            try:
+                prs += job.result()
+                sources[key] = "read"
+            except Unreadable as error:
+                prs_known = False
+                problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
+                sources[key] = str(error)
+            except Exception as error:       # anything else is reported as the source failing, not lost in a thread
+                prs_known = False
+                problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
+                sources[key] = str(error)
     return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "timings": timings}, problems, sources
 
 

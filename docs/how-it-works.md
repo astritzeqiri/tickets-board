@@ -83,18 +83,22 @@ uncommitted work. And the repositories are read side by side.
 A ticket's branch is the newest local branch that is also on origin. A local-only side
 branch counts only when there is no other. It is pushed when origin has every commit of it.
 
-**Azure DevOps** is read beside Linear and git, since it needs nothing from them. Its
-requests go out together: both lists, then every open pull request's threads. When one
-pull request's request fails, what was last read for it stands in. With a token it is
-plain HTTPS; a refused or expired token comes back as a sign-in page, and the check says so.
+**The four sources are read side by side**, so a check takes as long as its slowest one.
+Git is asked about the tickets the last run and the chats know, which is nearly always every
+ticket Linear lists; an id Linear adds is read afterwards without a fetch, and a ticket git
+knows that Linear no longer lists counts as a leftover. GitHub reads the project's
+repositories. Azure DevOps sends its requests together: both lists, then every open pull
+request's threads. When one pull request's request fails, what was last read for it stands
+in. With a token it is plain HTTPS; a refused or expired token comes back as a sign-in page,
+and the check says so.
 
 **When a source cannot be read**, the check names it and saves nothing, rather than judge
 on half the facts. Git is required: without it the check stops.
 
 Each check's status, in `watch-<project>.json` in the cache folder, records how long each
-source took, under `timings`. On a project with 7 repositories, 5 worktrees and 26 tickets:
-Linear about 5 seconds, git about 7 including the fetch, GitHub about 4.5, Azure about 4
-alongside the others: about 18 seconds in all.
+source took, under `timings`. On a project with 7 repositories, 5 worktrees and 27 tickets:
+Linear about 5 seconds, git about 7 including the fetch, GitHub about 6, Azure about 1.5,
+all at once: about 8 seconds in all.
 
 ## 3. Judging by rule
 
