@@ -37,12 +37,19 @@ button.plain:hover { color: var(--text); border-color: var(--line); }
 .tabs button { border: 0; border-radius: 6px; padding: 3px 12px; color: var(--dim); }
 .tabs button.on { background: var(--card); color: var(--text); }
 header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
-/* In a narrow window: less margin, the search on a line of its own, and My issues as its mark alone. */
+/* In a narrow window: less margin, and the board's header in three full rows instead of a ragged wrap:
+   the name, the project and Refresh; the tabs across the width; then when it was checked, with My issues. */
 @media (max-width: 640px) {
   #root { padding: 12px 16px 40px; }
   header { gap: 8px 10px; margin-bottom: 20px; }
-  header > .grow { display: none; }
+  .boardhead > .grow { display: none; }
+  .boardhead > .refreshslot { order: 1; margin-left: auto; }
+  .boardhead > .tabs { order: 2; flex: 1 1 100%; }
+  .boardhead > .tabs button { flex: 1; }
+  .boardhead > .checkgroup { order: 3; }
+  .boardhead > .myissues { order: 4; margin-left: auto; }
 }
+.refreshslot { display: inline-flex; min-width: 0; }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu { position: fixed; z-index: 20; min-width: 250px; display: flex; flex-direction: column; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .menu a, .menu button { display: flex; align-items: center; gap: 4px; padding: 7px 10px; border: 0; border-radius: 7px; color: var(--text); font-size: 13px; text-align: left; white-space: nowrap; }
@@ -138,7 +145,8 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .waitfor { margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--dim); }
 .waitline { display: flex; align-items: center; gap: 8px; }
 .waitline .ico { flex: none; }
-.waitline .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines before it is cut, so a narrow card says whom it waits on, not "Waiting on C…". */
+.waitline .what { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
 .waitline .what b { font-weight: 500; color: var(--text); }
 .waitline.stale .ico, .waitline.stale .what b { color: var(--warn); }
 /* A parent's own sub-issues that wait, one block each: the sub-issue, then what it waits for, under a line on the left. */
@@ -330,8 +338,10 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .more { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; cursor: default; }
 .col.mine .item:not(.sub) .more { margin-left: 34px; }
 .flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); }
-.flagline { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--warn); font-size: 12.5px; min-width: 0; }
-.flagline span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A warning keeps two lines before it is cut, so its point survives in a narrow column. */
+.flagline { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; color: var(--warn); font-size: 12.5px; line-height: 1.4; min-width: 0; }
+.flagline .ico { margin-top: 2px; }
+.flagline span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .more .links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
 /* A ticket's details as rows, one per source: a label column (Linear, Git, Slack…) and what that source says.
    In a narrow column the label goes above its value. */
@@ -419,7 +429,15 @@ select.project:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .boardbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: -8px 0 20px; }
 .boardbar input.search { width: 220px; }
 .small-note { font-size: 12px; }
-@media (max-width: 640px) { .boardbar input.search { flex: 1 1 100%; width: auto; } }
+/* On a phone: the search across the width, then the mismatches and Keys on one line, their words flush with the
+   search's edges, and the note about what was left out under them. */
+@media (max-width: 640px) {
+  .boardbar input.search { flex: 1 1 100%; width: auto; }
+  .boardbar > .grow { display: none; }
+  .boardbar > .alert { margin-left: -10px; }
+  .boardbar > button.plain:last-child { margin-left: auto; margin-right: -8px; }
+  .boardbar > .small-note { order: 1; flex: 1 1 100%; }
+}
 .unread { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 20px; padding: 9px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
 .unread b { font-weight: 600; }
 .unread ul { margin: 0; padding: 0; list-style: none; color: var(--text); flex-basis: 100%; }
@@ -2371,7 +2389,7 @@ function route() {
 const projectPath = (project, tab) => "/" + encodeURIComponent(project) + (tab && tab !== "board" ? "/" + tab : "");
 
 function App() {
-  const [projects, setProjects] = useState([]);
+  const [projects, setProjects] = useState(null);   // null until the overview answers, so nothing says "none" while it loads
   const [project, setProject] = useState(route().project || "");
   const [state, setState] = useState(null);
   const [tab, setTab] = useState(route().tab || "board");
@@ -2533,11 +2551,11 @@ function App() {
   const judgeAgent = state && state.watch && state.watch.judge === "agent";
 
   return html`<${React.Fragment}>
-    <header>
+    <header class="boardhead">
       <h1><a href="/" title="All projects">Tickets</a></h1>
-      ${projects.length > 1
+      ${!projects || projects.length > 1
         ? html`<select class="project" aria-label="Project" value=${project} onChange=${(event) => { if (!leaveOk()) return; setState(null); setProject(event.target.value); }}>
-            ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
+            ${(projects || [project]).map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
           </select>`
         : html`<span class="dim">${project}</span>`}
       <div class="tabs" role="tablist" aria-label="View" onKeyDown=${tabKeys}>
@@ -2551,7 +2569,7 @@ function App() {
             target="_blank" rel="noreferrer" title="Your open issues in Jira" aria-label="My issues in Jira"><${Mark} kind="jira" /><span class="label">My issues</span></a>`
         : html`<a class="button myissues" href=${linearWorkspace(state) ? "https://linear.app/" + linearWorkspace(state) + "/issues/assigned" : "https://linear.app/"}
             target="_blank" rel="noreferrer" title="Your assigned issues in Linear" aria-label="My issues in Linear"><${Mark} kind="linear" /><span class="label">My issues</span></a>`}
-      ${project && html`<${Refresh} project=${project} onDone=${refresh} setError=${setError} />`}
+      ${project && html`<span class="refreshslot"><${Refresh} project=${project} onDone=${refresh} setError=${setError} /></span>`}
     </header>
     <main>
     <${ErrorBanner} error=${error} onClose=${() => setError("")} />
@@ -2601,7 +2619,7 @@ function App() {
         </div>
     <//>`}
     ${undo && html`<div class="toast" role="status"><span>${undo.text}</span><button class="small" onClick=${takeBack}>Undo</button></div>`}
-    ${!projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
+    ${projects && !projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
     <div id="view" role="tabpanel" aria-labelledby=${"tab-" + tab}>
     <${Tracker.Provider} value=${state && state.tracker && state.tracker.kind === "jira" ? "Jira" : "Linear"}>
     <${Filter.Provider} value=${{ repo, setRepo }}>
