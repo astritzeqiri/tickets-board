@@ -45,6 +45,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 PORT = int(os.environ.get("TICKETS_BOARD_PORT", "4777"))
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 URL = "http://localhost:%d" % PORT
+# The board's own addresses: /settings for all projects, and /<project>, /<project>/history, /<project>/settings.
+PAGE_PATH = re.compile(r"^/(?!api/)(settings|[a-z0-9][a-z0-9_-]{0,40}(/(history|settings))?)/?$")
 
 
 def now():
@@ -191,7 +193,7 @@ def save(project, run):
     write(project, state)
     return {"saved": state_path(project), "at": at, "previous_at": state["previous_at"],
             "tickets": len(state["tickets"]), "changes": ["%s: %s" % pair for pair in changes],
-            "board": "%s/?project=%s" % (URL, project)}
+            "board": "%s/%s" % (URL, project)}
 
 
 def show(project, full=False, ticket=None):
@@ -1649,7 +1651,7 @@ class Board(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = parse_qs(url.query)
         try:
-            if url.path in ("/", "/index.html"):
+            if url.path in ("/", "/index.html") or PAGE_PATH.match(url.path):
                 with open(os.path.join(HERE, "board", "index.html"), "rb") as handle:  # read each time, so an update shows on reload
                     return self.send(200, handle.read(), "text/html")
             if url.path == "/api/ping":

@@ -1008,11 +1008,52 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
   <//>`;
 }
 
-function History({ rows }) {
+// The history loads a page at a time: the next page when its end scrolls near, and the rows added since
+// each time the board reloads. Rows are known by `n`, their line in the history file, which never changes.
+function History({ project, state, setError }) {
+  const [rows, setRows] = useState(null);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const end = React.useRef(null);
+  const busy = React.useRef(false);
+  const url = (extra) => "/api/history?project=" + encodeURIComponent(project) + extra;
+  useEffect(() => {
+    setRows(null); setMore(false);
+    api(url("")).then((page) => { setRows(page.rows); setMore(page.more); })
+      .catch((problem) => setError(String(problem.message || problem)));
+  }, [project]);
+  // The board reloads every 30 seconds and after a check: put any new rows on top.
+  useEffect(() => {
+    if (!rows) return;
+    if (!rows.length) { api(url("")).then((page) => { setRows((now) => now && !now.length ? page.rows : now); setMore(page.more); }).catch(() => {}); return; }
+    const top = rows[0].n;
+    api(url("&after=" + top)).then((page) => {
+      if (page.rows.length) setRows((now) => now && now.length && now[0].n === top ? page.rows.concat(now) : now);
+    }).catch(() => {});
+  }, [state]);
+  const older = useCallback(async () => {
+    if (busy.current || !rows || !rows.length) return;
+    busy.current = true; setLoading(true);
+    try {
+      const page = await api(url("&before=" + rows[rows.length - 1].n));
+      setRows((now) => now.concat(page.rows.filter((row) => row.n < now[now.length - 1].n)));
+      setMore(page.more);
+    } catch (problem) { setError(String(problem.message || problem)); setMore(false); }
+    busy.current = false; setLoading(false);
+  }, [rows, project]);
+  useEffect(() => {
+    if (!more || !end.current) return undefined;
+    const watcher = new IntersectionObserver((seen) => { if (seen.some((one) => one.isIntersecting)) older(); }, { rootMargin: "600px 0px" });
+    watcher.observe(end.current);
+    return () => watcher.disconnect();
+  }, [more, older]);
+  if (!rows) return html`<p class="dim">Loading…</p>`;
   if (!rows.length) return html`<p class="dim">No changes recorded yet. They appear from the second run on.</p>`;
   return html`<div class="panel"><table><tbody>
-    ${rows.map((row, index) => html`<tr key=${index}><td class="dim" style=${{ whiteSpace: "nowrap", width: "1%" }}>${when(row.at)}</td><td class="id" style=${{ width: "1%" }}>${row.ticket}</td><td>${row.change}</td></tr>`)}
-  </tbody></table></div>`;
+    ${rows.map((row) => html`<tr key=${row.n}><td class="dim" style=${{ whiteSpace: "nowrap", width: "1%" }}>${when(row.at)}</td><td class="id" style=${{ width: "1%" }}>${row.ticket}</td><td>${row.change}</td></tr>`)}
+  </tbody></table></div>
+  ${more && html`<p class="dim" ref=${end} style=${{ textAlign: "center", padding: "12px 0" }}>
+    ${loading ? "Loading older changes…" : html`<button onClick=${older}>Load older changes</button>`}</p>`}`;
 }
 
 // "Checked 3 min ago" in the header: when the automatic check last read the sources, and whether it could read them all.
@@ -1146,7 +1187,7 @@ const MODE_HINT = {
 const SCOPE_LABEL = { all: "Every ticket", changed: "Only tickets that changed" };
 const effortName = (one) => (one ? one[0].toUpperCase() + one.slice(1) : "The agent's default");
 
-// The settings page for all projects, at the board's address with ?settings.
+// The settings page for all projects, at /settings.
 function GlobalSettings() {
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
@@ -1294,7 +1335,7 @@ function GlobalSettings() {
       <h2>Projects</h2>
       <p class="lede">Added by asking your agent to run the tickets-setup skill. What each one reads, and the defaults it changes, are in its own Settings tab.</p>
       ${data.projects.length === 0 && setRow("Projects", "None yet.")}
-      ${data.projects.map((one) => html`<div class="set" key=${one.name}><span class="name"><a href=${"?project=" + encodeURIComponent(one.name) + "#settings"}>${one.name}</a></span>
+      ${data.projects.map((one) => html`<div class="set" key=${one.name}><span class="name"><a href=${projectPath(one.name, "settings")}>${one.name}</a></span>
         <span class="path">${one.root}</span><span class="hint">${[(TRACKER_NAMES[one.tracker] || one.tracker) + (one.tracker === "jira" && one.jira_site ? " at " + one.jira_site : "") + (one.ticket_prefixes.length ? " " + one.ticket_prefixes.join(", ") : ", no ticket prefixes"),
           one.azure_devops.length ? "Azure DevOps " + one.azure_devops.join(", ") : null,
           one.github_owners.length ? "GitHub " + one.github_owners.join(", ") : null,
@@ -1354,7 +1395,7 @@ function ProjectSettings({ project, setError }) {
       ${found.map(([name, text]) => setRow((AGENTS[name] || [name])[0] + (name === "claude" ? " app" : ""), html`<span class=${String(text).startsWith("could not") ? "stale" : ""}>${text}</span>`))}
       ${data.chats.claude_app_dirs.length > 0 && setRow("Extra Claude app folders", html`<span class="path">${data.chats.claude_app_dirs.join(", ")}</span>`)}
     </section>`;
-  const everywhere = html`<p class="lede"><a href="/?settings">Settings for all projects</a> holds the accounts this machine signs in to, the defaults, the New chat menu and usage.</p>`;
+  const everywhere = html`<p class="lede"><a href="/settings">Settings for all projects</a> holds the accounts this machine signs in to, the defaults, the New chat menu and usage.</p>`;
   if (!one.configured || !form) {
     return html`<div class="settings">
       <section><h2>${project}</h2><p class="lede">This project has saved runs but is not in the projects file, so it has nothing to set here. Ask your agent to set it up with the tickets-setup skill.</p>${everywhere}</section>
@@ -1397,7 +1438,7 @@ function ProjectSettings({ project, setError }) {
         <select id="own-tracker" class="field" value=${form.tracker} onChange=${(event) => setForm({ ...form, tracker: event.target.value })}>
           ${data.trackers.map((tracker) => html`<option key=${tracker.id} value=${tracker.id}>${tracker.label}</option>`)}
         </select>
-        ${form.tracker === "jira" && html`<span class="hint">Jira Cloud, read with your Atlassian email and an API token, added under Accounts in <a href="/?settings">Settings for all projects</a> once the site is saved.</span>`}
+        ${form.tracker === "jira" && html`<span class="hint">Jira Cloud, read with your Atlassian email and an API token, added under Accounts in <a href="/settings">Settings for all projects</a> once the site is saved.</span>`}
       </div>
       ${form.tracker === "jira" && html`<div class="set">
         <label class="name" for="own-site">Jira site</label>
@@ -1433,13 +1474,13 @@ function ProjectSettings({ project, setError }) {
 
     <section>
       <h2>How each source is read</h2>
-      <p class="lede">Only the sources this project uses. Sign in once for every project in <a href="/?settings">Settings for all projects</a>.</p>
+      <p class="lede">Only the sources this project uses. Sign in once for every project in <a href="/settings">Settings for all projects</a>.</p>
       <${Accounts} project=${project} setError=${setError} key=${JSON.stringify([one.tracker, one.azure_devops, one.github_owners])} />
     </section>
 
     <section>
       <h2>This project's own settings</h2>
-      <p class="lede">Leave a setting as all projects and it follows <a href="/?settings">Settings for all projects</a>. Change it here and only ${project} uses the new value.</p>
+      <p class="lede">Leave a setting as all projects and it follows <a href="/settings">Settings for all projects</a>. Change it here and only ${project} uses the new value.</p>
       <div class="set">
         <label class="name" for="own-watch">Automatic check</label>
         <${Own} id="own-watch" label="Automatic check" value=${form.own.watch} global=${allWatch.on} options=${[[true, "On"], [false, "Off"]]} onChange=${(value) => set("watch", value)} />
@@ -1757,7 +1798,7 @@ function Home() {
     <header>
       <h1>Tickets</h1>
       <span class="grow"></span>
-      <a class="button" href="?settings">Settings</a>
+      <a class="button" href="/settings">Settings</a>
     </header>
     <main>
       ${error && html`<p class="error" role="alert">${error}</p>`}
@@ -1774,7 +1815,7 @@ function Home() {
             one.snoozed > 0 && html`<span key="s"><${Icon} name="clock" /> ${one.snoozed} snoozed</span>`,
             !one.configured && html`<span key="f">Not in the projects file</span>`,
           ].filter(Boolean);
-          return html`<a key=${one.name} class=${"project" + (one.at ? "" : " never")} style=${{ "--h": hue(one.name) }} href=${"?project=" + encodeURIComponent(one.name)}>
+          return html`<a key=${one.name} class=${"project" + (one.at ? "" : " never")} style=${{ "--h": hue(one.name) }} href=${projectPath(one.name)}>
             <div class="top">
               <span class="monogram" aria-hidden="true">${one.name.slice(0, 1)}</span>
               <div class="who">
@@ -1812,12 +1853,24 @@ function Home() {
     </main>
   <//>`;
 }
+// Each page has its own address: / lists the projects, /settings is for all of them, and a project is
+// /<project>, /<project>/history and /<project>/settings. The old ?project=<project>#settings still opens.
+function route() {
+  const old = new URLSearchParams(location.search);
+  if (old.get("project")) return { page: "project", project: old.get("project"), tab: location.hash === "#settings" ? "settings" : "board" };
+  if (old.has("settings")) return { page: "settings" };
+  const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  if (!parts.length) return { page: "home" };
+  if (parts.length === 1 && parts[0] === "settings") return { page: "settings" };
+  return { page: "project", project: parts[0], tab: TABS.some(([key]) => key === parts[1]) ? parts[1] : "board" };
+}
+const projectPath = (project, tab) => "/" + encodeURIComponent(project) + (tab && tab !== "board" ? "/" + tab : "");
+
 function App() {
   const [projects, setProjects] = useState([]);
-  const [project, setProject] = useState(new URLSearchParams(location.search).get("project") || "");
+  const [project, setProject] = useState(route().project || "");
   const [state, setState] = useState(null);
-  const [rows, setRows] = useState([]);
-  const [tab, setTab] = useState(location.hash === "#settings" ? "settings" : "board");
+  const [tab, setTab] = useState(route().tab || "board");
   const [showAlerts, setShowAlerts] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -1847,8 +1900,8 @@ function App() {
   const refresh = useCallback(async () => {
     if (!project) return;
     try {
-      const [next, past] = await Promise.all([api("/api/state?project=" + project), api("/api/history?project=" + project)]);
-      setState(next); setRows(past); setError("");
+      const next = await api("/api/state?project=" + project);
+      setState(next); setError("");
     } catch (problem) { setError(String(problem.message || problem)); }
   }, [project]);
 
@@ -1861,7 +1914,24 @@ function App() {
     const timer = setInterval(refresh, 30000);
     return () => clearInterval(timer);
   }, [refresh]);
-  useEffect(() => { if (project) history.replaceState(null, "", "?project=" + project + (tab === "settings" ? "#settings" : "")); }, [project, tab]);
+  // Switching project or tab is a new address, so Back goes to the one before; Back and Forward switch them in turn.
+  useEffect(() => {
+    if (!project) return;
+    const path = projectPath(project, tab);
+    if (location.pathname + location.search + location.hash === path) return;
+    if (location.search || location.hash) history.replaceState(null, "", path);
+    else history.pushState(null, "", path);
+  }, [project, tab]);
+  useEffect(() => {
+    const back = () => {
+      const next = route();
+      if (next.page !== "project") { location.reload(); return; }
+      setProject(next.project);
+      setTab(next.tab);
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
 
   // Check now, and Recheck on a card: the check runs in the background, and the board reloads when it ends.
   const [checking, setChecking] = useState(null);
@@ -1887,7 +1957,7 @@ function App() {
     }, 2000);
     return () => clearInterval(timer);
   }, [checking, project]);
-  useEffect(() => setChecking(null), [project]);
+  useEffect(() => { setChecking(null); setState(null); }, [project]);
 
   // Dismiss and snooze take something off the board, so each asks first. Bringing one back does not.
   const [pending, setPending] = useState(null);
@@ -1964,7 +2034,7 @@ function App() {
       ${state && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
         askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} />`}
-      ${state && tab === "history" && html`<${History} rows=${rows} />`}
+      ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
     <//>
     <//>
     </div>
@@ -1972,8 +2042,9 @@ function App() {
   <//>`;
 }
 
-const PAGE = new URLSearchParams(location.search);
-createRoot(document.getElementById("root")).render(PAGE.get("project") ? html`<${App} />` : PAGE.has("settings") ? html`<${GlobalSettings} />` : html`<${Home} />`);
+const PAGE = route().page;
+if (PAGE === "settings" && location.search) history.replaceState(null, "", "/settings");
+createRoot(document.getElementById("root")).render(PAGE === "project" ? html`<${App} />` : PAGE === "settings" ? html`<${GlobalSettings} />` : html`<${Home} />`);
 </script>
 </body>
 </html>

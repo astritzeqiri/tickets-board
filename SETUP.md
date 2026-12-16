@@ -234,7 +234,7 @@ Check:
 ```
 
 It prints the board's address (`http://localhost:4777` unless the port was changed). Give
-the person that address with `/?project=<name>` added. `~/tickets-board/bin/tickets stop`
+the person that address with `/<name>` added. `~/tickets-board/bin/tickets stop`
 stops the board.
 
 ## 9. Report
