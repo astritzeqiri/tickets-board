@@ -336,6 +336,10 @@ def projects():
     return names
 
 
+# The one line of could_not_check that is a note, not a failure: watch.py's count of old branches and plans left out.
+LEFT_OUT = re.compile(r"^\d+ old branch(es)? or plans? here, untouched for a month, left out\.$")
+
+
 def overview():
     """Every project for the board's main page: the ones in the projects file and the ones with a saved run,
     each with how its tickets stand in its last run."""
@@ -355,11 +359,25 @@ def overview():
         tickets = state.get("tickets") or {}
         asleep = set(key for key, until in state["decisions"]["snoozed"].items() if until > today and key in tickets)
         counts = {"mine": 0, "theirs": 0, "not_started": 0, "done": 0}
+        # A family with a chat at work or waiting for you sits in "Working on now" on the board, so it is counted
+        # there, not in its column. The chats are read the way the board reads them, and kept for half a minute.
+        try:
+            attach_chats(name, state)
+        except Exception:
+            pass
+        def at_work(ticket):
+            return ticket.get("move") != "done" and any(
+                chat.get("state") in ("running", "asking", "reply") and chat.get("by") != "branch" and not chat.get("archived")
+                for chat in ticket.get("chats") or [])
+        working = 0
         for key, ticket in tickets.items():
             # A sub-issue is counted under its parent on the board, so it is left out here too.
             if key in asleep or (ticket.get("parent") in tickets):
                 continue
-            if ticket.get("move") in counts:
+            family = [ticket] + [one for one in tickets.values() if one.get("parent") == key]
+            if any(at_work(one) for one in family):
+                working += 1
+            elif ticket.get("move") in counts:
                 counts[ticket["move"]] += 1
         dismissed = state["decisions"]["dismissed"]
         rows.append({
@@ -370,9 +388,11 @@ def overview():
             "sources": {"github": len(setup.get("github_owners") or []), "azure": len(setup.get("azure_devops") or [])},
             "at": state.get("at"),
             "counts": counts,
+            "working": working,
             "snoozed": len(asleep),
             "mismatches": len([one for one in state.get("mismatches") or [] if one.get("key") not in dismissed]),
-            "could_not_check": len(state.get("could_not_check") or []),
+            # The note of old branches and plans left out on purpose is not a source that failed.
+            "could_not_check": len([line for line in state.get("could_not_check") or [] if not LEFT_OUT.match(line)]),
             "running": name in refreshing or name in WATCHING,
         })
     return {"now": now(), "projects": rows}

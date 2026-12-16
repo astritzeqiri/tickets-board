@@ -30,7 +30,7 @@ a:hover { text-decoration: underline; }
 .row { display: flex; align-items: center; gap: 8px; }
 select, button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
 button:hover, select:hover { border-color: var(--dim); }
-button.small { font-size: 12px; padding: 2px 8px; }
+button.small { font-size: 12px; padding: 3px 8px; }
 button.plain { border-color: transparent; color: var(--dim); }
 button.plain:hover { color: var(--text); border-color: var(--line); }
 .tabs { display: flex; background: var(--chip); border-radius: 8px; padding: 2px; }
@@ -42,9 +42,6 @@ header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-
   #root { padding: 12px 16px 40px; }
   header { gap: 8px 10px; margin-bottom: 20px; }
   header > .grow { display: none; }
-  header input.search { flex: 1 1 100%; width: auto; }
-  .myissues .label { display: none; }
-  .myissues .mark { margin-right: 0; }
 }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu { position: fixed; z-index: 20; min-width: 250px; display: flex; flex-direction: column; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
@@ -63,16 +60,19 @@ button.start:hover { opacity: .85; }
 .col { container-type: inline-size; }
 @container (max-width: 420px) {
   .do .start, .do button.small { padding: 3px 6px; flex: none; }
-  .do .start .label, .do button.small .label { display: none; }
-  .do .start .mark, .do button.small .mark { margin-right: 0; }
+  .do .start .label.long, .do button.small .label.long { display: none; }
+  .do .start .label.short, .do button.small .label.short { display: inline; }
 }
+.label.short { display: none; }
 .mini .mark { margin-right: 0; }
 a.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); white-space: nowrap; }
 a.start:hover { text-decoration: none; opacity: .85; }
-a.button { display: inline-flex; align-items: center; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; white-space: nowrap; }
+a.button { display: inline-flex; align-items: center; min-height: 28px; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; white-space: nowrap; }
 a.button:hover { border-color: var(--dim); text-decoration: none; }
 button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 button.primary:hover { opacity: .85; }
+/* A primary button with nothing to do reads as an outline, not as a pressed slab. */
+button.primary:disabled { background: transparent; color: var(--dim); border-color: var(--line); opacity: 1; }
 .veil { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .modal { width: min(1000px, 92vw); height: min(680px, 86vh); background: var(--card); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
 .modal.ask { width: min(420px, 92vw); height: auto; padding: 18px 20px; }
@@ -148,10 +148,12 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .kidhead .id { flex: none; }
 .kidtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .waitline .go-to { flex: none; display: inline-flex; gap: 5px; }
-.waitline .go-to a { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px;
+.waitline .go-to a { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 26px; padding: 0 8px;
   border: 1px solid var(--line); border-radius: 7px; color: var(--text); transition: border-color .15s, background-color .15s; }
 .waitline .go-to a:hover, .waitline .go-to a:focus-visible { text-decoration: none; border-color: var(--dim); background: var(--chip); }
 .waitline .go-to .mark { margin-right: 0; opacity: .9; width: 14px; height: 14px; }
+.waitline .go-to .word { font-size: 12px; font-weight: 500; white-space: nowrap; }
+@container (max-width: 300px) { .waitline .go-to .word { display: none; } .waitline .go-to a { padding: 0; } }
 .waitline .go-to a::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); right: -2px; z-index: 5; padding: 3px 8px; border-radius: 6px;
   background: var(--text); color: var(--bg); font-size: 11.5px; font-weight: 500; line-height: 16px; white-space: nowrap; pointer-events: none;
   opacity: 0; transform: translateY(2px); transition: opacity .08s, transform .08s; }
@@ -168,6 +170,8 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .working .strip > .card > .call { grid-row: 1; align-content: flex-start; }
 .working .strip > .card > .body { grid-row: 2; min-width: 0; }
 .working .item { padding: 14px 16px; }
+/* A lone card in Working on now takes the width of Your move below it, not a sliver of the row. */
+@media (min-width: 1101px) { .working .strip.one { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 48px; } }
 
 .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: start; }
 @media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .col.mine { grid-column: 1 / -1; } }
@@ -175,6 +179,9 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .col h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
 .col h2 span + span { color: var(--dim); font-weight: 400; }
 .empty { color: var(--dim); font-size: 13px; padding: 6px 0; }
+.col h3 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 0 0 4px; }
+.col .later { margin-top: 18px; }
+.col .later .fold { margin-top: 10px; }
 
 /* The main page: one tile per project, with how its tickets stand in the last check. */
 h1 a { color: inherit; }
@@ -209,7 +216,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .tally dt { color: var(--dim); font-size: 12px; line-height: 1.2; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tally dt::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
 .tally .mine:not(.zero) dd { color: var(--accent); }
-.tally .zero dd { color: var(--dim); opacity: .5; font-weight: 500; }
+.tally .zero dd { color: var(--dim); font-weight: 400; }
 .project .mine { --c: var(--accent); } .project .theirs { --c: var(--warn); } .project .not_started { --c: var(--edge); } .project .done { --c: var(--good); }
 .share { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--chip); }
 .share span { background: var(--c); min-width: 3px; }
@@ -217,8 +224,8 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .project .foot .ok { color: var(--good); }
 .project .foot .warn { color: var(--warn); }
 .project .foot .bad { color: var(--danger); }
-.project .foot .open { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--text); font-weight: 500; opacity: .6; transition: opacity .15s; }
-.project:hover .foot .open { opacity: 1; }
+.project .foot .open { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--dim); font-weight: 500; transition: color .15s; }
+.project:hover .foot .open { color: var(--text); }
 .project.never { border-style: dashed; box-shadow: none; }
 .project.never .body { justify-content: center; align-items: flex-start; color: var(--dim); }
 .project.never .body b { color: var(--text); font-weight: 500; }
@@ -272,24 +279,26 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .id { font-weight: 500; white-space: nowrap; }
 .urgent { color: var(--danger); }
 .high, .stale, .flagged { color: var(--warn); }
-.repo { font: inherit; border: 0; border-radius: 0; padding: 0; color: inherit; }
+.repo { font: inherit; border: 0; border-radius: 0; padding: 3px 0; margin: -3px 0; color: inherit; }
 .repo:hover, .repo.on { color: var(--text); }
 .repo.on { font-weight: 600; }
 .num { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; background: var(--accent-bg); color: var(--accent); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
-/* A ticket that changed column since you last noticed it: an accent bar down its left edge and a tint, with
-   "Moved from …" in its facts, until the pointer rests on it, or it is opened or focused. */
-.item.moved, .done-row.moved { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent-bg) 55%, transparent); animation: arrive 1.6s ease-out 2; }
+/* A ticket that changed column since you last noticed it: a tint, with "Moved from …" in its facts, until the
+   pointer or the keyboard rests on it for a moment, or it is opened. */
+.item.moved, .done-row.moved { background: color-mix(in srgb, var(--accent-bg) 55%, transparent); animation: arrive 1.6s ease-out 2; }
 .item.moved:hover { background: color-mix(in srgb, var(--accent-bg) 75%, transparent); }
 .done-row.moved { padding-left: 10px; }
-.item, .done-row { transition: background-color .4s ease-out, box-shadow .4s ease-out; }
+.item, .done-row { transition: background-color .4s ease-out; }
 @keyframes arrive { 0%, 100% { background-color: color-mix(in srgb, var(--accent-bg) 55%, transparent); } 40% { background-color: var(--accent-bg); } }
 @media (prefers-reduced-motion: reduce) { .item.moved, .done-row.moved { animation: none; } }
 .fold .dot { margin-left: 2px; vertical-align: 1px; }
 .dot { display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); vertical-align: 2px; }
 .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; vertical-align: -2px; }
 .ico.down { transform: rotate(90deg); }
+.ico.left { transform: rotate(180deg); }
+.unread button { color: inherit; border-color: currentColor; }
 /* The chevron reaches into the card's padding, so the row's text runs nearly to the edge instead of keeping a column for it. */
-.chev { border: 0; padding: 4px 2px; margin: -2px -8px -2px -6px; color: var(--dim); display: inline-flex; }
+.chev { border: 0; padding: 0; width: 24px; height: 24px; margin: -1px -8px -1px -4px; color: var(--dim); display: inline-flex; align-items: center; justify-content: center; }
 /* A row opens on a click anywhere, so its chevron shows only where the pointer or the keyboard is, when the
    row is open, and always on a touch screen. */
 .chev { opacity: 0; transition: opacity .15s ease-out; }
@@ -321,6 +330,8 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .more { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; cursor: default; }
 .col.mine .item:not(.sub) .more { margin-left: 34px; }
 .flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); }
+.flagline { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--warn); font-size: 12.5px; min-width: 0; }
+.flagline span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more .links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
 /* A ticket's details as rows, one per source: a label column (Linear, Git, Slack…) and what that source says.
    In a narrow column the label goes above its value. */
@@ -336,6 +347,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
   font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .15s ease-out; }
 .rows .label .stamp { display: none; margin-left: auto; height: auto; }
 .rows .row:hover .stamp, .rows .row:focus-within .stamp { opacity: 1; }
+@media (hover: none) { .rows .stamp { opacity: 1; } }
 .said .head .when .abs { display: none; }
 .rows .row:hover .said .head .when .rel, .rows .row:focus-within .said .head .when .rel { display: none; }
 .rows .row:hover .said .head .when .abs, .rows .row:focus-within .said .head .when .abs { display: inline; }
@@ -369,7 +381,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .done-row .dim { white-space: nowrap; }
 .filter { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; }
 input.search { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; width: 190px; caret-color: var(--accent); }
-input.search::placeholder { color: var(--dim); }
+input::placeholder { color: var(--dim); opacity: 1; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .item:focus-visible { outline-offset: -2px; }
 ::selection { background: var(--accent-bg); color: var(--text); }
@@ -379,7 +391,7 @@ a { text-underline-offset: 2px; }
 
 .settings { max-width: 780px; display: grid; gap: 40px; }
 .settings h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
-.settings .lede { color: var(--dim); font-size: 13px; margin: 0 0 12px; max-width: 68ch; }
+.settings .lede { color: var(--dim); font-size: 13px; margin: 0 0 12px; max-width: 60ch; text-wrap: pretty; }
 .set { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 24px; padding: 11px 0; border-top: 1px solid var(--line); align-items: baseline; }
 .set > .name { color: var(--dim); }
 .set .hint { grid-column: 2; color: var(--dim); font-size: 13px; }
@@ -402,9 +414,27 @@ select.project:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .checked.stale { color: var(--warn); }
 .checked .auto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); margin-right: 6px; vertical-align: 1px; }
 .checked .auto.bad { background: var(--warn); }
+.cost { margin-left: 5px; color: var(--dim); font-size: 11.5px; font-weight: 400; }
+/* Under the header on the board: the search, the mismatches, sources that could not be read, and the keys. */
+.boardbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: -8px 0 20px; }
+.boardbar input.search { width: 220px; }
+.small-note { font-size: 12px; }
+@media (max-width: 640px) { .boardbar input.search { flex: 1 1 100%; width: auto; } }
+.unread { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 20px; padding: 9px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+.unread b { font-weight: 600; }
+.unread ul { margin: 0; padding: 0; list-style: none; color: var(--text); flex-basis: 100%; }
+.never-checked { max-width: 520px; padding: 22px 24px; border: 1px dashed var(--edge); border-radius: 14px; }
+.never-checked h2 { font-size: 16px; margin: 0 0 6px; }
+.never-checked p { margin: 0 0 14px; color: var(--dim); }
+.keys { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 12px 0 18px; font-size: 13px; }
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--edge); border-radius: 5px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; background: var(--card); }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 16px;
+  border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); font-size: 13px; max-width: calc(100vw - 24px); }
+.toast button { color: var(--bg); border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
+.toast button:hover { border-color: var(--bg); }
 .path { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .check { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; cursor: pointer; }
-.check input { accent-color: var(--accent); margin: 0; translate: 0 1px; }
+.check input { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; flex: none; translate: 0 3px; }
 .check.off { color: var(--dim); cursor: default; }
 .tokens { display: inline-flex; flex-wrap: wrap; gap: 6px; vertical-align: middle; }
 .savebar { display: flex; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -415,9 +445,23 @@ button:disabled:hover { border-color: var(--line); }
 .panel .entry { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .panel .entry:last-child { border-bottom: 0; }
 table { width: 100%; border-collapse: collapse; }
+/* History: a heading per day, then each change with its time. */
+.day { font-size: 13px; font-weight: 600; color: var(--dim); margin: 22px 0 6px; }
+.day:first-of-type { margin-top: 0; }
+p.center { text-align: center; padding: 12px 0; }
+.changes td.time { width: 1%; white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; }
+.changes td.tid { width: 1%; white-space: nowrap; }
+.changes td.tid button { font: inherit; font-weight: 500; border: 0; padding: 2px 0; color: var(--accent); }
+.changes td.tid button:hover { text-decoration: underline; }
+@media (max-width: 640px) { .changes td { display: block; border: 0; padding: 0; } .changes tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); } .changes td.time { display: inline; margin-right: 8px; } .changes td.tid { display: inline; } }
 td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .error { background: var(--danger-bg); color: var(--danger); padding: 10px 14px; border-radius: 10px; }
+.error.banner { display: flex; align-items: baseline; gap: 12px; }
+.error.banner button { color: var(--danger); border-color: transparent; flex: none; }
+.error.banner button:hover { border-color: currentColor; }
+.set .rowerror { grid-column: 2; color: var(--danger); font-size: 13px; }
+@media (max-width: 640px) { .set .rowerror { grid-column: 1; } }
 </style>
 </head>
 <body>
@@ -539,11 +583,18 @@ const stop = (event) => event.stopPropagation();
 const Link = ({ url, children, cls }) => (safe(url)
   ? html`<a class=${cls} href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${!(cls === "id" && (markOf(url) === "linear" || markOf(url) === "jira")) && html`<${Mark} url=${url} />`}${children}</a>`
   : html`<span class=${cls}>${children}</span>`);
-// A ticket's mismatches as one warning mark; what they say is in its title and in the ticket's details.
+// A ticket's mismatches as a warning mark; what they say is in its title and in the ticket's details.
 function Flag({ flags }) {
   if (!flags || !flags.length) return null;
   const words = flags.length === 1 ? "1 mismatch" : flags.length + " mismatches";
   return html`<span class="flagged" role="img" aria-label=${words} title=${words + ":\n" + flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`;
+}
+// The same on a closed card, in words on a line of its own (the first one, cut to the line), so the card tells a
+// harmless mismatch from a serious one without a hover.
+function FlagLine({ flags }) {
+  if (!flags || !flags.length) return null;
+  const more = flags.length > 1 ? " (+" + (flags.length - 1) + " more)" : "";
+  return html`<div class="flagline" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /><span>${flags[0].text}${more}</span></div>`;
 }
 
 function ago(iso, nowIso) {
@@ -584,6 +635,24 @@ async function api(path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "The board's server answered " + response.status + (response.statusText ? " " + response.statusText : "") + ".");
   return data;
+}
+
+// A settings page with changes not saved says so here, so leaving it (another tab, another project, closing the page) asks first.
+const Unsaved = { text: "" };
+const leaveOk = () => !Unsaved.text || window.confirm(Unsaved.text + " Leave without saving?");
+window.addEventListener("beforeunload", (event) => { if (Unsaved.text) { event.preventDefault(); event.returnValue = ""; } });
+// An error across the top of the page, until it is closed or the next action succeeds.
+const ErrorBanner = ({ error, onClose }) => (error ? html`<div class="error banner" role="alert"><span class="grow">${error}</span>
+  ${onClose && html`<button class="small" onClick=${onClose}>Close</button>`}</div>` : null);
+// Runs `load` every `ms` while the page is in view, and once more when it comes back into view. A hidden tab asks nothing.
+function useVisibleInterval(load, ms) {
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, ms);
+    const back = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", back); };
+  }, [load]);
 }
 
 // A link the Claude desktop app opens as a new Code session in a folder, with the prompt filled
@@ -683,7 +752,7 @@ const quote = (text) => "'" + String(text).replace(/'/g, "'\\''") + "'";
 const leaf = (path) => String(path).replace(/\/+$/, "").split("/").pop();
 const USED = { claude: "claude", codex: "codex", "claude-code": "claude-code", "codex-cli": "codex", "cursor-agent": "cursor" };
 const APP = { claude: "Claude", codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor" };
-function NewChat({ id, ticket, starters, places }) {
+function NewChat({ id, ticket, starters, places, secondary }) {
   const [at, setAt] = useState(null);
   const [copied, setCopied] = useState("");
   const [choosing, setChoosing] = useState(false);
@@ -767,7 +836,7 @@ function NewChat({ id, ticket, starters, places }) {
     <//>`;
   };
   return html`<${React.Fragment}>
-    <button class="start" ref=${trigger} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle} title=${prompt + (ticket.folder && !ask ? "\n" + ticket.folder : "")}>New chat <${Icon} name="chevron" cls="down" /></button>
+    <button class=${secondary ? "small" : "start"} ref=${trigger} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle} title=${prompt + (ticket.folder && !ask ? "\n" + ticket.folder : "")}>New chat <${Icon} name="chevron" cls="down" /></button>
     ${at && html`<div class="menu" role="menu" aria-label=${"New chat for " + id} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
       ${picking ? folders(picking) : html`<${React.Fragment}>
         ${ask && starters.length > 0 && html`<div class="head">${choosing ? "Pick an agent, then its folder" : "No repository is known for " + id + " yet"}</div>`}
@@ -845,7 +914,7 @@ function Chat({ chat, primary, compact, now }) {
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
   return listed(html`<button class=${(primary ? "small" : "small plain") + (compact ? " mini" : "")} onClick=${copy}
     title=${name + ": " + chat.title + "\nCopies: " + command} aria-label=${compact ? "Copy the command that resumes the chat in " + name : primary ? (done ? "Resume command copied" : "Resume in " + name) : null}>
-    <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label">Resume in ${name}</span>` : chat.title}</button>`);
+    <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label long">Resume in ${name}</span><span class="label short">Resume</span>` : chat.title}</button>`);
 }
 
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
@@ -859,8 +928,16 @@ const shortAgo = (iso, now) => { const span = ago(iso, now); return span === "to
 const WaitLine = ({ wait, stale, since }) => html`<div class=${"waitline" + (stale ? " stale" : "")} title=${since ? "Waiting since " + when(since) : null}>
   <${Icon} name="clock" /><span class="what" title=${wait.verb + " " + wait.on}><b>${wait.verb}</b> ${wait.on}</span>
   ${wait.links.length > 0 && html`<span class="go-to">${wait.links.map((link) => html`<a key=${link.url} href=${link.url}
-    target="_blank" rel="noreferrer" onClick=${stop} data-tip=${link.hint} aria-label=${link.hint}><${Mark} url=${link.url} plain /></a>`)}</span>`}
+    target="_blank" rel="noreferrer" onClick=${stop} data-tip=${link.hint} aria-label=${link.hint}><${Mark} url=${link.url} plain /><span class="word" aria-hidden="true">${link.label}</span></a>`)}</span>`}
 </div>`;
+
+// A reason chip, unless the words beside it already say it ("Sub-issues" before "on its sub-issues").
+const ReasonUnlessSaid = ({ ticket, words }) => {
+  const key = reasonOf(ticket);
+  return key && (words || "").toLowerCase().includes(REASONS[key][0].toLowerCase()) ? null : html`<${Reason} ticket=${ticket} />`;
+};
+// The rules' reason for a focus ticket, when it says more than that the ticket is in your column.
+const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.test(why.trim()) ? why : null);
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
@@ -887,6 +964,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const from = moved && html`<span class="reason accent from" title=${"Was in " + PLACES[moved.from] + " when you last looked. Rest the pointer on it to clear this."}>Moved from ${PLACES[moved.from]}</span>`;
   const dot = changed && !moved && html`<span class="dot" role="img" aria-label="Changed since you last looked" title="Changed since you last looked"></span>`;
   const familyFlags = [...flags, ...family.flatMap(([, , kidFlags]) => kidFlags)];
+  // A parent's waiting sub-issues are listed on the card; its details list only the others.
+  const listed = new Set(wait && wait.subs ? wait.subs.map((kid) => kid.id) : []);
+  const otherKids = family.filter(([kid]) => !listed.has(kid));
   const bySubs = reasonOf(ticket) === "subissues" && family.length > 0;
   // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
   const tracker = React.useContext(Tracker);
@@ -902,13 +982,12 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     <${Link} url=${ticket.url} cls="id">${id}<//>
     ${!sub && from}
     ${!sub && notMine}
-    ${!sub && alert && alert.key !== reasonOf(ticket) && html`<${Reason} ticket=${ticket} />`}
+    ${!sub && alert && alert.key !== reasonOf(ticket) && !ticket.by_mention && html`<${Reason} ticket=${ticket} />`}
     ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && html`<span>${stage}</span>`}
     ${!sub && (priority === "urgent" || priority === "high" || (fresh && priority)) && html`<span class=${priority}>${ticket.priority}</span>`}
     ${!sub && fresh && age && html`<span>${ticket.created ? "Created " : "Changed "}${age}</span>`}
     ${!sub && html`<${Repo} name=${ticket.repo} />`}
-    ${!sub && html`<${Flag} flags=${flags} />`}
-  </div>`;
+  </div>${!sub && html`<${FlagLine} flags=${flags} />`}`;
   // A compact row's line of facts: the id, who it waits on, its sub-issues, and a priority worth seeing.
   const compactFacts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
@@ -917,13 +996,13 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     ${waiting && !bySubs && !working && !wait && html`<span class="on" title=${"Waiting on " + ticket.waiting_on}>on ${ticket.waiting_on}</span>`}
     ${family.length > 0 && html`<span>${family.length === 1 ? "1 sub-issue" : family.length + " sub-issues"}</span>`}
     ${(priority === "urgent" || priority === "high") && html`<span class=${priority}>${ticket.priority}</span>`}
-    <${Flag} flags=${familyFlags} />
-  </div>`;
+  </div><${FlagLine} flags=${familyFlags} />`;
   // What the tracker says, for the details: its status (and the board's stage where the card does not show it and it
   // differs), and for a compact card when it was made and a priority its row leaves out; then whose it is.
   const trackerMark = markOf(ticket.url) === "linear" || markOf(ticket.url) === "jira" ? markOf(ticket.url) : null;
   const trackerFacts = [
-    (sub || compact) && stage && stage.toLowerCase() !== (ticket.linear_status || "").toLowerCase() ? stage : null,
+    // The board's own stage only where it says more than the column does: not "Waiting" or "Not started".
+    (sub || compact) && stage && !["waiting", "not_started"].includes(ticket.stage) && stage.toLowerCase() !== (ticket.linear_status || "").toLowerCase() ? stage : null,
     ticket.linear_status,
     compact && ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
     compact && priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority",
@@ -933,7 +1012,10 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         + (ticket.asked_in === "slack" ? ", on the board because you were asked in Slack" : ", on the board because you were mentioned") : null,
   ].filter(Boolean);
   // The row is not a Tab stop of its own (its chevron button is the control), but j and k move focus to it.
-  return html`<div class=${classes} tabIndex="-1" onClick=${() => { notice.now(); toggle(); }} onKeyDown=${keys} onFocus=${notice.now} onMouseEnter=${notice.enter} onMouseLeave=${notice.leave}>
+  // Its id and what keys can do to it (snooze, dismiss a mention) are on the row, for the board's keys.
+  return html`<div class=${classes} tabIndex="-1" data-id=${id} data-snooze=${decide && !sub ? "yes" : null} data-title=${ticket.title}
+    data-mention=${decide && !sub && ticket.by_mention && ticket.mention_key ? ticket.mention_key : null}
+    onClick=${() => { notice.now(); toggle(); }} onKeyDown=${keys} onFocus=${notice.enter} onBlur=${notice.leave} onMouseEnter=${notice.enter} onMouseLeave=${notice.leave}>
     ${alert && html`<div class=${"waits tone-" + (alert.tone || "plain")} title=${alert.meaning + (alert.text ? "\n" + alert.text : "")}>
       <span class="pip"></span><span class="label">${alert.label}</span>${alert.text && html`<span class="wants">${alert.text}</span>`}
     </div>`}
@@ -951,7 +1033,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
           : html`<div class="waitfor"><${WaitLine} wait=${wait} stale=${stale} since=${ticket.waiting_since} /></div>`)}
         ${!sub && !compact && html`<div class="title">${ticket.title}${dot}</div>`}
         ${!sub && !compact && action && next && !alert && html`<div class="next"><${Reason} ticket=${ticket} />${next}</div>`}
-        ${!sub && !compact && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${Reason} ticket=${ticket} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
+        ${!sub && !compact && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && !compact && facts}
         ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${notMine}${ticket.move === "theirs" && html`<${Reason} ticket=${ticket} />`}<${State} chat=${live} now=${now} short idle=${working} /><${Flag} flags=${flags} /></div>`}
       </div>
@@ -967,17 +1049,17 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     ${open && html`<div class="more" onClick=${stop}>
       ${flags.map((flag) => html`<div class="flag" key=${flag.key}>
         <span class="grow"><${Icon} name="warn" /> ${flag.text}</span>
-        ${decide && html`<button class="small plain" onClick=${() => decide("dismiss", flag.key)}>Dismiss</button>`}
+        ${decide && html`<button class="small plain" title="Hide this mismatch; it stays hidden on later checks" onClick=${() => decide("dismiss", flag.key)}>Hide</button>`}
       </div>`)}
       <div class="rows">
-        ${focus && (focus.why || parent) && html`<${Row} label="Why first">${[focus.why, parent && "Part of " + parent + "."].filter(Boolean).join(" ")}<//>`}
+        ${focus && (whyOf(focus.why) || parent) && html`<${Row} label="Why first">${[whyOf(focus.why), parent && "Part of " + parent + "."].filter(Boolean).join(" ")}<//>`}
         ${live && live.state === "reply" && live.wants && html`<${Row} label="The chat asks">${live.wants}<//>`}
-        ${(sub || compact) && waiting && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${Reason} ticket=${ticket} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
+        ${(sub || compact) && waiting && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
         ${ticket.last && html`<${Row} label="Last" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.last}<//>`}
         ${ticket.next && (!action || focus) && ticket.next !== next && html`<${Row} label="Next" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.next}<//>`}
         ${trackerFacts.length > 0 && html`<${Row} label=${tracker} mark=${trackerMark} at=${ticket.seen && ticket.seen.linear_updated_at} now=${now} what=${"Updated in " + tracker}>${trackerFacts.join(" · ")}<//>`}
-        ${compact && family.length > 0 && html`<${Row} label="Sub-issues"><div class="kids">
-          ${family.map(([kid, kidTicket, kidFlags]) => html`<div class="kid" key=${kid}>
+        ${compact && otherKids.length > 0 && html`<${Row} label=${listed.size ? "Other sub-issues" : "Sub-issues"}><div class="kids">
+          ${otherKids.map(([kid, kidTicket, kidFlags]) => html`<div class="kid" key=${kid}>
             <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
           </div>`)}
         </div><//>`}
@@ -989,13 +1071,13 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         </div><//>`}
       </div>
       <div class="acts">
-        ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`}
+        ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
         ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
         ${checkNow && !askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
           title="Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens."><${Icon} name="refresh" />${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
         ${decide && !sub && html`<${SnoozeMenu} id=${id} onPick=${(until) => decide("snooze", id, until)} />`}
         ${decide && !sub && ticket.by_mention && ticket.mention_key && html`<button class="small plain" onClick=${() => decide("dismiss", ticket.mention_key, undefined, ticket.title)}
-          title="Nothing more to do on it: it leaves the board until someone mentions you or asks you about it again.">Dismiss</button>`}
+          title="Nothing more to do on it: it leaves the board until someone mentions you or asks you about it again. (x)">Dismiss mention</button>`}
       </div>
     </div>`}
   </div>`;
@@ -1064,7 +1146,7 @@ const Row = ({ label, mark, children, at, now, what }) => html`<div class="row">
   <div class="label">${mark && html`<${Mark} kind=${mark} plain />`}${label}<${Stamp} at=${at} now=${now} what=${what} /></div>
   <div class="value">${children}</div>${at ? html`<${Stamp} at=${at} now=${now} what=${what} />` : html`<span class="stamp"></span>`}</div>`;
 
-function Board({ project, state, decide, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
+function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
   const [showDone, setShowDone] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
   const { repo } = React.useContext(Filter);
@@ -1099,9 +1181,12 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
   const tops = every.filter((id) => [id, ...(kids[id] || [])].some(fits));
   // The chat that puts a family in "Working on now", and whose ticket it is: one at work or waiting for you,
   // the ones waiting first. A ticket with an open chat also counts while nothing else says it has started,
-  // even when that chat is idle.
+  // even when that chat is idle. So does one whose only wait is a reply on the ticket that nobody was asked for,
+  // such as a plan you posted and carry on with: an open chat says the work goes on.
+  const unasked = (ticket) => ticket.move === "theirs" && ticket.reason === "reply" && ticket.waiting_on === "a reply on the ticket";
   const lead = (id) => [id, ...(kids[id] || [])].flatMap((one) => about(one)
-    .filter((chat) => chat.state in PRESSING || (chat.state && tickets[one].move === "not_started")).map((chat) => ({ id: one, chat })))
+    .filter((chat) => chat.state in PRESSING || (chat.state && (tickets[one].move === "not_started" || unasked(tickets[one]))))
+    .map((chat) => ({ id: one, chat })))
     .sort((a, b) => (PRESSING[a.chat.state] ?? 2) - (PRESSING[b.chat.state] ?? 2))[0];
   // A parent sits in the column of the most pressing ticket in its family.
   const column = (id) => focus[id] ? "mine" : lead(id) ? "working" : [id, ...(kids[id] || [])].filter((one) => tickets[one].mine !== false)
@@ -1135,8 +1220,9 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
     if (ticket.move === "mine" && ticket.mine !== false) {
       const key = reasonOf(ticket), text = on + ((one === id && focus[one] && focus[one].text) || ticket.next || "");
       const [label, tone, meaning] = REASONS[key];
-      if (ticket.by_mention && ORDER.indexOf(key) > ORDER.indexOf("answer")) {
-        return { rank: ORDER.indexOf("answer"), key: "answer", mention: true, tone: "warn", label: mentionLabel(ticket), text, meaning: "Someone waits for your answer" };
+      // On the board for a mention, not because it is yours: the move is the answer, whatever the ticket's own next step.
+      if (ticket.by_mention) {
+        return { rank: ORDER.indexOf("answer"), key: "answer", mention: true, tone: "warn", label: mentionLabel(ticket), text: on + ((ticket.last || "").split("; ")[0] || text), meaning: "Someone waits for your answer" };
       }
       return { rank: ORDER.indexOf(key), key, mention: key === "answer" && ticket.by_mention, tone: tone || "accent", label, text, meaning };
     }
@@ -1212,15 +1298,16 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
   return html`<${React.Fragment}>
     ${showAlerts && html`<div class="panel">
       ${open.length === 0 && html`<div class="entry dim">No open mismatches.</div>`}
+      ${open.length > 1 && html`<div class="entry"><span class="grow dim">Where the sources disagree, or work sits only on this machine. Hide the ones that do not matter; they stay hidden on later checks.</span>
+        <button class="small" onClick=${() => many("dismiss", open.map((item) => item.key))}>Hide all ${open.length}</button></div>`}
       ${open.map((item) => html`<div class="entry" key=${item.key}>
         <span class="grow">${item.ticket && html`<${Link} url=${urlOf(item.ticket)} cls="id">${item.ticket}<//>`}${item.ticket && " "}${item.text}</span>
-        <button class="small" onClick=${() => decide("dismiss", item.key)}>Dismiss</button>
+        <button class="small" onClick=${() => decide("dismiss", item.key)}>Hide</button>
       </div>`)}
       ${hidden.map((item) => html`<div class="entry dim" key=${item.key}>
         <span class="grow"><s>${item.ticket && item.ticket + " "}${item.text}</s></span>
         <button class="small plain" onClick=${() => decide("restore", item.key)}>Bring back</button>
       </div>`)}
-      ${(state.could_not_check || []).map((line) => html`<div class="entry dim" key=${line}>Could not check: ${line}</div>`)}
     </div>`}
 
     ${(repo || words) && html`<div class="filter">
@@ -1229,7 +1316,7 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
     </div>`}
     ${groups.working.length > 0 && html`<section class="col working">
       <h2><span>Working on now</span><span>${groups.working.length}</span></h2>
-      <div class="strip">
+      <div class=${"strip" + (groups.working.length === 1 ? " one" : "")}>
         ${groups.working.map((id) => html`<div class="card" key=${id}>
           <${Call} chat=${lead(id).chat} now=${state.now} note=${lead(id).id !== id ? "on " + lead(id).id : ""} />
           <div class="body">
@@ -1248,32 +1335,81 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
         </div>`) : groups[key].length > 0 && html`<div class="list">
           ${groups[key].map((id) => item(id, { compact: true, family: family(id), alert: alertOf(id, key), wait: key === "theirs" ? waitOf(id) : null }))}
         </div>`}
-        ${key === "not_started" && snoozed.length > 0 && html`<div style=${{ marginTop: "14px" }}>
-          <div class="empty">Snoozed</div>
+        ${key === "not_started" && snoozed.length > 0 && html`<div class="later">
+          <h3>Snoozed</h3>
           ${snoozed.map(([id, until]) => html`<div class="done-row" key=${id}>
             <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title} · back ${dayName(until)}</span>
             <button class="small plain" onClick=${() => decide("wake", id)}>Wake</button>
           </div>`)}
         </div>`}
+        ${key === "not_started" && (groups.done.length > 0 || dismissedMentions.length > 0) && html`<div class="later">
+          ${groups.done.length > 0 && html`<section>
+            <button class="fold" aria-expanded=${showDone} onClick=${() => setShowDone(!showDone)}>
+              <${Icon} name="chevron" />Done recently<span>${groups.done.length}</span>${!showDone && groups.done.some((id) => moved[id]) && html`<span class="dot" role="img" aria-label="A ticket moved here since you last looked" title="A ticket moved here since you last looked"></span>`}
+            </button>
+            ${showDone && html`<div class="done-rows">${doneRows}</div>`}
+          </section>`}
+          ${dismissedMentions.length > 0 && html`<section>
+            <button class="fold" aria-expanded=${showDismissed} onClick=${() => setShowDismissed(!showDismissed)}>
+              <${Icon} name="chevron" />Dismissed<span>${dismissedMentions.length}</span>
+            </button>
+            ${showDismissed && html`<div class="done-rows">${dismissedMentions.map(([key, one, id]) => html`<div class="done-row" key=${key}>
+              <${Link} url=${urlOf(id)} cls="id">${id}<//><span class="grow">${(tickets[id] && tickets[id].title) || one.note || ""}</span>
+              <span class="dim" title=${"Dismissed " + when(one.at)}>${shortAgo(one.at, state.now)}</span>
+              <button class="small plain" title="Back on the board after the next check, if the mention or ask still waits for you" onClick=${() => bringBack(key)}>Bring back</button>
+            </div>`)}</div>`}
+          </section>`}
+        </div>`}
       </section>`)}
     </div>
-    ${groups.done.length > 0 && html`<section>
-      <button class="fold" aria-expanded=${showDone} onClick=${() => setShowDone(!showDone)}>
-        <${Icon} name="chevron" />Done recently<span>${groups.done.length}</span>${!showDone && groups.done.some((id) => moved[id]) && html`<span class="dot" role="img" aria-label="A ticket moved here since you last looked" title="A ticket moved here since you last looked"></span>`}
-      </button>
-      ${showDone && html`<div class="done-rows">${doneRows}</div>`}
-    </section>`}
-    ${dismissedMentions.length > 0 && html`<section>
-      <button class="fold" aria-expanded=${showDismissed} onClick=${() => setShowDismissed(!showDismissed)}>
-        <${Icon} name="chevron" />Dismissed<span>${dismissedMentions.length}</span>
-      </button>
-      ${showDismissed && html`<div class="done-rows">${dismissedMentions.map(([key, one, id]) => html`<div class="done-row" key=${key}>
-        <${Link} url=${urlOf(id)} cls="id">${id}<//><span class="grow">${(tickets[id] && tickets[id].title) || one.note || ""}</span>
-        <span class="dim" title=${"Dismissed " + when(one.at)}>${shortAgo(one.at, state.now)}</span>
-        <button class="small plain" title="Back on the board after the next check, if the mention or ask still waits for you" onClick=${() => bringBack(key)}>Bring back</button>
-      </div>`)}</div>`}
-    </section>`}
   <//>`;
+}
+
+// A history line in the board's own words. The server writes the stage and column keys ("move: mine → theirs"),
+// and a decision under the key it was made on ("mention:ABC-1:…", "ABC-1:3f2a…", or the ticket for a snooze).
+const stageWord = (key) => (key === "None" || !key ? "no stage" : STAGES[key] || key);
+const placeWord = (key) => PLACES[key] || stageWord(key);
+function historyLine(row) {
+  const key = row.ticket || "", change = row.change || "";
+  const mention = /^mention:([^:]+):/.exec(key);
+  const id = mention ? mention[1] : (/^([A-Z][A-Z0-9]*-\d+)(:|$)/.exec(key) || [])[1] || "";
+  const kind = mention ? "mention" : id && id !== key ? "mismatch" : "ticket";
+  let m;
+  const words = (m = /^move: (\S+) → (\S+)$/.exec(change)) ? "Moved from " + placeWord(m[1]) + " to " + placeWord(m[2])
+    : (m = /^(\S+) → (\S+)$/.exec(change)) ? "Now " + stageWord(m[2]).toLowerCase() + ", was " + stageWord(m[1]).toLowerCase()
+    : (m = /^appeared as (\S+)$/.exec(change)) ? "Came onto the board, " + stageWord(m[1]).toLowerCase()
+    : (m = /^left the list \(was (\S+)\)$/.exec(change)) ? "Left the board, was " + stageWord(m[1]).toLowerCase()
+    : (m = /^now waiting on (.+)$/.exec(change)) ? "Now waiting on " + m[1]
+    : (m = /^snooze until (\S+)$/.exec(change)) ? "Snoozed until " + dayName(m[1], true)
+    : change === "wake" ? "Woken from its snooze"
+    : change === "dismiss" ? (kind === "mention" ? "Mention dismissed" : "Mismatch hidden")
+    : change === "restore" ? (kind === "mention" ? "Mention brought back" : "Mismatch brought back")
+    : change;
+  return { id: id || (kind === "ticket" ? key : ""), words, move: m && /^move: /.test(change) ? /→ (\S+)$/.exec(change)[1] : null };
+}
+// Rows newest first, a heading per day, and a ticket bouncing between columns within an hour as one row.
+function historyDays(rows) {
+  const days = [];
+  for (const row of rows) {
+    const line = historyLine(row);
+    const day = new Date(row.at).toDateString();
+    if (!days.length || days[days.length - 1].day !== day) days.push({ day, at: row.at, rows: [] });
+    const list = days[days.length - 1].rows, last = list[list.length - 1];
+    if (last && line.move && last.move && last.id === line.id && new Date(last.first) - new Date(row.at) < 3600000) {
+      last.times += 1; last.first = row.at;
+      last.words = "Moved " + last.times + " times, now in " + placeWord(last.move);
+      continue;
+    }
+    list.push({ ...line, n: row.n, at: row.at, first: row.at, times: 1 });
+  }
+  return days;
+}
+function dayHeading(iso) {
+  const at = new Date(iso), today = new Date();
+  const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
+  if (at.toDateString() === today.toDateString()) return "Today";
+  if (at.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return at.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", ...(at.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
 }
 
 // The history loads a page at a time: the next page when its end scrolls near, and the rows added since
@@ -1282,11 +1418,12 @@ function History({ project, state, setError }) {
   const [rows, setRows] = useState(null);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [only, setOnly] = useState("");
   const end = React.useRef(null);
   const busy = React.useRef(false);
   const url = (extra) => "/api/history?project=" + encodeURIComponent(project) + extra;
   useEffect(() => {
-    setRows(null); setMore(false);
+    setRows(null); setMore(false); setOnly("");
     api(url("")).then((page) => { setRows(page.rows); setMore(page.more); })
       .catch((problem) => setError(String(problem.message || problem)));
   }, [project]);
@@ -1317,10 +1454,24 @@ function History({ project, state, setError }) {
   }, [more, older]);
   if (!rows) return html`<p class="dim">Loading…</p>`;
   if (!rows.length) return html`<p class="dim">No changes recorded yet. They appear from the second run on.</p>`;
-  return html`<div class="panel"><table><tbody>
-    ${rows.map((row) => html`<tr key=${row.n}><td class="dim" style=${{ whiteSpace: "nowrap", width: "1%" }}>${when(row.at)}</td><td class="id" style=${{ width: "1%" }}>${row.ticket}</td><td>${row.change}</td></tr>`)}
-  </tbody></table></div>
-  ${more && html`<p class="dim" ref=${end} style=${{ textAlign: "center", padding: "12px 0" }}>
+  const tickets = state.tickets || {};
+  const days = historyDays(only ? rows.filter((row) => historyLine(row).id === only) : rows);
+  return html`${only && html`<div class="filter">
+      <span>Changes to <${Link} url=${(tickets[only] || {}).url} cls="id">${only}<//>${tickets[only] ? " · " + tickets[only].title : ""}</span>
+      <button class="small" onClick=${() => setOnly("")}>Show all</button>
+    </div>`}
+    ${days.length === 0 && html`<p class="dim">No changes to ${only} in what is loaded.</p>`}
+    ${days.map((day) => html`<${React.Fragment} key=${day.day}>
+      <h2 class="day">${dayHeading(day.at)}</h2>
+      <div class="panel"><table class="changes"><tbody>
+        ${day.rows.map((row) => html`<tr key=${row.n}>
+          <td class="time" title=${when(row.at)}>${new Date(row.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</td>
+          <td class="tid">${row.id && html`<button title=${"Show only the changes to " + row.id} onClick=${() => setOnly(row.id)}>${row.id}</button>`}</td>
+          <td>${row.words}</td>
+        </tr>`)}
+      </tbody></table></div>
+    <//>`)}
+  ${more && html`<p class="dim center" ref=${end}>
     ${loading ? "Loading older changes…" : html`<button onClick=${older}>Load older changes</button>`}</p>`}`;
 }
 
@@ -1345,10 +1496,10 @@ function Checked({ state, checking, checkNow }) {
   }, [running]);
   return html`<span class="sr-only" role="status">${said}</span>
   <span class=${"checked" + (old && !running ? " stale" : "")} title=${title}>
-    ${watch.on && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${running ? (ticket ? "Rechecking " + ticket + "…" : "Checking…") : at ? "Checked " + since(at, state.now) : "Not checked yet"}
+    ${watch.on && at && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${running ? (ticket ? "Rechecking " + ticket + "…" : "Checking…") : at ? "Checked " + since(at, state.now) : "Not checked yet"}
   </span>
   ${!running && html`<button class="small plain" onClick=${() => checkNow()}
-    title="Read the tracker, the pull requests and git now. Free; the agent runs only for tickets that changed.">Check now</button>`}`;
+    title="Read the tracker, the pull requests and git now. Free; the agent runs only for tickets that changed.">Check now<span class="cost">free</span></button>`}`;
 }
 
 // Settings come in two places. The one for all projects, reached from the main page, holds the accounts this
@@ -1363,6 +1514,14 @@ const setRow = (name, value, hint) => html`<div class="set" key=${name}><span cl
 // Slack and Wispr Flow are optional: they add what is said about a ticket, and a check goes on without them.
 function Accounts({ project, setError, children }) {
   const [data, setData] = useState(null);
+  // A failed action's message, on the row it was for: { [row]: text }.
+  const [failed, setFailed] = useState({});
+  const attempt = async (row, work) => {
+    setFailed({});
+    try { await work(); } catch (problem) { setFailed({ [row]: String(problem.message || problem) }); }
+  };
+  // Forgetting a token or a sign-in asks first: getting it back means making or pasting a new one.
+  const [asking, setAsking] = useState(null);
   const query = project ? "?project=" + project : "";
   const load = () => api("/api/watch" + query).then(setData).catch((problem) => setError(String(problem.message || problem)));
   useEffect(() => { load(); }, [project]);
@@ -1377,17 +1536,18 @@ function Accounts({ project, setError, children }) {
     const stop = setTimeout(() => setWaiting(""), 5 * 60 * 1000);
     return () => { clearInterval(timer); clearTimeout(stop); };
   }, [waiting, project]);
-  const connect = async (source) => {
-    setError("");
+  const connect = (source) => {
     // Opened before the request, so the browser counts it as the click's own tab and does not block it.
     const tab = source !== "azure" ? window.open("", "_blank") : null;
-    try {
-      const answer = await api("/api/connect", { source });
-      if (answer.open && tab) tab.location = answer.open;
-      else if (answer.open) window.location = answer.open;
+    return attempt(source, async () => {
+      try {
+        const answer = await api("/api/connect", { source });
+        if (answer.open && tab) tab.location = answer.open;
+        else if (answer.open) window.location = answer.open;
+      } catch (problem) { if (tab) tab.close(); throw problem; }
       setWaiting(source);
       await load();
-    } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
+    });
   };
   // A token is checked by the board before it is kept, and never shown again. Each row keeps what is typed in it:
   // Azure DevOps a personal access token, Slack a user token, a Jira site an Atlassian email and an API token.
@@ -1395,56 +1555,43 @@ function Accounts({ project, setError, children }) {
   // Where the az command already works, the token field opens only when asked for.
   const [tokenOpen, setTokenOpen] = useState("");
   const type = (key, field, value) => setTyped({ ...typed, [key]: { ...(typed[key] || {}), [field]: value } });
-  const saveToken = async (key, one) => {
-    setError("");
+  const saveToken = (key, one) => attempt(key, async () => {
     const given = typed[key] || {};
     const body = one.site ? { source: "jira", site: one.site, email: given.email || "", token: given.token || "" } : { source: key, token: given.token || "" };
-    try { await api("/api/connect", body); setTyped({ ...typed, [key]: {} }); setTokenOpen(""); await load(); }
-    catch (problem) { setError(String(problem.message || problem)); }
-  };
-  const disconnect = async (source, site) => {
-    setError("");
-    try { await api("/api/disconnect", site ? { source, site } : { source }); await load(); }
-    catch (problem) { setError(String(problem.message || problem)); }
-  };
+    await api("/api/connect", body); setTyped({ ...typed, [key]: {} }); setTokenOpen(""); await load();
+  });
+  const disconnect = (row, source, site) => attempt(row, async () => { await api("/api/disconnect", site ? { source, site } : { source }); await load(); });
   // On a project's page, every source with an account can be given a sign-in for that project only, and Slack and
   // Wispr Flow can be turned off for it. The shared sign-ins are changed in Settings for all projects.
   const [ownOpen, setOwnOpen] = useState("");
-  const saveOwn = async (key) => {
-    setError("");
+  const saveOwn = (key) => attempt(key, async () => {
     const given = typed["own:" + key] || {};
-    try {
-      await api("/api/connect", { source: key, project, token: given.token || "", ...(key === "jira" ? { email: given.email || "" } : {}) });
-      setTyped({ ...typed, ["own:" + key]: {} }); setOwnOpen(""); await load();
-    } catch (problem) { setError(String(problem.message || problem)); }
-  };
-  const signInOwn = async (key) => {
-    setError("");
+    await api("/api/connect", { source: key, project, token: given.token || "", ...(key === "jira" ? { email: given.email || "" } : {}) });
+    setTyped({ ...typed, ["own:" + key]: {} }); setOwnOpen(""); await load();
+  });
+  const signInOwn = (key) => {
     const tab = window.open("", "_blank");
-    try {
-      const answer = await api("/api/connect", { source: key, project });
-      if (answer.open && tab) tab.location = answer.open;
-      else if (answer.open) window.location = answer.open;
+    return attempt(key, async () => {
+      try {
+        const answer = await api("/api/connect", { source: key, project });
+        if (answer.open && tab) tab.location = answer.open;
+        else if (answer.open) window.location = answer.open;
+      } catch (problem) { if (tab) tab.close(); throw problem; }
       setWaiting(key);
-    } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
+    });
   };
-  const turn = async (key, off) => {
-    setError("");
+  const turn = (key, off) => attempt(key, async () => {
     const now = Object.entries(data.ready || {}).filter(([name, one]) => one.off === "on" && name !== key).map(([name]) => name);
-    try { await api("/api/project", { project, talk_off: off ? [...now, key] : now }); await load(); }
-    catch (problem) { setError(String(problem.message || problem)); }
-  };
-  const forgetOwn = async (key) => {
-    setError("");
-    try { await api("/api/disconnect", { source: key, project }); await load(); }
-    catch (problem) { setError(String(problem.message || problem)); }
-  };
+    await api("/api/project", { project, talk_off: off ? [...now, key] : now }); await load();
+  });
+  const forgetOwn = (key) => attempt(key, async () => { await api("/api/disconnect", { source: key, project }); await load(); });
   const ownWord = (key) => (key === "linear" ? "API key" : key === "wispr" ? "sign-in" : key === "jira" ? "login" : "token");
   const OWN_PLACEHOLDER = { linear: "Linear API key", slack: "xoxp-…", github: "GitHub token", jira: "API token" };
   const own = (key, one) => {
     const switches = html`${one.off === "off" && html` <button onClick=${() => turn(key, true)}>Turn off for this project</button>`}
       ${one.off === "on" && html` <button onClick=${() => turn(key, false)}>Turn on for this project</button>`}`;
-    if (one.own === "saved") return html` <button onClick=${() => forgetOwn(key)}>Use the shared ${ownWord(key)}</button>${switches}`;
+    if (one.own === "saved") return html` <button onClick=${() => setAsking({ title: "Forget " + project + "'s own " + (SOURCE_NAMES[key] || key) + " " + ownWord(key) + "?",
+      text: project + " goes back to the shared " + ownWord(key) + ". To use its own again, you paste a new one.", act: "Forget it", run: () => forgetOwn(key) })}>Use the shared ${ownWord(key)}</button>${switches}`;
     if (one.own !== "offer") return switches;
     if (key === "wispr") return html`${waiting !== key && html` <button onClick=${() => signInOwn(key)}>Sign in for this project</button>`}${switches}`;
     if (ownOpen !== key) return html` <button onClick=${() => setOwnOpen(key)}>Use its own ${ownWord(key)}</button>${switches}`;
@@ -1472,8 +1619,10 @@ function Accounts({ project, setError, children }) {
       <span>${one.ready ? "Ready" : html`<span class=${one.optional ? "dim" : "stale"}>${one.off === "on" ? "Off" : one.connect || one.token || one.own ? "Not connected" : "Not set up"}</span>`}
         ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
         ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
-        ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
-        ${one.token === "saved" && html` <button onClick=${() => disconnect(key, one.site)}>Forget the token</button>`}
+        ${one.connect === "connected" && html` <button onClick=${() => setAsking({ title: "Disconnect " + label + "?",
+          text: "The check stops reading " + label + " through its MCP server until you connect it again, which opens its sign-in page.", act: "Disconnect", run: () => disconnect(id, key) })}>Disconnect</button>`}
+        ${one.token === "saved" && html` <button onClick=${() => setAsking({ title: "Forget the " + label + " token?",
+          text: "It is removed from this machine. To read " + label + " with a token again, you make and paste a new one.", act: "Forget the token", run: () => disconnect(id, key, one.site) })}>Forget the token</button>`}
         ${one.token === "offer" && (one.ready || one.optional) && tokenOpen !== id && html` <button onClick=${() => setTokenOpen(id)}>${one.ready ? "Use a token instead" : "Add a token"}</button>`}
         ${one.token === "offer" && ((!one.ready && !one.optional) || tokenOpen === id) && html`<span class="tokens">
           ${one.email && html`<input class="field" type="email" autocomplete="off" aria-label=${"Atlassian email for " + one.site}
@@ -1485,6 +1634,7 @@ function Accounts({ project, setError, children }) {
           ${(one.ready || one.optional) && html`<button onClick=${() => setTokenOpen("")}>Cancel</button>`}</span>`}
         ${own(key, one)}</span>
       <span class=${"hint" + (one.ready || one.connect || one.token || one.own ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
+      ${(failed[id] || (id !== key && failed[key])) && html`<span class="rowerror" role="alert">${failed[id] || failed[key]}</span>`}
       ${tokenOpen === id && one.ready && one.token === "offer" && key === "azure" && html`<span class="hint">Read for every project instead of the az command. Make one with the Code (Read) scope at${one.token_link && html` <a href=${one.token_link} target="_blank" rel="noopener">${one.token_link.replace(/^https:\/\//, "")}</a>`}</span>`}
       ${ownOpen === key && one.own === "offer" && html`<span class="hint">${"Used for this project only, before the shared one. "
         + (key === "linear" ? "Make a personal API key, with read access, at"
@@ -1501,7 +1651,16 @@ function Accounts({ project, setError, children }) {
         : data.error ? html` · <span class="stale">failed: ${data.error}</span>`
         : data.changed.length ? " · changed: " + data.changed.join(", ") + (data.agent ? " · agent " + data.agent : "") : " · nothing changed"}</span>
     </div>`}
-    ${children}`;
+    ${children}
+    ${asking && html`<${Dialog} cls="ask" label=${asking.title} onClose=${() => setAsking(null)}>
+      <b>${asking.title}</b>
+      <p class="dim">${asking.text}</p>
+      <div class="row">
+        <span class="grow"></span>
+        <button data-autofocus onClick=${() => setAsking(null)}>Cancel</button>
+        <button class="danger" onClick=${() => { const { run } = asking; setAsking(null); run(); }}>${asking.act}</button>
+      </div>
+    <//>`}`;
 }
 
 // A two-way switch that saves when it is pressed.
@@ -1527,7 +1686,9 @@ function GlobalSettings() {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [minutes, setMinutes] = useState("2");
-  const [note, setNote] = useState("");
+  // What was just saved, by where it shows: the automatic check, the agent switch, or the save bar.
+  const [note, setNote] = useState({});
+  useEffect(() => () => { Unsaved.text = ""; }, []);
   const take = (next) => {
     setData(next);
     setMinutes(String(next.watch.every_minutes));
@@ -1536,18 +1697,24 @@ function GlobalSettings() {
       auto: next.chats.new_chat === null, picked: next.chats.starters.filter((one) => one.shown).map((one) => one.id) });
   };
   useEffect(() => { api("/api/settings").then(take).catch((problem) => setError(String(problem.message || problem))); }, []);
-  const send = async (body, done) => {
+  const send = async (body, done, where = "bar") => {
     setError("");
-    try { take(await api("/api/settings", body)); setNote(done); setTimeout(() => setNote(""), 2500); }
+    try { take(await api("/api/settings", body)); setNote({ [where]: done }); setTimeout(() => setNote({}), 2500); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
-  const header = html`<header><h1><a href="/" title="All projects">Tickets</a></h1><span class="dim">Settings for all projects</span></header>`;
-  if (!data || !form) return html`${header}<main>${error ? html`<p class="error" role="alert">${error}</p>` : html`<p class="dim">Loading…</p>`}</main>`;
+  // The project you came from, for a way back to it.
+  const last = (() => { try { return localStorage.getItem("tickets-board:last") || ""; } catch (problem) { return ""; } })();
+  const header = html`<header><h1><a href="/" title="All projects">Tickets</a></h1><span class="dim">Settings for all projects</span>
+    <span class="grow"></span>${last && html`<a class="button" href=${projectPath(last)}><${Icon} name="chevron" cls="left" />Back to ${last}</a>`}</header>`;
+  if (!data || !form) return html`${header}<main>${error ? html`<${ErrorBanner} error=${error} onClose=${() => setError("")} />` : html`<p class="dim">Loading…</p>`}</main>`;
   const run = data.refresh;
   const changed = form.model !== run.model || form.effort !== run.effort || Number(form.minutes) !== run.timeout_minutes
     || form.mode !== run.mode || form.scope !== run.scope
     || form.auto !== (data.chats.new_chat === null)
     || (!form.auto && form.picked.join() !== data.chats.starters.filter((one) => one.shown).map((one) => one.id).join());
+  Unsaved.text = changed ? "The agent and New chat settings are not saved." : "";
+  // The interval saves when the field is left or Enter is pressed, like the switches beside it.
+  const saveMinutes = () => { if (Number(minutes) >= 1 && Number(minutes) !== data.watch.every_minutes) send({ watch_minutes: Number(minutes) }, "Saved: every " + minutes + " minutes", "auto"); };
   const save = () => send({ model: form.model.trim(), effort: form.effort, timeout_minutes: Number(form.minutes),
     refresh_mode: form.mode, refresh_scope: form.scope,
     new_chat: form.auto ? null : data.chats.starters.map((one) => one.id).filter((id) => form.picked.includes(id)) }, "Saved");
@@ -1555,7 +1722,7 @@ function GlobalSettings() {
   const own = (key) => data.projects.filter((one) => one.own && key in one.own).map((one) => one.name);
   const differs = (key) => (own(key).length ? html`<span class="hint">${own(key).join(", ")} ${own(key).length === 1 ? "sets its own" : "set their own"}.</span>` : null);
   return html`${header}<main>
-    ${error && html`<p class="error" role="alert">${error}</p>`}
+    <${ErrorBanner} error=${error} onClose=${() => setError("")} />
     <div class="settings">
     <section>
       <h2>Accounts</h2>
@@ -1565,29 +1732,29 @@ function GlobalSettings() {
 
     <section>
       <h2>Automatic check</h2>
-      <p class="lede">Every few minutes, and as soon as a branch or plan changes on this machine, code reads the tracker, the pull requests and git. Rules then judge each ticket, or the agent judges the ones that changed. It only reads. These are the defaults; a project can change them in its own Settings tab.</p>
+      <p class="lede">Every few minutes, and as soon as a branch or plan changes on this machine, code reads the tracker, the pull requests and git. Rules then judge each ticket, or the agent judges the ones that changed. It only reads. These are the defaults; a project can change them in its own Settings tab. Changes here save at once.</p>
       <div class="set">
         <span class="name">Automatic check</span>
-        <${Switch} label="Automatic check" value=${data.watch.on} options=${[[true, "On"], [false, "Off"]]} onPick=${(on) => send({ watch: on }, on ? "On" : "Off")} />
+        <${Switch} label="Automatic check" value=${data.watch.on} options=${[[true, "On"], [false, "Off"]]} onPick=${(on) => send({ watch: on }, on ? "The automatic check is on" : "The automatic check is off", "auto")} />
         ${differs("watch") || html`<span class="hint">When it is off, a board changes only when you press Refresh.</span>`}
       </div>
       <div class="set">
         <span class="name">Judge with</span>
-        <${Switch} label="Judge with" value=${data.watch.judge} options=${[["rules", "Rules"], ["agent", "Agent"]]} onPick=${(judge) => send({ judge }, "Saved")} />
+        <${Switch} label="Judge with" value=${data.watch.judge} options=${[["rules", "Rules"], ["agent", "Agent"]]} onPick=${(judge) => send({ judge }, "Saved: judge with " + judge, "auto")} />
         <span class="hint">${JUDGE_HINT[data.watch.judge]}${own("judge").length ? " " + own("judge").join(", ") + " set their own." : ""}</span>
       </div>
       <div class="set">
         <label class="name" for="set-watch-minutes">Every</label>
         <span><input id="set-watch-minutes" class="field short" type="number" min="1" max="720" value=${minutes}
-          onInput=${(event) => setMinutes(event.target.value)} /> minutes
-          ${Number(minutes) !== data.watch.every_minutes && html` <button onClick=${() => send({ watch_minutes: Number(minutes) }, "Saved")}>Save</button>`}</span>
+          onInput=${(event) => setMinutes(event.target.value)} onBlur=${saveMinutes} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} /> minutes</span>
         ${differs("watch_minutes")}
       </div>
+      <p class="dim" role="status">${note.auto || ""}</p>
     </section>
 
     <section>
       <h2>Refresh with an agent</h2>
-      <p class="lede">The Refresh button asks this agent for a written check: it reads what comments mean and words each ticket's next step. Code gathers the facts first, so the agent only judges and writes. A small model at medium effort is enough for it.</p>
+      <p class="lede">The Refresh button asks this agent for a written check: it reads what comments mean and words each ticket's next step. Code gathers the facts first, so the agent only judges and writes. A small model at medium effort is enough for it. The agent switch saves at once; the rest of this section and the New chat menu wait for Save changes.</p>
       <div class="set">
         <span class="name">Agent</span>
         ${run.custom
@@ -1595,8 +1762,9 @@ function GlobalSettings() {
           : html`<div class="tabs" role="radiogroup" aria-label="Agent" style=${{ justifySelf: "start" }}>
               ${run.agents.map((one) => html`<button key=${one.id} role="radio" aria-checked=${one.id === run.agent} disabled=${!one.installed && one.id !== run.agent}
                 class=${one.id === run.agent ? "on" : ""} title=${one.installed ? "" : one.label + " is not installed on this machine"}
-                onClick=${() => one.id !== run.agent && send({ agent: one.id }, "Now using " + one.label)}>${one.label}</button>`)}
+                onClick=${() => one.id !== run.agent && send({ agent: one.id }, "Saved: now using " + one.label, "agent")}>${one.label}</button>`)}
             </div>`}
+        ${note.agent && html`<span class="hint" role="status">${note.agent}</span>`}
         <span class="hint">Each agent keeps its own model, effort, program and profile, so switching back restores them.${own("agent").length ? " " + own("agent").join(", ") + " pick their own." : ""}</span>
       </div>
       <div class="set">
@@ -1660,7 +1828,7 @@ function GlobalSettings() {
 
     <div class="savebar">
       <button class="primary" disabled=${!changed} onClick=${save}>Save changes</button>
-      <span class="dim" role="status">${note || (changed ? "Not saved yet. A refresh that is running keeps the settings it started with." : "")}</span>
+      <span class="dim" role="status">${note.bar || (changed ? "Not saved yet. A refresh that is running keeps the settings it started with." : "")}</span>
     </div>
 
     <${Usage} usage=${data.usage} />
@@ -1708,6 +1876,7 @@ const splitPairs = (text) => text.split(",").map((one) => one.trim()).filter(Boo
 // A project's Settings tab: what it reads, and what it sets for itself.
 function ProjectSettings({ project, setError }) {
   const [data, setData] = useState(null);
+  useEffect(() => () => { Unsaved.text = ""; }, []);
   const [form, setForm] = useState(null);
   const [note, setNote] = useState("");
   const take = (next) => {
@@ -1731,6 +1900,7 @@ function ProjectSettings({ project, setError }) {
     </section>`;
   const everywhere = html`<p class="lede"><a href="/settings">Settings for all projects</a> holds the accounts this machine signs in to, the defaults, the New chat menu and usage.</p>`;
   if (!one.configured || !form) {
+    Unsaved.text = "";
     return html`<div class="settings">
       <section><h2>${project}</h2><p class="lede">This project has saved runs but is not in the projects file, so it has nothing to set here. Ask your agent to set it up with the tickets-setup skill.</p>${everywhere}</section>
       ${chats}
@@ -1754,6 +1924,7 @@ function ProjectSettings({ project, setError }) {
   const set = (key, value) => setForm({ ...form, own: value === null || value === "" ? Object.fromEntries(Object.entries(form.own).filter(([name]) => name !== key)) : { ...form.own, [key]: value } });
   const keys = Object.keys(OWN_NAMES);
   const ownChanged = keys.some((key) => (form.own[key] ?? null) !== (ownNow[key] ?? null));
+  Unsaved.text = sourcesChanged ? "The sources of " + project + " are not saved." : ownChanged ? "The settings of " + project + " are not saved." : "";
   const saveOwn = () => send({ settings: Object.fromEntries(keys.map((key) => [key, form.own[key] ?? null])) }, "Saved");
   const all = data.refresh;
   const allWatch = data.watch;
@@ -1808,7 +1979,7 @@ function ProjectSettings({ project, setError }) {
 
     <section>
       <h2>How each source is read</h2>
-      <p class="lede">Only the sources this project uses. The shared sign-ins are set in <a href="/settings">Settings for all projects</a>; here this project can use its own instead, or turn Slack and Wispr Flow off.</p>
+      <p class="lede">Only the sources this project uses. The shared sign-ins are set in <a href="/settings">Settings for all projects</a>; here this project can use its own instead, or turn Slack and Wispr Flow off. These buttons act at once.</p>
       <${Accounts} project=${project} setError=${setError} key=${JSON.stringify([one.tracker, one.azure_devops, one.github_owners])} />
     </section>
 
@@ -1994,7 +2165,7 @@ function Refresh({ project, onDone, setError }) {
   const cancel = async () => { try { setJob(await api("/api/refresh/cancel", { project })); } catch (problem) { /* still running */ } };
 
   if (!running) return html`<${React.Fragment}>
-    <button onClick=${() => setConfirming(true)} title=${"Run the ticket check again" + (job.next ? " with " + job.next.agent : "") + " (r)"}><${Icon} name="refresh" /> Refresh</button>
+    <button onClick=${() => setConfirming(true)} title=${"Run the ticket check again" + (job.next ? " with " + job.next.agent : "") + " (r)"}><${Icon} name="refresh" /> Refresh<span class="cost">tokens</span></button>
     ${logWindow}
     ${confirming && html`<${Dialog} cls="ask" label="Run the ticket check now?" onClose=${() => setConfirming(false)}>
         <b>Run the ticket check now?</b>
@@ -2043,6 +2214,8 @@ function linearWorkspace(state) {
 }
 
 const TABS = [["board", "Board"], ["history", "History"], ["settings", "Settings"]];
+// The one line of could_not_check that is a note, not a failure: watch.py's count of old branches and plans left out.
+const LEFT_OUT = /^\d+ old branch(es)? or plans? here, untouched for a month, left out\.$/;
 // The dot on a title: the ticket moved since you last opened the board here (its column, stage, reason, who
 // it waits on, or its Linear status). Kept in this browser; a first visit marks nothing.
 const markOfTicket = (ticket) => [ticket.move, ticket.stage, ticket.reason || "", ticket.waiting_on || "", ticket.linear_status || ""].join("|");
@@ -2118,13 +2291,9 @@ const TALLY = [["mine", "Your move", "Yours"], ["theirs", "Waiting on others", "
 function Home() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    const load = () => api("/api/overview").then((next) => { setData(next); setError(""); })
-      .catch((problem) => setError(String(problem.message || problem)));
-    load();
-    const timer = setInterval(load, 30000);
-    return () => clearInterval(timer);
-  }, []);
+  const load = useCallback(() => api("/api/overview").then((next) => { setData(next); setError(""); })
+    .catch((problem) => setError(String(problem.message || problem))), []);
+  useVisibleInterval(load, 30000);
   const list = data ? data.projects : [];
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
   const waiting = list.reduce((sum, one) => sum + one.counts.mine, 0);
@@ -2135,7 +2304,7 @@ function Home() {
       <a class="button" href="/settings">Settings</a>
     </header>
     <main>
-      ${error && html`<p class="error" role="alert">${error}</p>`}
+      <${ErrorBanner} error=${error} />
       ${data && html`<div class="home-title"><h2>Projects</h2>
         <p>${plural(list.length, "project", "projects")}${waiting ? " · " + plural(waiting, "ticket waits", "tickets wait") + " on you" : ""}</p></div>`}
       ${data && !list.length && html`<p class="dim">No projects yet. Ask your agent to set one up (the "tickets-setup" skill), then run a ticket check.</p>`}
@@ -2146,6 +2315,7 @@ function Home() {
           const notes = [
             one.mismatches > 0 && html`<span key="m" class="warn"><${Icon} name="warn" /> ${plural(one.mismatches, "mismatch", "mismatches")}</span>`,
             one.could_not_check > 0 && html`<span key="c" class="bad">${plural(one.could_not_check, "source", "sources")} not read</span>`,
+            one.working > 0 && html`<span key="w">${plural(one.working, "ticket", "tickets")} in a chat now</span>`,
             one.snoozed > 0 && html`<span key="s"><${Icon} name="clock" /> ${one.snoozed} snoozed</span>`,
             !one.configured && html`<span key="f">Not in the projects file</span>`,
           ].filter(Boolean);
@@ -2175,7 +2345,7 @@ function Home() {
                   <div class="share" role="img" aria-label=${TALLY.map(([key, label]) => one.counts[key] + " " + label.toLowerCase()).join(", ")}>
                     ${total > 0 && TALLY.filter(([key]) => one.counts[key]).map(([key]) => html`<span key=${key} class=${key} style=${{ flex: one.counts[key] }}></span>`)}
                   </div>`
-                : html`<span><b>No check yet.</b> Open it and press Refresh for the first one.</span>`}
+                : html`<span><b>No check yet.</b> Open it and press Check now, which is free, for the first one.</span>`}
             </div>
             <div class="foot">
               ${notes.length ? notes : one.at && html`<span class="ok">All sources read</span>`}
@@ -2211,6 +2381,9 @@ function App() {
   const [repo, setRepo] = useState("");
   const search = React.useRef(null);
   const clear = () => { setQuery(""); setRepo(""); };
+  const [showKeys, setShowKeys] = useState(false);
+  // The keys act on the row that has focus, through the latest decide.
+  const decideRef = React.useRef(null);
   const changed = useChanged(project, state && state.tickets);
 
   useEffect(() => {
@@ -2219,7 +2392,17 @@ function App() {
       if (event.key === "Escape" && !document.querySelector(".veil, .menu")) { clear(); if (typing) event.target.blur(); return; }
       if (typing || event.metaKey || event.ctrlKey || event.altKey || document.querySelector(".veil, .menu")) return;
       if (event.key === "/") { event.preventDefault(); if (search.current) search.current.focus(); }
+      if (event.key === "?") { event.preventDefault(); setShowKeys(true); }
       if (event.key === "r") window.dispatchEvent(new Event("board:refresh"));
+      // On a ticket's row: c opens its chat (or the New chat menu), s snoozes it for a day, x dismisses its mention.
+      const row = document.activeElement && document.activeElement.closest && document.activeElement.closest(".item[data-id]");
+      if (row && event.key === "c") {
+        const card = row.closest(".card");
+        const go = row.querySelector(":scope > .top > .do .start, :scope > .top > .do button.small") || (card && card.querySelector(".call"));
+        if (go) { event.preventDefault(); go.click(); }
+      }
+      if (row && event.key === "s" && row.dataset.snooze && decideRef.current) decideRef.current("snooze", row.dataset.id, daysOn(1));
+      if (row && event.key === "x" && row.dataset.mention && decideRef.current) decideRef.current("dismiss", row.dataset.mention, undefined, row.dataset.title);
       if (event.key === "j" || event.key === "k") {
         const items = [...document.querySelectorAll(".item")];
         const at = items.indexOf(document.activeElement && document.activeElement.closest(".item"));
@@ -2243,11 +2426,11 @@ function App() {
     api("/api/overview").then((data) => setProjects(data.projects.map((one) => one.name)))
       .catch((problem) => setError(String(problem.message || problem)));
   }, []);
-  useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => clearInterval(timer);
-  }, [refresh]);
+  useVisibleInterval(refresh, 30000);
+  // The project last opened, for the way back from Settings for all projects.
+  useEffect(() => { if (project) { try { localStorage.setItem("tickets-board:last", project); } catch (problem) { /* storage is off */ } } }, [project]);
+  // Another tab or project leaves a settings page: unsaved changes ask first.
+  const go = (key) => { if (key !== tab && leaveOk()) setTab(key); };
   // Switching project or tab is a new address, so Back goes to the one before; Back and Forward switch them in turn.
   useEffect(() => {
     if (!project) return;
@@ -2293,14 +2476,39 @@ function App() {
   }, [checking, project]);
   useEffect(() => { setChecking(null); setState(null); }, [project]);
 
-  // Dismiss and snooze take something off the board, so each asks first. Bringing one back does not.
+  // Dismiss, hide and snooze act at once and offer Undo for a few seconds. Only "Until a date…" asks, for the date.
   const [pending, setPending] = useState(null);
-  const decide = (action, key, until, note) => (action === "dismiss" || action === "snooze" ? setPending({ action, key, until: until || "", asked: !!until, note }) : act(action, key));
-  const act = async (action, key, until, note) => {
-    const body = { project, action, key };
-    if (action === "snooze") body.until = until;
-    if (note) body.note = note;
-    try { await api("/api/decide", body); await refresh(); } catch (problem) { setError(String(problem.message || problem)); }
+  const [undo, setUndo] = useState(null);
+  useEffect(() => {
+    if (!undo) return undefined;
+    const timer = setTimeout(() => setUndo(null), 10000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+  const UNDO = { dismiss: "restore", snooze: "wake" };
+  const said = (action, keys, until) => (action === "snooze" ? "Snoozed " + keys[0] + " until " + dayName(until)
+    : /^mention:([^:]+):/.test(keys[0]) ? "Dismissed the mention on " + /^mention:([^:]+):/.exec(keys[0])[1]
+    : keys.length === 1 ? "Hid a mismatch" : "Hid " + keys.length + " mismatches");
+  const many = async (action, keys, until, note) => {
+    setError("");
+    try {
+      for (const key of keys) {
+        const body = { project, action, key };
+        if (action === "snooze") body.until = until;
+        if (note) body.note = note;
+        await api("/api/decide", body);
+      }
+      setUndo(UNDO[action] ? { text: said(action, keys, until), action: UNDO[action], keys } : null);
+    } catch (problem) { setError(String(problem.message || problem)); }
+    await refresh();
+  };
+  const act = (action, key, until, note) => many(action, [key], until, note);
+  const decide = (action, key, until, note) => (action === "snooze" && !until ? setPending({ key, until: "" }) : act(action, key, until, note));
+  decideRef.current = decide;
+  const takeBack = async () => {
+    const { action, keys } = undo;
+    setUndo(null);
+    try { for (const key of keys) await api("/api/decide", { project, action, key }); } catch (problem) { setError(String(problem.message || problem)); }
+    await refresh();
   };
   // The views are tabs: the arrow keys, Home and End move between them.
   const tabKeys = (event) => {
@@ -2309,33 +2517,35 @@ function App() {
     if (to === undefined) return;
     event.preventDefault();
     const [key] = TABS[(to + TABS.length) % TABS.length];
+    if (!leaveOk()) return;
     setTab(key);
     document.getElementById("tab-" + key).focus();
   };
   const dismissed = state ? state.decisions.dismissed || {} : {};
-  // A dismissed mention's key is `mention:ID:when`: the ticket, and when it was said.
-  const mentionOf = (key) => { const id = /^mention:([^:]+):/.exec(key || ""); return id && state && state.tickets[id[1]] ? [id[1], state.tickets[id[1]]] : null; };
   const alerts = state ? (state.mismatches || []).filter((item) => !dismissed[item.key]).length : 0;
+  // The sources the last check could not read, and what it said about them.
+  const missing = state ? Object.entries((state.watch || {}).sources || {}).filter(([, value]) => value !== "read" && value !== "not used by this project").map(([name]) => SOURCE_NAMES[name] || name) : [];
+  // The check's list of what it could not read also carries a note of what it left out on purpose (old branches and
+  // plans nobody touched for a month). That note is not a failure: it shows quietly in the bar, not in the warning.
+  const leftOut = state ? (state.could_not_check || []).filter((line) => LEFT_OUT.test(line)) : [];
+  const notRead = state ? (state.could_not_check || []).filter((line) => !LEFT_OUT.test(line)) : [];
+  const never = state && !state.at && !(state.watch && state.watch.checked_at) && !Object.keys(state.tickets || {}).length;
+  const judgeAgent = state && state.watch && state.watch.judge === "agent";
 
   return html`<${React.Fragment}>
     <header>
       <h1><a href="/" title="All projects">Tickets</a></h1>
       ${projects.length > 1
-        ? html`<select class="project" aria-label="Project" value=${project} onChange=${(event) => { setState(null); setProject(event.target.value); }}>
+        ? html`<select class="project" aria-label="Project" value=${project} onChange=${(event) => { if (!leaveOk()) return; setState(null); setProject(event.target.value); }}>
             ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
           </select>`
         : html`<span class="dim">${project}</span>`}
       <div class="tabs" role="tablist" aria-label="View" onKeyDown=${tabKeys}>
         ${TABS.map(([key, label]) => html`<button key=${key} id=${"tab-" + key} role="tab" aria-selected=${tab === key} aria-controls="view"
-          tabIndex=${tab === key ? 0 : -1} class=${tab === key ? "on" : ""} onClick=${() => setTab(key)}>${label}</button>`)}
+          tabIndex=${tab === key ? 0 : -1} class=${tab === key ? "on" : ""} onClick=${() => go(key)}>${label}</button>`)}
       </div>
       <span class="grow"></span>
-      ${state && tab === "board" && html`<input class="search" type="search" ref=${search} value=${query} placeholder="Search   /"
-        aria-label="Search tickets" onInput=${(event) => setQuery(event.target.value)} />`}
       ${state && html`<span class="checkgroup"><${Checked} state=${state} checking=${checking} checkNow=${checkNow} /></span>`}
-      ${state && tab === "board" && alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}>
-        <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
-      </button>`}
       ${state && state.tracker && state.tracker.kind === "jira"
         ? state.tracker.site && html`<a class="button myissues" href=${"https://" + state.tracker.site + "/issues/?jql=" + encodeURIComponent("assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC")}
             target="_blank" rel="noreferrer" title="Your open issues in Jira" aria-label="My issues in Jira"><${Mark} kind="jira" /><span class="label">My issues</span></a>`
@@ -2344,35 +2554,64 @@ function App() {
       ${project && html`<${Refresh} project=${project} onDone=${refresh} setError=${setError} />`}
     </header>
     <main>
-    ${error && html`<p class="error" role="alert">${error}</p>`}
-    ${pending && state && html`<${Dialog} cls="ask" label=${pending.action === "dismiss" ? (mentionOf(pending.key) ? "Dismiss this mention?" : "Dismiss this mismatch?") : "Snooze " + pending.key + "?"} onClose=${() => setPending(null)}>
-        ${pending.action === "dismiss" && mentionOf(pending.key)
-          ? html`<b>Dismiss ${mentionOf(pending.key)[0]}?</b>
-              <p>${(mentionOf(pending.key)[1].last || "").split("; ")[0]}</p>
-              <p class="dim">It leaves the board until someone mentions you on it or asks you about it in Slack again. One assigned to you stays, as yours.</p>`
-          : pending.action === "dismiss"
-          ? html`<b>Dismiss this mismatch?</b>
-              <p>${((state.mismatches || []).find((item) => item.key === pending.key) || {}).text || pending.key}</p>
-              <p class="dim">It stays hidden on later runs too. You can bring it back from the mismatches list.</p>`
-          : html`<b>Snooze ${pending.key}${pending.until ? " until " + dayName(pending.until, true) : ""}?</b>
-              <p>${(state.tickets[pending.key] || {}).title}</p>
-              ${!pending.asked && html`<p class="row"><label for="snooze-until">Back on</label>
-                <input id="snooze-until" class="field" style=${{ width: "auto" }} type="date" data-autofocus min=${daysOn(1)} value=${pending.until}
-                  onInput=${(event) => setPending({ ...pending, until: event.target.value >= daysOn(1) ? event.target.value : "" })} /></p>`}
-              <p class="dim">It leaves the board until then. You can wake it earlier from the Snoozed list under Not started.</p>`}
+    <${ErrorBanner} error=${error} onClose=${() => setError("")} />
+    ${state && tab === "board" && !never && html`<div class="boardbar">
+      <input class="search" type="search" ref=${search} value=${query} placeholder="Search   /"
+        aria-label="Search tickets" onInput=${(event) => setQuery(event.target.value)} />
+      ${alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}
+        title="Where the sources disagree, or work sits only on this machine">
+        <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
+      </button>`}
+      <span class="grow"></span>
+      ${leftOut.map((line) => html`<span class="dim small-note" key=${line}>${line}</span>`)}
+      <button class="small plain" onClick=${() => setShowKeys(true)} title="Keyboard shortcuts (?)">Keys</button>
+    </div>`}
+    ${state && tab === "board" && (missing.length > 0 || notRead.length > 0) && html`<div class="unread" role="status">
+      <span><b>${missing.length ? "Could not read " + missing.join(", ") : "Some sources could not be read"}</b> on the last check, so the board may miss changes there.</span>
+      <button class="small" onClick=${() => go("settings")}>Open Settings</button>
+      ${notRead.length > 0 && html`<ul>${notRead.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
+    </div>`}
+    ${showKeys && html`<${Dialog} cls="ask" label="Keyboard shortcuts" onClose=${() => setShowKeys(false)}>
+      <b>Keyboard shortcuts</b>
+      <div class="keys">
+        <span><kbd>/</kbd></span><span>Search the tickets</span>
+        <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next and previous ticket</span>
+        <span><kbd>Enter</kbd></span><span>Open or close the ticket's details</span>
+        <span><kbd>c</kbd></span><span>Open the ticket's chat, or the New chat menu</span>
+        <span><kbd>s</kbd></span><span>Snooze the ticket for a day</span>
+        <span><kbd>x</kbd></span><span>Dismiss the ticket's mention</span>
+        <span><kbd>r</kbd></span><span>Refresh with the agent (asks first; uses tokens)</span>
+        <span><kbd>Esc</kbd></span><span>Clear the search, close a menu or dialog</span>
+        <span><kbd>?</kbd></span><span>This list</span>
+      </div>
+      <div class="row"><span class="grow"></span><button data-autofocus onClick=${() => setShowKeys(false)}>Close</button></div>
+    <//>`}
+    ${pending && state && html`<${Dialog} cls="ask" label=${"Snooze " + pending.key + "?"} onClose=${() => setPending(null)}>
+        <b>Snooze ${pending.key}${pending.until ? " until " + dayName(pending.until, true) : ""}?</b>
+        <p>${(state.tickets[pending.key] || {}).title}</p>
+        <p class="row"><label for="snooze-until">Back on</label>
+          <input id="snooze-until" class="field" style=${{ width: "auto" }} type="date" data-autofocus min=${daysOn(1)} value=${pending.until}
+            onInput=${(event) => setPending({ ...pending, until: event.target.value >= daysOn(1) ? event.target.value : "" })} /></p>
+        <p class="dim">It leaves the board until then. You can wake it earlier from the Snoozed list under Not started.</p>
         <div class="row">
           <span class="grow"></span>
           <button onClick=${() => setPending(null)}>Cancel</button>
-          <button class="primary" data-autofocus=${pending.action === "dismiss" || pending.asked || null} disabled=${pending.action === "snooze" && !pending.until}
-            onClick=${() => { const { action, key, until, note } = pending; setPending(null); act(action, key, until, note); }}>${pending.action === "dismiss" ? "Dismiss" : "Snooze"}</button>
+          <button class="primary" disabled=${!pending.until}
+            onClick=${() => { const { key, until } = pending; setPending(null); act("snooze", key, until); }}>Snooze</button>
         </div>
     <//>`}
+    ${undo && html`<div class="toast" role="status"><span>${undo.text}</span><button class="small" onClick=${takeBack}>Undo</button></div>`}
     ${!projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
     <div id="view" role="tabpanel" aria-labelledby=${"tab-" + tab}>
     <${Tracker.Provider} value=${state && state.tracker && state.tracker.kind === "jira" ? "Jira" : "Linear"}>
     <${Filter.Provider} value=${{ repo, setRepo }}>
       ${tab === "settings" && project && html`<${ProjectSettings} project=${project} setError=${setError} />`}
-      ${state && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
+      ${never && tab === "board" && html`<div class="never-checked">
+        <h2>Not checked yet</h2>
+        <p>The board fills once a check has read ${project}'s tracker, pull requests and git. ${judgeAgent ? "Tickets with something to read go to the agent, which uses a few tokens." : "Rules judge each ticket, so it costs nothing."}</p>
+        <button class="primary" disabled=${!!checking} onClick=${() => checkNow()}>${checking ? "Checking…" : "Check now"}</button>
+      </div>`}
+      ${state && !never && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} many=${many} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
         askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}

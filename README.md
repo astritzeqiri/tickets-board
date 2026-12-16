@@ -127,10 +127,16 @@ That is all the installer's skills do, so this works with any agent.
   **Waiting on your reply**) and a click on it opens the chat. A ticket leaves its column
   while it is there and goes back when the chat is done. A ticket that nothing else says has
   started is there too for as long as a chat about it is open.
-- Click a repository label to show only that repository. `/` searches.
-- **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
-  for a day, a week, or until a date you pick. Both ask first, and both can be undone from the board.
-- **History** lists every stage change the check has seen.
+- Click a repository label to show only that repository. `/` searches, and `?` lists the
+  keys: `j` and `k` move between tickets, `c` opens a ticket's chat, `s` snoozes it for a day.
+- **Hide** puts a mismatch away on later runs too; **Hide all** in the mismatches list does
+  every one. **Snooze** takes a ticket off the board for a day, a week, or until a date you
+  pick. Each acts at once and offers **Undo** for a few seconds; a snoozed ticket can also be
+  woken from the Snoozed list, and a hidden mismatch brought back from the mismatches list.
+- A source the last check could not read is named in a line under the header, with a way to
+  its Settings.
+- **History** lists every change the check has seen, by day. Click a ticket's id to see only
+  its changes.
 - Settings come in two places. **Settings** on the main page is for every project: the
   accounts this machine signs in to, the automatic check, what the Refresh button runs (Claude
   Code or Codex, its model, effort and time limit), and what the New chat menu offers. A
@@ -337,7 +343,7 @@ yours. One assigned to someone else leaves once you reply in that DM, or in the 
 thread, or comment on the ticket. Snooze it to put it away for a while, or **Dismiss** it in
 its details when there is nothing more to do: it leaves the board until someone mentions you on
 it or asks you about it again. Dismiss works the same on a ticket that is there for a Linear or
-Jira mention. Dismissed by mistake? **Dismissed**, under Done recently, lists the last 30 days'
+Jira mention, and so does `x` on its row. Dismissed by mistake? **Undo** right after, or **Dismissed**, beside Done recently, lists the last 30 days'
 dismissals; **Bring back** runs a check, and the ticket returns if the mention still waits for you. These searches, a few per
 prefix and one per unanswered ask, run at most every 10 minutes.
 
