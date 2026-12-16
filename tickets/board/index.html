@@ -135,24 +135,28 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .col.mine .item > .waits { margin: -14px -16px 11px; padding: 5px 16px; }
 /* What a row in "Waiting on others" waits for, under its facts: a quiet line, unlike the tinted bar of a move of yours,
    with a link to where the wait happens: the pull request, the ticket or the Slack conversation. */
-.waitfor { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--dim); }
-.waitfor .ico { flex: none; }
-.waitfor .sub-of { flex: none; font-size: 12px; }
-.waitfor .more-subs { flex: none; color: var(--dim); }
-.waitfor .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.waitfor .what b { font-weight: 500; color: var(--text); }
-.waitfor.stale .ico, .waitfor.stale .what b { color: var(--warn); }
-/* Where to go, one small icon button each, with a tooltip above it that says what it opens. */
-.waitfor .go-to { flex: none; display: inline-flex; gap: 5px; }
-.waitfor .go-to a { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px;
+.waitfor { margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--dim); }
+.waitline { display: flex; align-items: center; gap: 8px; }
+.waitline .ico { flex: none; }
+.waitline .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waitline .what b { font-weight: 500; color: var(--text); }
+.waitline.stale .ico, .waitline.stale .what b { color: var(--warn); }
+/* A parent's own sub-issues that wait, one block each: the sub-issue, then what it waits for, under a line on the left. */
+.waitfor.subs { display: flex; flex-direction: column; gap: 8px; padding-top: 9px; }
+.kidwait { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid var(--line); }
+.kidhead { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 13px; }
+.kidhead .id { flex: none; }
+.kidtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.waitline .go-to { flex: none; display: inline-flex; gap: 5px; }
+.waitline .go-to a { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px;
   border: 1px solid var(--line); border-radius: 7px; color: var(--text); transition: border-color .15s, background-color .15s; }
-.waitfor .go-to a:hover, .waitfor .go-to a:focus-visible { text-decoration: none; border-color: var(--dim); background: var(--chip); }
-.waitfor .go-to .mark { margin-right: 0; opacity: .9; width: 14px; height: 14px; }
-.waitfor .go-to a::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); right: -2px; z-index: 5; padding: 3px 8px; border-radius: 6px;
+.waitline .go-to a:hover, .waitline .go-to a:focus-visible { text-decoration: none; border-color: var(--dim); background: var(--chip); }
+.waitline .go-to .mark { margin-right: 0; opacity: .9; width: 14px; height: 14px; }
+.waitline .go-to a::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); right: -2px; z-index: 5; padding: 3px 8px; border-radius: 6px;
   background: var(--text); color: var(--bg); font-size: 11.5px; font-weight: 500; line-height: 16px; white-space: nowrap; pointer-events: none;
   opacity: 0; transform: translateY(2px); transition: opacity .08s, transform .08s; }
-.waitfor .go-to a:hover::after, .waitfor .go-to a:focus-visible::after { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { .waitfor .go-to a::after { transition: none; transform: none; } }
+.waitline .go-to a:hover::after, .waitline .go-to a:focus-visible::after { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .waitline .go-to a::after { transition: none; transform: none; } }
 
 /* Tickets with a chat at work or waiting for you sit in a row above the columns. */
 .working { margin-bottom: 32px; }
@@ -851,6 +855,13 @@ const kidStatus = (ticket) => (ticket.mine === false ? "Someone else's" : reason
 // How long a wait has lasted, short: "today", "1d", "10d".
 const shortAgo = (iso, now) => { const span = ago(iso, now); return span === "today" ? "today" : span.replace(/ days?$/, "d"); };
 
+// One wait: what for and from whom, and an icon button for each place it happens, with a tooltip saying which.
+const WaitLine = ({ wait, stale, since }) => html`<div class=${"waitline" + (stale ? " stale" : "")} title=${since ? "Waiting since " + when(since) : null}>
+  <${Icon} name="clock" /><span class="what" title=${wait.verb + " " + wait.on}><b>${wait.verb}</b> ${wait.on}</span>
+  ${wait.links.length > 0 && html`<span class="go-to">${wait.links.map((link) => html`<a key=${link.url} href=${link.url}
+    target="_blank" rel="noreferrer" onClick=${stop} data-tip=${link.hint} aria-label=${link.hint}><${Mark} url=${link.url} plain /></a>`)}</span>`}
+</div>`;
+
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
 function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait }) {
@@ -932,11 +943,12 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${compact && html`<div class="line"><div class="title">${ticket.title}${dot}</div>${waiting && ticket.waiting_since && !working && html`<span class=${"age" + (stale ? " stale" : "")}
           title=${"Waiting since " + when(ticket.waiting_since) + (stale ? ", more than two working days" : "")}>${shortAgo(ticket.waiting_since, now)}</span>`}</div>`}
         ${compact && compactFacts}
-        ${compact && wait && html`<div class=${"waitfor" + (stale ? " stale" : "")} title=${"Waiting since " + when(ticket.waiting_since)}>
-          <${Icon} name="clock" />${wait.sub && html`<${Link} url=${wait.subUrl} cls="id sub-of">${wait.sub}<//>`}<span class="what" title=${(wait.sub ? wait.sub + ": " : "") + wait.verb + " " + wait.on + (wait.more ? " (and " + wait.more + " more sub-issue" + (wait.more > 1 ? "s" : "") + " of yours)" : "")}><b>${wait.verb}</b> ${wait.on}</span>${wait.more > 0 && html`<span class="more-subs">+${wait.more}</span>`}
-          ${wait.links.length > 0 && html`<span class="go-to">${wait.links.map((link) => html`<a key=${link.url} href=${link.url}
-            target="_blank" rel="noreferrer" onClick=${stop} data-tip=${link.hint} aria-label=${link.hint}><${Mark} url=${link.url} plain /></a>`)}</span>`}
-        </div>`}
+        ${compact && wait && (wait.subs
+          ? html`<div class="waitfor subs">${wait.subs.map((kid) => html`<div class="kidwait" key=${kid.id}>
+              <div class="kidhead"><${Link} url=${kid.url} cls="id">${kid.id}<//><span class="kidtitle" title=${kid.title}>${kid.title}</span></div>
+              <${WaitLine} wait=${kid.wait} stale=${kid.stale} since=${kid.since} />
+            </div>`)}</div>`
+          : html`<div class="waitfor"><${WaitLine} wait=${wait} stale=${stale} since=${ticket.waiting_since} /></div>`)}
         ${!sub && !compact && html`<div class="title">${ticket.title}${dot}</div>`}
         ${!sub && !compact && action && next && !alert && html`<div class="next"><${Reason} ticket=${ticket} />${next}</div>`}
         ${!sub && !compact && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${Reason} ticket=${ticket} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
@@ -1147,13 +1159,14 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
   const waitOf = (id) => {
     const ticket = tickets[id], key = reasonOf(ticket), on = ticket.waiting_on || "";
     if (ticket.move !== "theirs" || !on) return null;
-    // A parent that waits on its sub-issues says what the one of yours that waits longest waits for, named by its id;
+    // A parent that waits on its sub-issues lists each of yours that waits, longest first, with what it waits for;
     // the others' sub-issues are in its details.
     if (key === "subissues") {
       const mine = (kids[id] || []).filter((kid) => tickets[kid].mine !== false && tickets[kid].move === "theirs" && reasonOf(tickets[kid]) !== "subissues")
         .sort((a, b) => (tickets[a].waiting_since || "").localeCompare(tickets[b].waiting_since || ""));
-      const first = mine.length > 0 && waitOf(mine[0]);
-      return first ? { ...first, sub: mine[0], subUrl: safe(tickets[mine[0]].url), more: mine.length - 1 } : null;
+      const subs = mine.map((kid) => ({ id: kid, url: tickets[kid].url, title: tickets[kid].title, wait: waitOf(kid), since: tickets[kid].waiting_since,
+        stale: workdays(tickets[kid].waiting_since, state.now) > 2 })).filter((one) => one.wait);
+      return subs.length ? { subs } : null;
     }
     const prs = (ticket.links || []).filter((link) => /^PR\b/i.test(link.label || "") && safe(link.url));
     // The tooltip names what opens, and where: "Open PR 9958 in Azure DevOps".
