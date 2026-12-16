@@ -1215,7 +1215,7 @@ def watch_once(project):
 
 
 def check_now(project, ticket=None, agent=False):
-    """The board's Check now, Recheck and Ask the agent buttons: start the check in the background, on or off.
+    """The board's Check now and Recheck buttons: start the check in the background, on or off.
     With a ticket, that ticket is judged again even if nothing about it changed: by rule, or by the agent with `agent`."""
     check_name(project)
     if ticket is not None and (not isinstance(ticket, str) or not TICKET.match(ticket)):

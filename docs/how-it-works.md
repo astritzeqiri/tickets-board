@@ -2,7 +2,7 @@
 
 This page follows one check from what starts it to what the board shows. Code does
 nearly all of it: it reads the sources, judges every ticket by rule, and saves. An agent
-takes part only when you ask for one: Refresh, Ask the agent on a ticket, or the `agent`
+takes part only when you ask for one: Refresh, Recheck with the agent on a ticket, or the `agent`
 setting. The `/tickets` skill runs this same check from a chat and writes the report.
 
 The examples use the project `acme` and tickets `ABC-1`, `ABC-2`.
@@ -15,14 +15,14 @@ flowchart TD
     T4[Recheck on a ticket] --> C
     T5[Refresh] --> R
     T6[The /tickets skill in a chat] --> C
-    T7[Ask the agent on a ticket] --> C
+    T7[Recheck with the agent on a ticket] --> C
 
     C[The check] --> G
     R[Refresh] --> G
     G["Read the sources (code)<br/>chats · Linear · git · Azure DevOps · GitHub"] --> B
     B["Judge every ticket by rule (code)<br/>stage · move · reason · words · mismatches · focus"] --> D{Who judges?}
     D -- "rules (default)" --> S
-    D -- "agent setting, Ask the agent, Refresh" --> A["The agent judges and words<br/>the changed tickets (AI)"]
+    D -- "agent setting, Recheck with the agent, Refresh" --> A["The agent judges and words<br/>the changed tickets (AI)"]
     A --> M[Code merges the answer, keeps the rules' answer beside it]
     M --> S[Save the state and the history]
     S --> P[The board page]
@@ -36,8 +36,8 @@ flowchart TD
 | Timer | Every `watch_minutes` (default 2) while the automatic check is on | Rules, or the agent with `"judge": "agent"` |
 | A change on this machine | Within about 5 seconds of a commit, push, new branch, checkout or plan file; at most once every 20 seconds per project | The same |
 | **Check now** | When you press it, even with the automatic check off | The same |
-| **Recheck** on a ticket | When you press it | The same, and that ticket is judged again even if nothing changed |
-| **Ask the agent** on a ticket | When you press it, shown when the check judges by rule | The agent, for that ticket |
+| **Recheck** on a ticket, by rule | When you press it | The same, and that ticket is judged again even if nothing changed |
+| **Recheck** on a ticket, with the agent | When you press it, offered when the check judges by rule | The agent, for that ticket |
 | **Refresh** | When you press it | The agent, for every ticket |
 | The `/tickets` skill | When you ask your agent for a ticket check | The same as a check; the agent writes the report |
 
@@ -171,7 +171,7 @@ only judges and writes. It never changes a ticket or a pull request.
 | Path | What starts it | What the agent gets | Tools |
 |---|---|---|---|
 | **Agent judging** | A check with `"judge": "agent"` that found a ticket with new text | The tickets with a new comment or review thread | None |
-| **Ask the agent** | Ask the agent on a ticket (Recheck, with `"judge": "agent"`) | That ticket, judged again even if nothing changed | None |
+| **Recheck with the agent** | Recheck with the agent on a ticket (Recheck, with `"judge": "agent"`) | That ticket, judged again even if nothing changed | None |
 | **Refresh** (lean, the default) | The Refresh button | The tickets with a new comment or review thread (`refresh_scope: changed`), or every ticket (`all`) | None |
 | **Refresh** (full) | Refresh with `refresh_mode: full` only. A lean refresh that cannot read a source stops and names it | It runs the `/tickets` check itself | The tracker's and the pull requests' MCP servers, and `tickets` commands |
 
@@ -226,8 +226,8 @@ reply. So a chat's state does not wait for a check.
 | Done recently | Move `done`: closed in the last 3 days |
 
 The header shows when the last check ran, the mismatch count, and **Check now**. A ticket's
-details have **Recheck**, **Ask the agent** when the check judges by rule, the new chat
-menu with its prompt, its links, and snooze.
+details have **Recheck**, a menu of by rule or with the agent when the check judges by rule,
+the new chat menu with its prompt, its links, and snooze.
 
 ## 7. Settings that change the flow
 
@@ -240,7 +240,7 @@ In `~/.config/tickets-board/board.json`, or on the Settings page:
 | `judge` | `rules` | `rules`: no agent in checks. `agent`: the agent judges changed tickets |
 | `refresh_mode` | `lean` | `lean`: code gathers, the agent judges. `full`: the agent gathers too |
 | `refresh_scope` | `changed` | What Refresh asks the agent about: the tickets with new text to read, or every ticket |
-| `agent`, `model`, `effort` | `claude` | Which agent Refresh, Ask the agent and agent judging use |
+| `agent`, `model`, `effort` | `claude` | Which agent Refresh, Recheck with the agent and agent judging use |
 
 ## 8. Where the code is
 

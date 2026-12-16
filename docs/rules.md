@@ -146,11 +146,11 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 ## What stays with the agent
 
 - **Refresh** asks the agent for a written check of every ticket.
-- **Ask the agent** on one ticket runs the agent for that ticket. **Recheck** judges it
-  again by rule, even when nothing about it changed, and its words replace an agent's.
+- **Recheck with the agent** on one ticket runs the agent for that ticket. **Recheck by rule**
+  judges it again by rule, even when nothing about it changed, and its words replace an agent's.
 - `"judge": "agent"` brings back the agent for every changed ticket.
 
-Words an agent wrote on Refresh or Ask the agent stay while their ticket does not change; the
+Words an agent wrote on Refresh or Recheck with the agent stay while their ticket does not change; the
 rules reword it at its next change. Words saved before the rules judged are replaced by the
 rules' words at the first check.
 

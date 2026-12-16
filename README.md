@@ -254,8 +254,9 @@ You don't have to wait for the next check:
   nothing about it changed. Use it right after you move a ticket in Linear. From a terminal:
   `tickets watch --project acme --ticket ABC-1`, whose answer carries that ticket's facts,
   card, mismatches and history.
-- **Ask the agent**, beside it when the check judges by rule, has the agent read that
-  ticket's comments and word its card. It costs a few tokens. From a terminal, add `--agent`.
+- When the check judges by rule, Recheck is a menu: **By rule**, which is free, or **With the
+  agent**, which has the agent read that ticket's comments and word its card for a few tokens.
+  From a terminal, add `--agent`.
 
 | Source | How it is read | What you do once |
 | --- | --- | --- |

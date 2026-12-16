@@ -227,7 +227,7 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 /* The row is a toolbar: the chat button leads, and the other actions are outlined at the same height, not bare words. */
 .more .acts button.small { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; font-size: 12px; line-height: 1.45; color: var(--text); border-color: var(--line); }
 .more .acts button.small:hover { border-color: var(--dim); background: var(--hover); }
-.more .acts .snooze { display: inline-flex; }
+.more .acts .drop { display: inline-flex; }
 .fold { display: inline-flex; align-items: center; gap: 6px; margin-top: 28px; padding: 4px 0; border: 0; color: var(--dim); font-size: 13px; }
 .fold:hover { color: var(--text); }
 .fold .ico { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
@@ -387,7 +387,8 @@ function Mark({ url, kind, plain }) {
     : html`<svg class="mark" viewBox="0 0 24 24" role="img" aria-label=${MARK_NAMES[kind]}><title>${MARK_NAMES[kind]}</title><path d=${MARKS[kind]} /></svg>`;
 }
 // Small drawn icons in one stroke weight, where a text glyph used to stand in.
-const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.5ZM8 7v2.8M8 11.6v.1", refresh: "M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.9h-2.9" };
+const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.5ZM8 7v2.8M8 11.6v.1", refresh: "M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.9h-2.9",
+  clock: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 5v3.2l2 1.3" };
 const Icon = ({ name, cls }) => html`<svg class=${"ico" + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
 // A ticket id that links to Linear goes without the Linear mark: nearly every id does, so the mark would only
@@ -463,13 +464,8 @@ function Copy({ text, label }) {
   return html`<button class="small" title=${text} onClick=${copy}>${done ? "Copied" : label || "Copy prompt"}</button>`;
 }
 
-// Snooze: a menu of how long. The date saved is the day the ticket comes back.
-const pad = (n) => String(n).padStart(2, "0");
-const dateOf = (date) => date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
-const daysOn = (days) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + days); return dateOf(d); };
-const dayName = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, long ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
-const SNOOZES = [["1 day", 1], ["1 week", 7], ["Until a date…", null]];
-function SnoozeMenu({ id, onPick }) {
+// A small menu under a button, for the actions that come in kinds: how long to snooze, how to recheck.
+function Dropdown({ label, icon, cls, items, disabled, menuLabel }) {
   const [at, setAt] = useState(null);
   const menu = React.useRef(null);
   const trigger = React.useRef(null);
@@ -508,14 +504,30 @@ function SnoozeMenu({ id, onPick }) {
     const box = event.currentTarget.getBoundingClientRect();
     setAt(at ? null : { top: box.bottom + 4 + "px", left: Math.max(8, Math.min(box.left, window.innerWidth - 200)) + "px" });
   };
-  const pick = (days) => { setAt(null); if (trigger.current) trigger.current.focus(); onPick(days === null ? null : daysOn(days)); };
-  return html`<span class="snooze">
-    <button class="small plain" ref=${trigger} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}>Snooze <${Icon} name="chevron" cls="down" /></button>
-    ${at && html`<div class="menu" role="menu" aria-label=${"Snooze " + id} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
-      ${SNOOZES.map(([label, days]) => html`<button role="menuitem" key=${label} onClick=${() => pick(days)}>${label}${days !== null && html`<span class="how">back ${days === 1 ? "tomorrow" : dayName(daysOn(days))}</span>`}</button>`)}
+  const pick = (item) => { setAt(null); if (trigger.current) trigger.current.focus(); item.onPick(); };
+  return html`<span class=${"drop" + (cls ? " " + cls : "")}>
+    <button class="small plain" ref=${trigger} disabled=${disabled} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}><${Icon} name=${icon} />${label}<${Icon} name="chevron" cls="down" /></button>
+    ${at && html`<div class="menu" role="menu" aria-label=${menuLabel} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
+      ${items.map((item) => html`<button role="menuitem" key=${item.label} title=${item.title || null} onClick=${() => pick(item)}>${item.label}${item.how && html`<span class="how">${item.how}</span>`}</button>`)}
     </div>`}
   </span>`;
 }
+
+// Snooze: a menu of how long. The date saved is the day the ticket comes back.
+const pad = (n) => String(n).padStart(2, "0");
+const dateOf = (date) => date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+const daysOn = (days) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + days); return dateOf(d); };
+const dayName = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, long ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
+const SnoozeMenu = ({ id, onPick }) => html`<${Dropdown} label="Snooze" icon="clock" menuLabel=${"Snooze " + id} items=${[
+  { label: "1 day", how: "back tomorrow", onPick: () => onPick(daysOn(1)) },
+  { label: "1 week", how: "back " + dayName(daysOn(7)), onPick: () => onPick(daysOn(7)) },
+  { label: "Until a date…", onPick: () => onPick(null) }]} />`;
+
+// Recheck: by rule, which is free, or with the agent, which reads the ticket's comments and words it.
+// When the automatic check already judges with the agent there is one way, so there is no menu.
+const RecheckMenu = ({ id, busy, checkNow, askAgent }) => html`<${Dropdown} label=${busy ? "Rechecking…" : "Recheck"} icon="refresh" menuLabel=${"Recheck " + id} disabled=${busy} items=${[
+  { label: "By rule", how: "free", title: "Read the sources now and judge this ticket again by rule, even if nothing changed.", onPick: () => checkNow(id) },
+  { label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent read this ticket's comments and word it.", onPick: () => askAgent(id) }]} />`;
 
 // New chat: a menu of the agents on this machine. An app is opened by its own link with the prompt
 // filled in and the ticket's folder chosen (neither app sends the prompt by itself); a terminal
@@ -792,11 +804,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       </div>`}
       <div class="acts">
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`}
-        ${checkNow && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
-          title=${askAgent ? "Read the sources now and judge this ticket again by rule, even if nothing changed. Free."
-            : "Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens."}>${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
-        ${askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => askAgent(id)}
-          title="Read the sources now and have the agent read this ticket's comments and word it. Uses a few tokens.">Ask the agent</button>`}
+        ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
+        ${checkNow && !askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
+          title="Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens."><${Icon} name="refresh" />${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
         ${decide && !sub && html`<${SnoozeMenu} id=${id} onPick=${(until) => decide("snooze", id, until)} />`}
       </div>
     </div>`}
@@ -1026,7 +1036,7 @@ function Watch({ project, setError }) {
           <button role="radio" aria-checked=${data.judge === "agent"} class=${data.judge === "agent" ? "on" : ""} onClick=${() => data.judge !== "agent" && set({ judge: "agent" })}>Agent</button>
         </div>
         <span class="hint">${data.judge === "rules"
-          ? "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh, and Ask the agent on a ticket, still ask the agent."
+          ? "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh, and Recheck with the agent, still ask the agent."
           : "A ticket with a new comment or review thread goes to the agent; the rest are judged by rule. Costs tokens only when there is something to read."}</span>
       </div>
       <div class="set">
@@ -1214,7 +1224,7 @@ function Usage({ usage }) {
   const cost = (one) => (one.cost_usd ? "$" + one.cost_usd.toFixed(2) + " at API rates" : "");
   return html`<section>
     <h2>Usage</h2>
-    <p class="lede">What the board's agent used, across every project: the Refresh button, Ask the agent on a ticket, and checks that judge with the agent. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
+    <p class="lede">What the board's agent used, across every project: the Refresh button, Recheck with the agent, and checks that judge with the agent. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
     ${usage.since
       ? usage.periods.map((one) => row(one.label, one.runs ? html`${runs(one)}<div class="dim">${tokens(one)}</div>` : html`<span class="dim">No runs</span>`, one.runs ? cost(one) : ""))
       : row("Runs", html`<span class="dim">None recorded yet. Each run is counted from now on.</span>`)}
