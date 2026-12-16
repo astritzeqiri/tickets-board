@@ -20,6 +20,9 @@ flowchart TD
     C[The check] --> G
     R[Refresh] --> G
     G["Read the sources (code)<br/>chats · Linear or Jira · git · Azure DevOps · GitHub"] --> B
+    G --> TK["Search Slack and Wispr Flow (code, optional)<br/>messages and meetings that name an open ticket"]
+    TK -. "shown with each ticket, never a change to it" .-> S
+    TK -. "read like comments" .-> A
     B["Judge every ticket by rule (code)<br/>stage · move · reason · words · mismatches · focus"] --> D{Who judges?}
     D -- "rules (default)" --> S
     D -- "agent setting, Recheck with the agent, Refresh" --> A["The agent judges and words<br/>the changed tickets (AI)"]
@@ -58,13 +61,22 @@ their webhooks need a public address, and the board runs on your machine.
 | Source | How | What it gives |
 |---|---|---|
 | Chats | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your chats are about, by the id in a chat's title, so a ticket assigned to someone else still shows when you have a chat about it |
-| Linear | Its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since |
-| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token, saved per site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each checked for a mention of your account |
+| Linear | The project's own API key, else its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since |
+| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token: the project's own, else the one saved for its site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each checked for a mention of your account |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
-| Azure DevOps | A personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
-| GitHub | The `gh` command | The same, plus failing checks |
-| Slack (optional) | Slack's MCP server, with a user token of a Slack app of the person's own | For each open ticket, the newest messages in the last 14 days that name it: who, where, when, the line that names it, and a link |
-| Wispr Flow (optional) | Its MCP server, signed in to in the browser | For each open ticket, the recorded meetings in the last 14 days whose title, summary or notes name it, with a link to the notes |
+| Azure DevOps | The project's own token, else a personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
+| GitHub | The `gh` command, signed in with `gh auth login`, or run with the project's own token as `GH_TOKEN` | The same, plus failing checks |
+| Slack (optional) | Slack's MCP server, with a user token (`xoxp-`) of a Slack app of the person's own, with the app's MCP Server turned on under Agents; the project's own token first | For each open ticket, the newest messages in the last 14 days that name it: who, where, when, the line that names it, and a link |
+| Wispr Flow (optional) | Its MCP server, signed in to in the browser; the project's own sign-in first | For each open ticket, the recorded meetings in the last 14 days whose title, summary or notes name it, with a link to the notes |
+
+**Whose sign-in.** Each source with an account has a shared sign-in, set in Settings for all
+projects and used by every project, and can have one of a project's own, set on that project's
+Settings page or with `tickets connect <source> --project NAME`. The project's own is used first,
+and works with nothing shared: for a project whose tickets, pull requests or talk are in another
+workspace, organization or account. Own sign-ins are kept with the shared ones (the Keychain on
+macOS) as `<kind>:<project>`, such as `github-token:acme` and `wispr:acme`; `own_name()` in
+`tickets/watch.py` names them. Changing a Slack or Wispr Flow sign-in drops what was found with
+the old one, so the next check searches again.
 
 **Git, in more detail.** `gather.py` fetches every repository at once, then for each
 ticket works out a stage with `detect_stage()` in `tickets/stage.py`:
@@ -95,7 +107,8 @@ request's threads. When one pull request's request fails, what was last read for
 in. With a token it is plain HTTPS; a refused or expired token comes back as a sign-in page,
 and the check says so.
 
-**Slack and Wispr Flow** are searched once the tracker has said which tickets are open, while
+**Slack and Wispr Flow** are searched for a project when it is connected for it (shared or its own)
+and not turned off in its `talk_off`. They are searched once the tracker has said which tickets are open, while
 git and the pull requests are still being read: one search per ticket id, each ticket again at
 most every 10 minutes (`TALK_EVERY`), at most 10 searches per source in a check. What they
 found is kept in `slack-<project>.json` and `wispr-<project>.json` in the cache folder between
@@ -262,6 +275,15 @@ paths and a custom command line are the same for every project.
 | `refresh_scope` | `changed` | What Refresh asks the agent about: the tickets with new text to read, or every ticket |
 | `agent`, `model`, `effort` | `claude` | Which agent Refresh, Recheck with the agent and agent judging use |
 
+Two more change what a project reads, both on its Settings page under **How each source is
+read**:
+
+- **Its own sign-in** for Linear, Azure DevOps, GitHub, Jira, Slack or Wispr Flow, used before
+  the shared one (see **Whose sign-in** in section 2). **Use the shared …** forgets it.
+- **`talk_off`** in its entry in `projects.json`, such as `["slack"]`: Slack or Wispr Flow is
+  not searched for this project while it stays on for the rest. **Turn off for this project**
+  and **Turn on for this project** set it.
+
 ## 8. Where the code is
 
 | File | Part |
@@ -271,7 +293,7 @@ paths and a custom command line are the same for every project.
 | `tickets/gather.py` | Git facts per ticket |
 | `tickets/stage.py` | A ticket's stage from git, shared with the chat-title hook |
 | `tickets/chats.py` | Finding chats and what each is doing |
-| `tickets/mcp.py` | Calling MCP servers from code |
+| `tickets/mcp.py` | Calling MCP servers from code; signing in to them; `tickets connect` and `disconnect` |
 | `tickets/judge.md` | The agent's instructions for judging |
 | `tickets/board/index.html` | The page |
 | `docs/rules.md` | The rule table, and why each rule is there |

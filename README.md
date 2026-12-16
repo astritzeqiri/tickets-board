@@ -300,18 +300,23 @@ tickets connect linear
 Keychain (items `tickets-board-mcp-linear` and `tickets-board-mcp-azure-pat`), or elsewhere
 in `~/.config/tickets-board/connections.json`, readable by you only.
 
-**A project of its own.** When one project's tickets are in another Linear workspace, or its
-pull requests in another Azure DevOps organization, give it a key or token of its own: on
-that project's Settings page, press **Use its own API key** in the Linear row or **Use its own
-token** in the Azure DevOps row. It is read with that one before the shared sign-in, and the
-other projects are not touched. **Use the shared …** forgets it again. From a terminal:
+**Shared, or a project's own.** Settings for all projects holds the shared sign-ins, used by
+every project. A project's Settings page shows how each of its sources is read and changes that
+project only: when its tickets, pull requests or talk are in another Linear workspace, GitHub
+account, Azure DevOps organization, Jira account, Slack workspace or Wispr Flow account, give it
+a sign-in of its own with **Use its own …** (or **Sign in for this project** for Wispr Flow). It
+is read with that one before the shared one, even when nothing is shared, and the other projects
+are not touched. **Use the shared …** forgets it again. Slack and Wispr Flow can also be turned
+off for one project while they stay on for the rest (`talk_off` in its entry in the projects
+file). From a terminal:
 
 ```bash
-tickets connect azure --project acme
+tickets connect github --project acme
 ```
 
-`tickets connect linear --project acme` does the same with a Linear personal API key, and
-`tickets disconnect azure --project acme` forgets it.
+`linear`, `azure`, `jira` (asks for the Atlassian email too) and `slack` work the same way, and
+`tickets disconnect github --project acme` forgets it. Wispr Flow signs in through the browser,
+so its own sign-in is made on the board.
 
 **Slack and Wispr Flow** are optional. Once connected, the check searches each for the id of
 every open ticket on the board, and a ticket's details show the newest messages and meetings that
@@ -326,7 +331,9 @@ ticket by themselves, and a check that cannot read them goes on without them and
   sign-in back only to an https address, which the board on your machine does not have. So
   make an app of your own: at <https://api.slack.com/apps>, **Create New App**, **From a
   manifest**, pick your workspace and paste [examples/slack-app.json](examples/slack-app.json).
-  It asks only to search messages and read names. **Install to Workspace**, then copy the
+  It asks only to search messages and read names. Under **Agents**, turn **Slack Model
+  Context Protocol (MCP) Server** on; a manifest cannot, and without it Slack's server answers
+  400. **Install to Workspace** (again, if it asks), then copy the
   **User OAuth Token** (it starts with `xoxp-`) from **OAuth & Permissions** and paste it in the
   Slack row of Settings (or `tickets connect slack`, which asks for it). The board tries it
   against Slack's MCP server before keeping it. Your workspace may need an admin to approve
@@ -336,7 +343,9 @@ Each ticket is searched over the last 14 days, again at most every 10 minutes, a
 searches at most 10 tickets in each, so a busy board stays within their limits. The messages
 and meetings found are kept with the saved run on this machine and shown only on your board.
 `tickets disconnect slack` or `tickets disconnect wispr` forgets the token or sign-in, kept as
-`tickets-board-mcp-slack` and `tickets-board-mcp-wispr` with the others.
+`tickets-board-mcp-slack` and `tickets-board-mcp-wispr` with the others. One project can be
+searched in another Slack workspace with a token of its own, or not at all (see **Shared, or a
+project's own** above).
 
 `tickets connect azure` without `--token` signs in through the `@azure-devops/mcp` server
 instead. That server forgets its sign-in when it stops, so the board keeps one running and

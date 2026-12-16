@@ -706,6 +706,14 @@ def save_project(body):
             if pair not in clean:
                 clean.append(dict(before, **pair))
         entry["azure_devops"] = clean
+    if "talk_off" in body:
+        off = body["talk_off"]
+        if not isinstance(off, list) or not all(one in watch.TALKERS for one in off):
+            raise ValueError("talk_off lists what this project does not search: %s" % ", ".join(watch.TALKERS))
+        if off:
+            entry["talk_off"] = sorted(set(off))
+        else:
+            entry.pop("talk_off", None)
     if "github_owners" in body:
         owners = body["github_owners"]
         if not isinstance(owners, list) or len(owners) > 20 or not all(isinstance(one, str) and OWNER.match(one.strip()) for one in owners):
@@ -1578,11 +1586,22 @@ def connect(source, token=None, site=None, email=None, project=None):
         # A key or token for one project only, used before the shared one.
         if not watch.known_project(project):
             raise ValueError("there is no project named %s" % project)
-        if source not in ("linear", "azure") or token is None:
-            raise ValueError("a project can keep its own Linear API key or Azure DevOps token")
+        if source not in watch.OWN_NAMES:
+            raise ValueError("a project can keep its own sign-in for: %s" % ", ".join(watch.OWN_NAMES))
+        if source == "wispr":
+            watch.talk_forget_found("wispr", project)
+            return {"open": mcp.start_sign_in(watch.own_name("wispr", project), mcp.WISPR_URL, CALLBACK)}
+        if token is None:
+            raise ValueError("give the token")
         try:
             if source == "linear":
                 watch.linear_save_key(project, token)
+            elif source == "slack":
+                watch.slack_save_token(token, project)
+            elif source == "github":
+                watch.github_save_token(project, token)
+            elif source == "jira":
+                watch.jira_save_token((watch.load_project(project).get("jira") or {}).get("site"), email, token, project)
             else:
                 watch.azure_save_token(token, project)
         except watch.Unreadable as error:
@@ -1637,10 +1656,12 @@ def disconnect(source, site=None, project=None):
     import mcp
     import watch
     if project:
-        if source not in ("linear", "azure"):
-            raise ValueError("a project can keep its own Linear API key or Azure DevOps token")
+        if source not in watch.OWN_NAMES:
+            raise ValueError("a project can keep its own sign-in for: %s" % ", ".join(watch.OWN_NAMES))
         mcp.forget(watch.own_name(source, project))
         watch.AZURE_ME.clear()
+        if source in watch.TALKERS:
+            watch.talk_forget_found(source, project)
         return {"disconnected": source}
     if source == "jira":
         if not watch.jira_site(site):
@@ -1648,6 +1669,8 @@ def disconnect(source, site=None, project=None):
         watch.jira_forget_token(watch.jira_site(site))
     elif source in ("linear", "wispr", "slack"):
         mcp.forget(source)
+        if source == "slack":
+            watch.talk_forget_found("slack")
     elif source == "azure":
         for organization in watch.azure_organizations():
             mcp.azure_mark(organization, False)
@@ -1733,7 +1756,7 @@ class Board(BaseHTTPRequestHandler):
             if url.path == "/api/connect/callback":
                 import mcp
                 state = query.get("state", [""])[0]
-                name = SIGN_INS.get(mcp.waiting_for(state), "The account")
+                name = SIGN_INS.get((mcp.waiting_for(state) or "").split(":")[0], "The account")
                 if query.get("error"):
                     return self.send(200, page("%s was not connected" % name, "The sign-in was cancelled or refused. Press Connect again to retry."), "text/html")
                 try:
@@ -1741,7 +1764,8 @@ class Board(BaseHTTPRequestHandler):
                 except mcp.Failed as error:
                     return self.send(400, page("%s was not connected" % name, "%s." % error), "text/html")
                 check_everything()
-                return self.send(200, page("%s is connected" % SIGN_INS.get(source, name), SIGNED_IN.get(source, "") + " You can close this tab."), "text/html")
+                return self.send(200, page("%s is connected" % SIGN_INS.get(source.split(":")[0], name),
+                                           SIGNED_IN.get(source.split(":")[0], "") + " You can close this tab."), "text/html")
             if url.path == "/api/history":
                 number = lambda name: int(query[name][0]) if query.get(name) else None
                 return self.send(200, history_page(query.get("project", [""])[0], before=number("before"), after=number("after"),

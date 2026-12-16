@@ -294,6 +294,21 @@ class Program:
 
 # ---- a server on the web (streamable HTTP) ----
 
+def said_why(error):
+    """What a server wrote with an HTTP error, as `: its words`, or nothing. A JSON-RPC error gives its message."""
+    try:
+        text = error.read().decode("utf-8", "replace").strip()
+    except Exception:
+        return ""
+    try:
+        got = json.loads(text)
+        why = (got.get("error") or {}).get("message") if isinstance(got.get("error"), dict) else got.get("error") or got.get("message")
+        text = str(why or text)
+    except (ValueError, AttributeError):
+        pass
+    text = " ".join(text.split())[:200]
+    return ": " + text if text else ""
+
 def post(url, body, headers=None, form=False, timeout=30):
     data = urllib.parse.urlencode(body).encode() if form else json.dumps(body).encode()
     kind = "application/x-www-form-urlencoded" if form else "application/json"
@@ -333,7 +348,7 @@ class Web:
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 raise SignIn("the sign-in is no longer accepted: connect again")
-            raise Failed("answered %d" % error.code)
+            raise Failed("answered %d%s" % (error.code, said_why(error)))
         except (urllib.error.URLError, OSError, ValueError) as error:
             raise Failed("could not be reached (%s)" % getattr(error, "reason", error))
         for line in text.splitlines():
@@ -654,6 +669,9 @@ def board(path, body=None):
         return json.load(response)
 
 
+NAMES = {"linear": "Linear", "azure": "Azure DevOps", "slack": "Slack", "github": "GitHub", "jira": "Jira", "wispr": "Wispr Flow"}
+
+
 def main():
     """tickets connect [linear|azure|wispr|slack|status], tickets disconnect linear|azure|wispr|slack,
     and a project's own: tickets connect linear|azure --project NAME, tickets disconnect linear|azure --project NAME"""
@@ -663,20 +681,32 @@ def main():
     named = {"linear": "Linear", "wispr": "Wispr Flow"}
     project = args[args.index("--project") + 1] if "--project" in args[:-1] else None
     if project is not None:
-        if source not in ("linear", "azure") or verb not in ("connect", "disconnect"):
-            print("usage: tickets connect linear|azure --project NAME | tickets disconnect linear|azure --project NAME", file=sys.stderr)
+        if source not in watch.OWN_NAMES or verb not in ("connect", "disconnect"):
+            print("usage: tickets connect linear|azure|github|jira|slack --project NAME | tickets disconnect %s --project NAME"
+                  % "|".join(watch.OWN_NAMES), file=sys.stderr)
             return 2
         if not watch.known_project(project):
             print("There is no project named %s." % project, file=sys.stderr)
             return 1
         if verb == "disconnect":
             forget(watch.own_name(source, project))
-            print("%s now reads %s with the shared sign-in." % (project, "Linear" if source == "linear" else "Azure DevOps"))
+            if source in watch.TALKERS:
+                watch.talk_forget_found(source, project)
+            print("%s now reads %s with the shared sign-in." % (project, NAMES[source]))
             return 0
+        if source == "wispr":
+            print("A Wispr Flow sign-in for one project is made in the browser: press Sign in for this project in the "
+                  "Wispr Flow row of %s's Settings page on the board." % project, file=sys.stderr)
+            return 2
         import getpass
-        what = "Linear API key" if source == "linear" else "Personal access token (Code: Read)"
+        what = {"linear": "Linear API key", "azure": "Personal access token (Code: Read)", "slack": "Slack User OAuth Token (xoxp-)",
+                "github": "GitHub token", "jira": "Atlassian API token"}[source]
+        email = None
+        if source == "jira":
+            email = input("Atlassian email for %s: " % project) if sys.stdin.isatty() else sys.stdin.readline()
         if sys.stdin.isatty():
-            page = watch.LINEAR_KEY_PAGE if source == "linear" else next(
+            page = {"linear": watch.LINEAR_KEY_PAGE, "slack": watch.SLACK_HOW, "github": watch.GITHUB_TOKEN_PAGE,
+                    "jira": watch.OWN_WHAT["jira"][1]}.get(source) or next(
                 (watch.azure_token_page(one) for one in watch.azure_organizations(project)), None)
             if page:
                 print("Make one at %s" % page)
@@ -685,12 +715,18 @@ def main():
         try:
             if source == "linear":
                 watch.linear_save_key(project, token)
+            elif source == "slack":
+                watch.slack_save_token(token, project)
+            elif source == "github":
+                watch.github_save_token(project, token)
+            elif source == "jira":
+                watch.jira_save_token((watch.load_project(project).get("jira") or {}).get("site"), email, token, project)
             else:
                 watch.azure_save_token(token, project)
         except watch.Unreadable as error:
             print("Not saved: %s" % error, file=sys.stderr)
             return 1
-        print("Saved. %s reads %s with it, before the shared sign-in." % (project, "Linear" if source == "linear" else "Azure DevOps"))
+        print("Saved. %s reads %s with it, before the shared sign-in." % (project, NAMES[source]))
         return 0
     if verb == "connect" and source in ("", "status"):
         ready = watch.readiness()
@@ -698,6 +734,8 @@ def main():
         return 0
     if verb == "disconnect" and source in ("linear", "wispr", "slack"):
         forget(source)
+        if source == "slack":
+            watch.talk_forget_found("slack")
     elif verb == "disconnect" and source == "azure":
         for organization in watch.azure_organizations():
             azure_mark(organization, False)
@@ -757,7 +795,7 @@ def main():
     else:
         print("usage: tickets connect [linear|azure|wispr|slack|status] | tickets connect azure --token\n"
               "       tickets disconnect linear|azure|wispr|slack\n"
-              "       tickets connect linear|azure --project NAME | tickets disconnect linear|azure --project NAME", file=sys.stderr)
+              "       tickets connect linear|azure|github|jira|slack --project NAME | tickets disconnect linear|azure|github|jira|slack|wispr --project NAME", file=sys.stderr)
         return 2
     print(json.dumps({verb: source, "done": True}))
     return 0

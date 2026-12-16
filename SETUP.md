@@ -157,8 +157,9 @@ in when it first runs.
 and recorded Wispr Flow meetings that name it. Mention this once; set it up only if the person
 wants it, after the board runs. Wispr Flow is one press of **Connect** under Accounts in the
 board's Settings (or `tickets connect wispr`). Slack needs a Slack app of the person's own,
-made from `examples/slack-app.json` at https://api.slack.com/apps ("From a manifest"), installed
-to their workspace; they copy its User OAuth Token (`xoxp-`) into the Slack row of Settings
+made from `examples/slack-app.json` at https://api.slack.com/apps ("From a manifest"), with
+**Slack Model Context Protocol (MCP) Server** turned on under **Agents** (the manifest cannot do
+that; without it Slack answers 400), installed to their workspace; they copy its User OAuth Token (`xoxp-`) into the Slack row of Settings
 themselves (or run `tickets connect slack`, which asks for it). Never read or type that token.
 
 Write down which sources work now, which need a restart of the agent, and which were

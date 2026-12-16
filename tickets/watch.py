@@ -136,9 +136,9 @@ def call(url, headers=None, body=None, timeout=20):
         raise Unreadable("could not be reached (%s)" % getattr(error, "reason", error))
 
 
-def run(command, timeout=30):
+def run(command, timeout=30, env=None):
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unreadable("%s did not answer (%s)" % (command[0], error.__class__.__name__))
     if done.returncode != 0:
@@ -148,11 +148,16 @@ def run(command, timeout=30):
 
 
 # ---- A project's own sign-in ----
-# A project can read Linear and Azure DevOps with a key or token of its own, for when its tickets or pull requests are
-# in another workspace or organization than the rest. Its own is used before the shared one.
+# Every source a project reads with an account can be given a sign-in of that project's own, for when its tickets,
+# pull requests or talk are in another workspace, organization or account than the rest. Its own is used before the
+# shared one, and Settings for all projects keeps the shared one. Slack and Wispr Flow can also be off for a project.
+
+OWN_NAMES = {"linear": "linear-key", "azure": "azure-pat", "slack": "slack-token", "github": "github-token",
+             "jira": "jira-login", "wispr": "wispr"}
+
 
 def own_name(source, project):
-    return "%s:%s" % ({"linear": "linear-key", "azure": "azure-pat"}[source], project)
+    return "%s:%s" % (OWN_NAMES[source], project)
 
 
 def known_project(name):
@@ -161,6 +166,14 @@ def known_project(name):
         return True
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def own_saved(source, project):
+    """Whether a project has a sign-in of its own for this source."""
+    if source == "wispr":
+        return mcp.connected(own_name("wispr", project))
+    saved = mcp.stored(own_name(source, project)) if project else None
+    return isinstance(saved, dict) and bool(saved.get("token"))
 
 
 def own_token(source, project):
@@ -623,8 +636,12 @@ def jira_saved_name(site):
     return "jira:" + site
 
 
-def jira_login(site):
-    """(email, token) for a site: from JIRA_EMAIL and JIRA_API_TOKEN, else the pair saved in Settings."""
+def jira_login(site, project=None):
+    """(email, token) for a site: the project's own, else from JIRA_EMAIL and JIRA_API_TOKEN, else the pair saved in
+    Settings for all projects."""
+    own = mcp.stored(own_name("jira", project)) if project else None
+    if isinstance(own, dict) and own.get("email") and own.get("token"):
+        return own["email"], own["token"]
     if os.environ.get("JIRA_EMAIL") and os.environ.get("JIRA_API_TOKEN"):
         return os.environ["JIRA_EMAIL"].strip(), os.environ["JIRA_API_TOKEN"].strip()
     saved = mcp.stored(jira_saved_name(site))
@@ -653,8 +670,8 @@ def jira_sites():
     return found
 
 
-def jira_save_token(site, email, token):
-    """Check an email and API token against the site, then save them for it."""
+def jira_save_token(site, email, token, project=None):
+    """Check an email and API token against the site, then save them for it, or for one project only."""
     site = jira_site(site)
     if not site:
         raise Unreadable("that is not a Jira site; it looks like acme.atlassian.net")
@@ -669,7 +686,7 @@ def jira_save_token(site, email, token):
         if str(error).startswith(("answered 401", "answered 403")):
             raise Unreadable("%s refused that email and token, so they were not saved" % site)
         raise Unreadable("%s %s, so nothing was saved" % (site, error))
-    mcp.keep(jira_saved_name(site), {"email": email, "token": token})
+    mcp.keep(own_name("jira", project) if project else jira_saved_name(site), {"email": email, "token": token})
 
 
 def jira_forget_token(site):
@@ -805,9 +822,9 @@ def read_jira(project, extra=(), notes=None):
     site = jira_site((project.get("jira") or {}).get("site"))
     if not site:
         raise Unreadable("the project names no Jira site: set it in the project's Settings tab")
-    login = jira_login(site)
+    login = jira_login(site, project.get("name"))
     if not login:
-        raise Unreadable("not connected: add an API token for %s in Settings for all projects" % site)
+        raise Unreadable("not connected: add an API token for %s in Settings for all projects, or one of this project's own" % site)
     base, auth = jira_base(site), jira_auth(*login)
     me = call(base + "/rest/api/3/myself", auth)
     me_id, me_name = me.get("accountId"), me.get("displayName")
@@ -1148,22 +1165,46 @@ def read_azure(project):
 GITHUB_REMOTE = re.compile(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$")
 GITHUB_MERGED = 30          # merged pull requests read per repository; releases with no ticket in their name take some
 
+GITHUB_TOKEN_PAGE = "https://github.com/settings/tokens"
+
+
+def github_env(project=None):
+    """The environment `gh` runs in: with the project's own token, else as it is, signed in with `gh auth login`."""
+    own = own_token("github", project)
+    return dict(os.environ, GH_TOKEN=own, GITHUB_TOKEN=own) if own else None
+
+
+def github_save_token(project, token):
+    """Check a GitHub token, then save it for one project."""
+    token = token_shape(token, "a GitHub token")
+    try:
+        who = call("https://api.github.com/user", {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"})
+    except Unreadable as error:
+        if str(error).startswith(("answered 401", "answered 403")):
+            raise Unreadable("GitHub did not accept that token, so it was not saved")
+        raise Unreadable("GitHub %s, so it was not saved" % " ".join(str(error).split())[:120])
+    if not who.get("login"):
+        raise Unreadable("GitHub did not accept it, so it was not saved")
+    mcp.keep(own_name("github", project), {"token": token, "login": who["login"]})
+
+
 def read_github(project, repos):
     prs = []
     if not project.get("github_owners"):
         return prs
     if not shutil.which("gh"):
         raise Unreadable("the `gh` command is not installed")
+    env = github_env(project.get("name"))       # every gh call here is made as the project's own, when it has one
     here = {os.path.basename(repo) for repo in repos}
     for owner in project["github_owners"]:
         listed = json.loads(run(["gh", "search", "prs", "--author", "@me", "--state", "open", "--owner", owner,
-                                 "--limit", "30", "--json", "number,title,repository,url,isDraft,createdAt"]) or "[]")
+                                 "--limit", "30", "--json", "number,title,repository,url,isDraft,createdAt"], env=env) or "[]")
         for one in listed:
             repo = (one.get("repository") or {}).get("name")
             if repo not in here:
                 continue
             more = json.loads(run(["gh", "pr", "view", one["url"], "--json",
-                                   "headRefName,reviewDecision,latestReviews,reviewRequests,statusCheckRollup,mergeable"]))
+                                   "headRefName,reviewDecision,latestReviews,reviewRequests,statusCheckRollup,mergeable"], env=env))
             votes = {"APPROVED": "approved", "CHANGES_REQUESTED": "rejected"}
             reviewers = [{"name": (review.get("author") or {}).get("login"), "vote": votes.get(review.get("state"), "none")}
                          for review in more.get("latestReviews") or []]
@@ -1184,7 +1225,7 @@ def read_github(project, repos):
         if not found or found.group(1).lower() not in {owner.lower() for owner in project["github_owners"]}:
             continue
         listed = json.loads(run(["gh", "pr", "list", "--repo", "%s/%s" % found.groups(), "--author", "@me", "--state", "merged",
-                                 "--limit", str(GITHUB_MERGED), "--json", "number,title,url,headRefName,createdAt,closedAt"]) or "[]")
+                                 "--limit", str(GITHUB_MERGED), "--json", "number,title,url,headRefName,createdAt,closedAt"], env=env) or "[]")
         for one in listed:
             prs.append({
                 "host": "github", "id": one["number"], "repo": os.path.basename(path), "title": one.get("title") or "",
@@ -1221,8 +1262,8 @@ SLACK_SEARCH = "slack_search_public_and_private"
 SLACK_MENTION = re.compile(r"@(U[A-Z0-9]{6,})\b")      # a mention whose name Slack's answer did not give
 
 
-def slack_save_token(token):
-    """Check a Slack user token against Slack's MCP server, then save it."""
+def slack_save_token(token, project=None):
+    """Check a Slack user token against Slack's MCP server, then save it, shared or for one project only."""
     token = token_shape(token, "a Slack user token")
     if token.startswith("xoxb-"):
         raise Unreadable("that is a bot token (xoxb-). Slack's MCP server reads as a person: copy the User OAuth Token, which starts with xoxp-")
@@ -1234,9 +1275,37 @@ def slack_save_token(token):
         me = slack_me(server)
         server.call(SLACK_SEARCH, {"filters": "after:%s" % yesterday, "limit": 1, "include_context": False, "content_types": "messages",
                                    "natural_language_query": "", "response_format": "concise"})
+    except mcp.SignIn:
+        raise Unreadable("Slack did not accept that token (it may be wrong, revoked, or from an app that is not installed), so it was not saved")
     except mcp.Failed as error:
         raise Unreadable("Slack's MCP server did not accept it (%s), so it was not saved" % error)
-    mcp.keep("slack", {"token": token, "me": me, "connected_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")})
+    mcp.keep(own_name("slack", project) if project else "slack", {"token": token, "me": me, "connected_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")})
+    talk_forget_found("slack", project)
+
+
+def slack_sign_in(project=None):
+    """The Slack token a project is searched with, and whose it is: the project's own, else the shared one."""
+    for name in ([own_name("slack", project)] if project else []) + ["slack"]:
+        saved = mcp.stored(name)
+        if isinstance(saved, dict) and (saved.get("token") or "").strip():
+            return saved
+    return {}
+
+
+def talk_forget_found(source, project=None):
+    """Drop what was found with an earlier sign-in, so the next check searches again with the new one: one project's,
+    or every project's when the shared sign-in changed."""
+    try:
+        names = os.listdir(paths.CACHE)
+    except OSError:
+        return
+    for name in names:
+        mine = (name == "%s-%s.json" % (source, project)) if project else (name.startswith(source + "-") and name.endswith(".json"))
+        if mine:
+            try:
+                os.remove(os.path.join(paths.CACHE, name))
+            except OSError:
+                pass
 
 
 def slack_me(server):
@@ -1249,9 +1318,12 @@ def slack_me(server):
 
 
 def slack_text(text, known):
-    """A Slack message's words as a person reads them: links by their label, mentions by name."""
-    text = re.sub(r"<(https?://[^|>]+)\|([^>]+)>", r"\2", text)
-    text = re.sub(r"<(https?://[^>]+)>", r"\1", text)
+    """A Slack message's words as a person reads them: links by their label, mentions by name, without code fences
+    and the private-use glyphs a pasted terminal prompt brings along (Powerline arrows, Nerd Font icons)."""
+    text = re.sub(r"<([a-z][a-z0-9+.-]*:[^|>\s]+)\|([^>]+)>", r"\2", text)
+    text = re.sub(r"<([a-z][a-z0-9+.-]*:[^|>\s]+)>", r"\1", text)
+    text = text.replace("```", " ")
+    text = re.sub(r"[\ue000-\uf8ff]", " ", text)
     text = re.sub(r"<@(\w+)(?:\|([^>]+))?>", lambda found: "@" + (found.group(2) or known.get(found.group(1)) or found.group(1)), text)
     text = re.sub(r"<#\w+\|([^>]*)>", r"#\1", text)
     text = re.sub(r"<!(here|channel|everyone)[^>]*>", r"@\1", text)
@@ -1349,8 +1421,19 @@ def wispr_find(server, ticket_id, since, me, known):
     return found
 
 
-def talk_connected(source):
-    return bool((mcp.stored("slack") or {}).get("token")) if source == "slack" else mcp.connected(source)
+def wispr_sign_in(project=None):
+    """The name Wispr Flow's sign-in is kept under for a project: its own, else the shared one."""
+    return own_name("wispr", project) if project and mcp.connected(own_name("wispr", project)) else "wispr"
+
+
+def talk_connected(source, project=None):
+    return bool(slack_sign_in(project)) if source == "slack" else mcp.connected(wispr_sign_in(project))
+
+
+def talk_off(project):
+    """The talk sources a project has turned off for itself, though they are connected."""
+    off = (project or {}).get("talk_off") if isinstance(project, dict) else None
+    return {key for key in off if key in TALKERS} if isinstance(off, list) else set()
 
 
 def read_talk(source, project, ids):
@@ -1369,8 +1452,8 @@ def read_talk(source, project, ids):
     if due:
         since = now - TALK_DAYS * 86400
         try:
-            server = mcp.slack() if source == "slack" else mcp.wispr()
-            me = (mcp.stored("slack") or {}).get("me") if source == "slack" else None
+            server = mcp.slack(slack_sign_in(project["name"]).get("token")) if source == "slack" else mcp.signed_in(wispr_sign_in(project["name"]), mcp.WISPR_URL)
+            me = slack_sign_in(project["name"]).get("me") if source == "slack" else None
             find = slack_find if source == "slack" else wispr_find
 
             def ask(ticket_id):
@@ -1407,7 +1490,7 @@ def read_talk(source, project, ids):
         with open(cache_file, "w") as handle:
             json.dump({"tickets": {key: value for key, value in kept.items() if key in ids or now - value.get("at", 0) < 86400},
                        "names": known}, handle)
-    me = (mcp.stored("slack") or {}).get("me") if source == "slack" else None
+    me = slack_sign_in(project["name"]).get("me") if source == "slack" else None
     said = {}
     for ticket_id in ids:
         found = [dict(one) for one in (kept.get(ticket_id) or {}).get("found") or []]
@@ -2068,7 +2151,7 @@ def gather(project, old):
             issue["tracker"] = TRACKER_NAMES[tracker]      # the name the wording uses: "In Review in Jira"
         talking = talk_tickets(issues, before)
         talk_jobs = {key: pool.submit(timed(key, lambda key=key: read_talk(key, project, talking)))
-                     for key in TALKERS if talk_connected(key)}
+                     for key in TALKERS if talk_connected(key, project["name"]) and key not in talk_off(project)}
         try:
             git = jobs["git"].result()
             sources["git"] = "read"
@@ -2527,47 +2610,71 @@ def talk_rows():
                          "how": "a user token, read through Slack's MCP server. Messages that name an open ticket are shown with it"}
     else:
         rows["slack"] = {"ready": False, "optional": True, "token": "offer", "token_kind": "Slack user token (xoxp-)", "link": SLACK_HOW,
-                         "how": "optional. Paste the User OAuth Token (xoxp-) of a Slack app of your own, made from examples/slack-app.json, "
-                                "and each open ticket shows the messages that name it. Make the app at"}
+                         "how": "optional. Paste the User OAuth Token (xoxp-) of a Slack app of your own, made from examples/slack-app.json "
+                                "with its MCP Server turned on under Agents, and each open ticket shows the messages that name it. Make the app at"}
+    return rows
+
+
+OWN_WHAT = {"linear": ("a Linear API key", LINEAR_KEY_PAGE), "azure": ("an Azure DevOps personal access token", None),
+            "github": ("a GitHub token", GITHUB_TOKEN_PAGE), "slack": ("a Slack user token", SLACK_HOW),
+            "jira": ("an Atlassian email and API token", "https://id.atlassian.com/manage-profile/security/api-tokens"),
+            "wispr": ("a Wispr Flow sign-in", None)}
+
+
+def project_readiness(project):
+    """The sources one project reads: its tracker, git, the pull request hosts it lists, and Slack and Wispr Flow.
+    Each says whether it is read with the shared sign-in or the project's own, and offers only what changes this
+    project: its own sign-in (`own`), and for Slack and Wispr Flow turning them off here (`off`). The shared
+    sign-ins are changed in Settings for all projects."""
+    try:
+        described = load_project(project)
+    except (OSError, ValueError, KeyError):
+        described = {}
+    uses = ["git", tracker_of(described)] + (["github"] if described.get("github_owners") else []) \
+        + (["azure"] if described.get("azure_devops") else []) + list(TALKERS)
+    shared = readiness()
+    off = talk_off(described)
+    rows = {}
+    for key in uses:
+        if key == "git":
+            rows[key] = shared["git"]
+            continue
+        if key == "jira":
+            site = jira_site((described.get("jira") or {}).get("site"))
+            if not site:
+                rows[key] = {"ready": False, "how": "name the project's Jira site in Sources above"}
+                continue
+            base = dict(jira_row(site), site=site)
+        else:
+            base = shared.get(key) or {"ready": False, "how": ""}
+        row = {name: base[name] for name in ("ready", "how", "optional", "site") if name in base}
+        what, link = OWN_WHAT[key]
+        if key == "azure":
+            link = next((azure_token_page(one) for one in azure_organizations(project)), None)
+        if own_saved(key, project):
+            row = dict(row, ready=True, own="saved", how="%s for this project only, not the shared one" % what)
+        else:
+            row = dict(row, own="offer", own_link=link)
+            if not row.get("ready"):
+                row["how"] = "not connected for all projects. Connect it in Settings for all projects, or give this project %s of its own" % what
+            else:
+                row["how"] = "shared: " + row["how"]
+        if key in TALKERS:
+            row["optional"] = True
+            if key in off:
+                row = {"ready": False, "optional": True, "off": "on", "how": "turned off for this project only"}
+            elif row.get("ready"):
+                row["off"] = "off"
+        rows[key] = row
     return rows
 
 
 def readiness(project=None):
     """What each source is read with. `connect` marks the ones the Settings page can connect with a button.
-    With a project, only the sources that project reads: its tracker, git, and the pull request hosts it lists,
-    and Slack and Wispr Flow when they are connected, since every project is then searched in them."""
+    With a project, what project_readiness says."""
     rows = {"git": {"ready": bool(shutil.which("git")), "how": "the repositories on this machine"}}
     if project:
-        try:
-            described = load_project(project)
-        except (OSError, ValueError, KeyError):
-            described = {}
-        uses = {"git", tracker_of(described)} | {key for key in TALKERS if talk_connected(key)}
-        if described.get("github_owners"):
-            uses.add("github")
-        if described.get("azure_devops"):
-            uses.add("azure")
-        rows = {key: value for key, value in readiness().items() if key in uses}
-        for key in TALKERS:
-            if key in rows:     # connected for every project at once, so it is changed in Settings for all projects
-                rows[key] = {"ready": True, "how": rows[key]["how"]}
-        if "jira" in uses:
-            site = jira_site((described.get("jira") or {}).get("site"))
-            rows["jira"] = jira_row(site) if site else {"ready": False, "how": "name the project's Jira site in Sources above"}
-        # Linear and Azure DevOps can be read with a key or token of this project's own instead of the shared one.
-        for key, what in (("linear", "an API key"), ("azure", "a personal access token")):
-            if key not in uses:
-                continue
-            if own_token(key, project):
-                rows[key] = {"ready": True, "how": "%s for this project only, not the shared one" % what, "own": "saved"}
-                continue
-            link = LINEAR_KEY_PAGE if key == "linear" else next(
-                (azure_token_page(one) for one in azure_organizations(project)), None)
-            rows[key] = dict(rows.get(key) or {"ready": False, "how": ""}, own="offer", own_link=link)
-            if rows[key].get("ready") and rows[key].get("token") == "offer":
-                rows[key].pop("token")      # a shared token is offered in Settings for all projects, not here
-                rows[key].pop("token_link", None)
-        return rows
+        return project_readiness(project)
     signed_in = bool(shutil.which("gh")) and subprocess.run(["gh", "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
     rows["github"] = {"ready": signed_in, "how": "the gh command" if signed_in else "install gh and run: gh auth login"}
 

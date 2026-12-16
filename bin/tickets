@@ -14,6 +14,8 @@
   tickets connect azure --token               save an Azure DevOps personal access token (asked for, not typed on the line)
   tickets connect slack                       save a Slack user token for Slack's MCP server (asked for, not typed on the line)
   tickets disconnect linear|azure|wispr|slack forget that sign-in
+  tickets connect linear|azure|github|jira|slack --project NAME   a sign-in for that project only, used before the shared one
+  tickets disconnect linear|azure|github|jira|slack|wispr --project NAME   forget it: back to the shared one
   tickets autostart on|off|status             macOS: start the board at login, with a menu bar icon
   tickets doctor                              check what this machine has and lacks
 """

@@ -278,9 +278,37 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .col.mine .item:not(.sub) .more { margin-left: 34px; }
 .flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); }
 .more .links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
-/* What Slack and the meeting notes say about a ticket: a line each, the words linking to the message or the notes. */
-.said { display: grid; gap: 2px; }
-.said > div { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* A ticket's details as rows, one per source: a label column (Linear, Git, Slack…) and what that source says.
+   In a narrow column the label goes above its value. */
+.more { container-type: inline-size; }
+.rows { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 16px; row-gap: 10px; }
+.rows .row { display: contents; }
+.rows .label { display: flex; align-items: center; gap: 6px; height: calc(13px * 1.45); color: var(--dim); font-size: 12px; white-space: nowrap; }
+.rows .label .mark { margin: 0; width: 12px; height: 12px; }
+.rows .value { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.rows .value .links { margin-top: 0; }
+/* When a source said it, shown while the pointer is on its row. Its place is kept, so nothing moves. */
+.rows .stamp { display: flex; align-items: center; height: calc(13px * 1.45); color: var(--dim); font-size: 12px; white-space: nowrap;
+  font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .15s ease-out; }
+.rows .label .stamp { display: none; margin-left: auto; height: auto; }
+.rows .row:hover .stamp, .rows .row:focus-within .stamp { opacity: 1; }
+.said .head .when .abs { display: none; }
+.rows .row:hover .said .head .when .rel, .rows .row:focus-within .said .head .when .rel { display: none; }
+.rows .row:hover .said .head .when .abs, .rows .row:focus-within .said .head .when .abs { display: inline; }
+@container (max-width: 560px) {
+  .rows { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .rows .value { margin-bottom: 10px; }
+  .rows > .row > .stamp { display: none; }
+  .rows .label .stamp { display: flex; }
+}
+/* What Slack and the meeting notes say: who, where and when on a small line, then the words. */
+.said { display: grid; gap: 2px; min-width: 0; }
+.said .head { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--dim); font-size: 12px; }
+.said .head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.said .head .when { flex: none; }
+.said .head a { color: inherit; white-space: nowrap; flex: none; }
+.said .head a:hover { color: var(--text); }
+.said .words { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .more .links a, .more .links button { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 /* The row is a toolbar: the chat button leads, and the other actions are outlined at the same height, not bare words. */
@@ -432,9 +460,10 @@ const MARKS = {
  "jira": "M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z",
  "azure": "M0 8.877L2.247 5.91l8.405-3.416V.022l7.37 5.393L2.966 8.338v8.225L0 15.707zm24-4.45v14.651l-5.753 4.9-9.303-3.057v3.056l-5.978-7.416 15.057 1.798V5.415z",
  "codex": "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z",
+ "slack": "M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z",
  "cursor": "M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"
 };
-const MARK_NAMES = { linear: "Linear", jira: "Jira", github: "GitHub", claude: "Claude", azure: "Azure DevOps", codex: "Codex", cursor: "Cursor" };
+const MARK_NAMES = { linear: "Linear", jira: "Jira", github: "GitHub", claude: "Claude", azure: "Azure DevOps", codex: "Codex", cursor: "Cursor", slack: "Slack" };
 function markOf(url) {
   if (typeof url !== "string") return null;
   if (url.startsWith("claude://")) return "claude";
@@ -445,6 +474,7 @@ function markOf(url) {
   if (host === "github.com" || host.endsWith(".github.com")) return "github";
   if (host.endsWith(".atlassian.net") || host.endsWith(".jira.com")) return "jira";
   if (host === "dev.azure.com" || host.endsWith(".visualstudio.com")) return "azure";
+  if (host.endsWith(".slack.com")) return "slack";
   return null;
 }
 // With `plain` the mark is only a picture, for where the words beside it already name the product.
@@ -834,6 +864,18 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     ${(priority === "urgent" || priority === "high") && html`<span class=${priority}>${ticket.priority}</span>`}
     <${Flag} flags=${familyFlags} />
   </div>`;
+  // What the tracker says, for the details: its status (and the board's stage where the card does not show it and it
+  // differs), and for a compact card when it was made and a priority its row leaves out; then whose it is.
+  const trackerMark = markOf(ticket.url) === "linear" || markOf(ticket.url) === "jira" ? markOf(ticket.url) : null;
+  const trackerFacts = [
+    (sub || compact) && stage && stage.toLowerCase() !== (ticket.linear_status || "").toLowerCase() ? stage : null,
+    ticket.linear_status,
+    compact && ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
+    compact && priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority",
+    ticket.mine === false && !ticket.by_chat && !ticket.by_mention ? ticket.owner || "not yours" : null,
+    ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat"
+      : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board because you were mentioned" : null,
+  ].filter(Boolean);
   // The row is not a Tab stop of its own (its chevron button is the control), but j and k move focus to it.
   return html`<div class=${classes} tabIndex="-1" onClick=${() => { notice.now(); toggle(); }} onKeyDown=${keys} onFocus=${notice.now} onMouseEnter=${notice.enter} onMouseLeave=${notice.leave}>
     <div class="top">
@@ -862,26 +904,25 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         <span class="grow"><${Icon} name="warn" /> ${flag.text}</span>
         ${decide && html`<button class="small plain" onClick=${() => decide("dismiss", flag.key)}>Dismiss</button>`}
       </div>`)}
-      ${focus && (focus.why || parent) && html`<div><span class="dim">Why first: </span>${[focus.why, parent && "Part of " + parent + "."].filter(Boolean).join(" ")}</div>`}
-      ${live && live.state === "reply" && live.wants && html`<div><span class="dim">The chat asks: </span>${live.wants}</div>`}
-      ${ticket.last && html`<div><span class="dim">Last: </span>${ticket.last}</div>`}
-      ${ticket.next && (!action || focus) && ticket.next !== next && html`<div><span class="dim">Next: </span>${ticket.next}</div>`}
-      ${(sub || compact) && waiting && html`<div class=${stale ? "stale" : ""}><${Reason} ticket=${ticket} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
-      ${compact && html`<div class="dim">${[stage, ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
-        priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority"].filter(Boolean).join(" · ")}${ticket.repo && html` · <${Repo} name=${ticket.repo} />`}</div>`}
-      ${compact && family.length > 0 && html`<div class="kids">
-        ${family.map(([kid, kidTicket, kidFlags]) => html`<div class="kid" key=${kid}>
-          <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
-        </div>`)}
-      </div>`}
-      <div class="dim">${[sub ? stage : null, ticket.linear_status && tracker + ": " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null,
-        ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat"
-          : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board because you were mentioned" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
-      <${Said} ticket=${ticket} now=${now} />
-      ${((ticket.links || []).length > 0 || chats.length > 0) && html`<div class="links">
-        ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
-        ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
-      </div>`}
+      <div class="rows">
+        ${focus && (focus.why || parent) && html`<${Row} label="Why first">${[focus.why, parent && "Part of " + parent + "."].filter(Boolean).join(" ")}<//>`}
+        ${live && live.state === "reply" && live.wants && html`<${Row} label="The chat asks">${live.wants}<//>`}
+        ${(sub || compact) && waiting && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${Reason} ticket=${ticket} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
+        ${ticket.last && html`<${Row} label="Last" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.last}<//>`}
+        ${ticket.next && (!action || focus) && ticket.next !== next && html`<${Row} label="Next" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.next}<//>`}
+        ${trackerFacts.length > 0 && html`<${Row} label=${tracker} mark=${trackerMark} at=${ticket.seen && ticket.seen.linear_updated_at} now=${now} what=${"Updated in " + tracker}>${trackerFacts.join(" · ")}<//>`}
+        ${compact && family.length > 0 && html`<${Row} label="Sub-issues"><div class="kids">
+          ${family.map(([kid, kidTicket, kidFlags]) => html`<div class="kid" key=${kid}>
+            <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
+          </div>`)}
+        </div><//>`}
+        ${((compact && ticket.repo) || ticket.branch) && html`<${Row} label="Git"><div>${compact && html`<${Repo} name=${ticket.repo} />`}${compact && ticket.repo && ticket.branch && html`<span class="dim"> · </span>`}${ticket.branch}</div><//>`}
+        <${SaidRows} ticket=${ticket} now=${now} />
+        ${((ticket.links || []).length > 0 || chats.length > 0) && html`<${Row} label="Links"><div class="links">
+          ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
+          ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
+        </div><//>`}
+      </div>
       <div class="acts">
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`}
         ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
@@ -893,22 +934,68 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   </div>`;
 }
 
-// What Slack and the meeting notes say about a ticket, newest first: who said it and where, then the line that names the
-// ticket, which links to the message or the notes. Only there when Slack or Wispr Flow is connected in Settings.
+// A message's words with each web address shortened to what it points at: a Linear or Jira ticket by its id, a pull
+// request by its number, anything else by its host.
+const ADDRESS = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g;
+function shortAddress(url) {
+  const ticket = url.match(/\/(?:issue|browse)\/([A-Z][A-Z0-9]+-\d+)/i);
+  if (ticket) return ticket[1].toUpperCase();
+  const pull = url.match(/\/pull(?:requests?)?\/(\d+)/);
+  if (pull) return "PR " + pull[1];
+  try { return new URL(url).hostname.replace(/^www\./, "") + "/…"; } catch (problem) { return url; }
+}
+function Words({ text }) {
+  const parts = [];
+  let at = 0;
+  for (const found of (text || "").matchAll(ADDRESS)) {
+    parts.push(text.slice(at, found.index));
+    parts.push(html`<${Link} key=${found.index} url=${found[0]}>${shortAddress(found[0])}<//>`);
+    at = found.index + found[0].length;
+  }
+  parts.push((text || "").slice(at));
+  return parts;
+}
+
+// What Slack and the meeting notes say about a ticket, newest first, each as a row of the details: who said it, where
+// and when, with a link to the message or the notes, then the line that names the ticket. Only there when Slack or
+// Wispr Flow is connected in Settings.
 const saidWhen = (iso, now) => (!iso ? "" : ago(iso, now) === "today" ? since(iso, now) : ago(iso, now) + " ago");
-function Said({ ticket, now }) {
+function saidOpen(url, words) {
+  return safe(url) && html`<a href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${words} ↗</a>`;
+}
+function SaidRows({ ticket, now }) {
   const messages = (ticket.slack || []).slice(0, 3);
   const meetings = (ticket.meetings || []).slice(0, 2);
-  if (!messages.length && !meetings.length) return null;
-  return html`<div class="said">
-    ${messages.map((one, index) => html`<div key=${"s" + index}>
-      <span class="dim">${one.by === "you" ? "You" : one.by} on Slack${one.where ? " in " + one.where : ""}, ${saidWhen(one.at, now)}: </span>
-      <${Link} url=${one.url}>${one.text}<//></div>`)}
-    ${meetings.map((one, index) => html`<div key=${"m" + index}>
-      <span class="dim">Meeting, ${saidWhen(one.at, now)}${one.shared_by ? ", " + one.shared_by + "'s notes" : ""}: </span>
-      <${Link} url=${one.url}>${one.title}<//>${one.text && html`<span class="dim"> · </span>${one.text}`}</div>`)}
-  </div>`;
+  // A DM's other person is already named as the sender when they wrote it.
+  const where = (one) => (one.where === "a DM with " + one.by ? "a DM" : one.where);
+  return html`
+    ${messages.length > 0 && html`<${Row} label="Slack" mark="slack">
+      ${messages.map((one, index) => html`<div class="said" key=${index}>
+        <div class="head"><span title=${one.where || ""}>${one.by === "you" ? "You" : one.by}${one.where ? " in " + where(one) : ""}</span>
+          <span class="when" title=${one.at ? when(one.at) : ""}>· <span class="rel">${saidWhen(one.at, now)}</span><span class="abs">${one.at && stampOf(one.at, now)}</span></span>${saidOpen(one.url, "Open")}</div>
+        <div class="words"><${Words} text=${one.text} /></div></div>`)}<//>`}
+    ${meetings.length > 0 && html`<${Row} label="Meetings">
+      ${meetings.map((one, index) => html`<div class="said" key=${index}>
+        <div class="head"><span title=${one.title}>${one.title}${one.shared_by ? ", " + one.shared_by + "'s notes" : ""}</span>
+          <span class="when" title=${one.at ? when(one.at) : ""}>· <span class="rel">${saidWhen(one.at, now)}</span><span class="abs">${one.at && stampOf(one.at, now)}</span></span>${saidOpen(one.url, "Open")}</div>
+        ${one.text && html`<div class="words"><${Words} text=${one.text} /></div>`}</div>`)}<//>`}`;
 }
+
+// A time as the details show it on hover: the clock alone today, the day and clock this year, else the date too.
+function stampOf(iso, now) {
+  const at = new Date(iso), today = new Date(now);
+  const clock = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (at.toDateString() === today.toDateString()) return clock;
+  const day = at.toLocaleDateString([], at.getFullYear() === today.getFullYear() ? { month: "short", day: "numeric" } : { dateStyle: "medium" });
+  return day + ", " + clock;
+}
+const Stamp = ({ at, now, what }) => (at ? html`<time class="stamp" datetime=${at} title=${(what ? what + " " : "") + when(at)}>${stampOf(at, now)}</time>` : null);
+
+// One row of a ticket's details: what it is, then what it says, and when the source said it (`at`, shown on hover).
+// In a narrow column the time goes on the label's line, else in a column of its own at the right.
+const Row = ({ label, mark, children, at, now, what }) => html`<div class="row">
+  <div class="label">${mark && html`<${Mark} kind=${mark} plain />`}${label}<${Stamp} at=${at} now=${now} what=${what} /></div>
+  <div class="value">${children}</div>${at ? html`<${Stamp} at=${at} now=${now} what=${what} />` : html`<span class="stamp"></span>`}</div>`;
 
 function Board({ project, state, decide, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
   const [showDone, setShowDone] = useState(false);
@@ -1128,7 +1215,7 @@ function Accounts({ project, setError, children }) {
     const timer = setInterval(() => api("/api/watch" + query).then((next) => {
       setData(next);
       const one = (next.ready || {})[waiting] || {};
-      if (one.connect === "connected" || (waiting === "azure" && one.connect !== "connecting")) setWaiting("");
+      if (one.connect === "connected" || one.own === "saved" || (waiting === "azure" && one.connect !== "connecting")) setWaiting("");
     }).catch(() => {}), 2500);
     const stop = setTimeout(() => setWaiting(""), 5 * 60 * 1000);
     return () => { clearInterval(timer); clearTimeout(stop); };
@@ -1163,32 +1250,57 @@ function Accounts({ project, setError, children }) {
     try { await api("/api/disconnect", site ? { source, site } : { source }); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
-  // On a project's page, Linear and Azure DevOps can be given a key or token for that project only.
+  // On a project's page, every source with an account can be given a sign-in for that project only, and Slack and
+  // Wispr Flow can be turned off for it. The shared sign-ins are changed in Settings for all projects.
   const [ownOpen, setOwnOpen] = useState("");
   const saveOwn = async (key) => {
     setError("");
+    const given = typed["own:" + key] || {};
     try {
-      await api("/api/connect", { source: key, project, token: (typed["own:" + key] || {}).token || "" });
+      await api("/api/connect", { source: key, project, token: given.token || "", ...(key === "jira" ? { email: given.email || "" } : {}) });
       setTyped({ ...typed, ["own:" + key]: {} }); setOwnOpen(""); await load();
     } catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const signInOwn = async (key) => {
+    setError("");
+    const tab = window.open("", "_blank");
+    try {
+      const answer = await api("/api/connect", { source: key, project });
+      if (answer.open && tab) tab.location = answer.open;
+      else if (answer.open) window.location = answer.open;
+      setWaiting(key);
+    } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
+  };
+  const turn = async (key, off) => {
+    setError("");
+    const now = Object.entries(data.ready || {}).filter(([name, one]) => one.off === "on" && name !== key).map(([name]) => name);
+    try { await api("/api/project", { project, talk_off: off ? [...now, key] : now }); await load(); }
+    catch (problem) { setError(String(problem.message || problem)); }
   };
   const forgetOwn = async (key) => {
     setError("");
     try { await api("/api/disconnect", { source: key, project }); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
-  const ownWord = (key) => (key === "linear" ? "API key" : "token");
+  const ownWord = (key) => (key === "linear" ? "API key" : key === "wispr" ? "sign-in" : key === "jira" ? "login" : "token");
+  const OWN_PLACEHOLDER = { linear: "Linear API key", slack: "xoxp-…", github: "GitHub token", jira: "API token" };
   const own = (key, one) => {
-    if (one.own === "saved") return html` <button onClick=${() => forgetOwn(key)}>Use the shared ${ownWord(key)}</button>`;
-    if (one.own !== "offer") return null;
-    if (ownOpen !== key) return html` <button onClick=${() => setOwnOpen(key)}>Use its own ${ownWord(key)}</button>`;
-    const given = (typed["own:" + key] || {}).token || "";
+    const switches = html`${one.off === "off" && html` <button onClick=${() => turn(key, true)}>Turn off for this project</button>`}
+      ${one.off === "on" && html` <button onClick=${() => turn(key, false)}>Turn on for this project</button>`}`;
+    if (one.own === "saved") return html` <button onClick=${() => forgetOwn(key)}>Use the shared ${ownWord(key)}</button>${switches}`;
+    if (one.own !== "offer") return switches;
+    if (key === "wispr") return html`${waiting !== key && html` <button onClick=${() => signInOwn(key)}>Sign in for this project</button>`}${switches}`;
+    if (ownOpen !== key) return html` <button onClick=${() => setOwnOpen(key)}>Use its own ${ownWord(key)}</button>${switches}`;
+    const given = typed["own:" + key] || {};
+    const ready = given.token && (key !== "jira" || given.email);
     return html`<span class="tokens">
+      ${key === "jira" && html`<input class="field" type="email" autocomplete="off" aria-label="This project's own Atlassian email"
+        placeholder="Atlassian email" value=${given.email || ""} onInput=${(event) => type("own:" + key, "email", event.target.value)} />`}
       <input class="field" type="password" autocomplete="off" autoFocus aria-label=${"This project's own " + (SOURCE_NAMES[key] || key) + " " + ownWord(key)}
-        placeholder=${key === "linear" ? "Linear API key" : "Personal access token"} value=${given}
+        placeholder=${OWN_PLACEHOLDER[key] || "Personal access token"} value=${given.token || ""}
         onInput=${(event) => type("own:" + key, "token", event.target.value)}
-        onKeyDown=${(event) => (event.key === "Enter" && given ? saveOwn(key) : event.key === "Escape" && setOwnOpen(""))} />
-      ${given && html`<button onClick=${() => saveOwn(key)}>Save</button>`}
+        onKeyDown=${(event) => (event.key === "Enter" && ready ? saveOwn(key) : event.key === "Escape" && setOwnOpen(""))} />
+      ${ready && html`<button onClick=${() => saveOwn(key)}>Save</button>`}
       <button onClick=${() => setOwnOpen("")}>Cancel</button></span>`;
   };
   if (!data) return html`<p class="dim">Loading…</p>`;
@@ -1200,7 +1312,7 @@ function Accounts({ project, setError, children }) {
       const ready = one.email ? given.email && given.token : given.token;
       return html`<div class="set" key=${id}>
       <span class="name">${label}</span>
-      <span>${one.ready ? "Ready" : html`<span class=${one.optional ? "dim" : "stale"}>${one.connect || one.token ? "Not connected" : "Not set up"}</span>`}
+      <span>${one.ready ? "Ready" : html`<span class=${one.optional ? "dim" : "stale"}>${one.off === "on" ? "Off" : one.connect || one.token || one.own ? "Not connected" : "Not set up"}</span>`}
         ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
         ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
         ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
@@ -1218,7 +1330,11 @@ function Accounts({ project, setError, children }) {
       <span class=${"hint" + (one.ready || one.connect || one.token || one.own ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
       ${tokenOpen === id && one.ready && one.token === "offer" && key === "azure" && html`<span class="hint">Read for every project instead of the az command. Make one with the Code (Read) scope at${one.token_link && html` <a href=${one.token_link} target="_blank" rel="noopener">${one.token_link.replace(/^https:\/\//, "")}</a>`}</span>`}
       ${ownOpen === key && one.own === "offer" && html`<span class="hint">${"Used for this project only, before the shared one. "
-        + (key === "linear" ? "Make a personal API key, with read access, at" : "Make one with the Code (Read) scope at")}${one.own_link && html` <a href=${one.own_link} target="_blank" rel="noopener">${one.own_link.replace(/^https:\/\//, "")}</a>`}</span>`}
+        + (key === "linear" ? "Make a personal API key, with read access, at"
+          : key === "slack" ? "Paste the User OAuth Token (xoxp-) of a Slack app made from examples/slack-app.json, with its MCP Server turned on under Agents, installed to that workspace:"
+          : key === "github" ? "Make a token that can read the pull requests of this project's owners at"
+          : key === "jira" ? "Your Atlassian email for this project's site and an API token made at"
+          : "Make one with the Code (Read) scope at")}${one.own_link && html` <a href=${one.own_link} target="_blank" rel="noopener">${one.own_link.replace(/^https:\/\//, "")}</a>`}</span>`}
     </div>`;
     })}
     ${project && data.checked_at && html`<div class="set">
@@ -1535,7 +1651,7 @@ function ProjectSettings({ project, setError }) {
 
     <section>
       <h2>How each source is read</h2>
-      <p class="lede">Only the sources this project uses. Sign in once for every project in <a href="/settings">Settings for all projects</a>.</p>
+      <p class="lede">Only the sources this project uses. The shared sign-ins are set in <a href="/settings">Settings for all projects</a>; here this project can use its own instead, or turn Slack and Wispr Flow off.</p>
       <${Accounts} project=${project} setError=${setError} key=${JSON.stringify([one.tracker, one.azure_devops, one.github_owners])} />
     </section>
 
