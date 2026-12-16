@@ -7,13 +7,13 @@ description: Recheck the one ticket this chat is about. Reads git, the deploy st
 
 The answer is short: **where this ticket stands now, what changed, and what is left**. For every ticket at once, use the `tickets` skill instead.
 
-This skill only reads. It never comments, changes a ticket, votes on or edits a pull request, pushes, or commits. The one thing it changes is this chat's title, in the Claude desktop app (step 5).
+This skill only reads. It never comments, changes a ticket, votes on or edits a pull request, pushes, or commits. The things it changes are the project's saved run, through the check in step 3, and this chat's title, in the Claude desktop app (step 6).
 
-## The command and the tools
+Code does the reading: one command reads the tracker, the pull requests and git, judges the ticket by rule and answers with everything it read. This skill reads that answer, compares it with what the chat knew, and reports. It makes no call to the tracker or to a pull request, unless step 3 says a source could not be read.
 
-The git facts come from one command, `tickets`. <!-- TICKETS_BIN -->
+## The command
 
-The tracker and the pull request are read with whatever tools this agent has for them: a Linear connector or MCP server, an Azure DevOps MCP server, and the `gh` command for GitHub. A tool with another name that does the same is fine. A source this agent has no tool for is skipped and named under **Could not check**: never guess its content, and never reach it another way (a browser, a raw API call with the user's token).
+The facts come from one command, `tickets`. <!-- TICKETS_BIN -->
 
 ## 1. Which ticket
 
@@ -25,53 +25,63 @@ Take the first of these that gives a ticket id:
 
 When none gives one, or the chat has been about several, ask which ticket and stop until answered. Never pick one from a list of open tickets.
 
-## 2. Gather, in parallel
+## 2. Which project
 
-**Git.** From the session's working folder:
+From the session's working folder:
 
 ```bash
-tickets gather ABC-1
+tickets gather --which
 ```
 
-It fetches the project's repositories and prints rows per ticket and repository. Keep only the rows for this ticket; the others are leftovers it reports on every run. Each row has the stage (`plan`, `building`, `review`, `merged`, `staging`, `production`), the branch, the last commit, how far it is ahead of and behind main, whether it is pushed, the plan file, and when it merged. `not_fetched` names repositories whose fetch failed: their facts may be stale, so say that. When it prints `"project": null`, the folder belongs to no project: say so and follow the `tickets-setup` skill.
+It names the project this folder belongs to. When it prints `"project": null`, the folder belongs to no project: say so and follow the `tickets-setup` skill.
 
-**The ticket.** With the Linear tool: the issue (title, status, assignee, when it was updated and completed, attached pull requests) and its comments, oldest first by creation time. One call each.
+## 3. Run the check for it
 
-**The pull request**, when there is one, open or merged, named by the ticket's attachments, the gather rows, or the conversation. Read it once for its state, reviewers and votes, and its threads for unresolved comments (`repo_pull_request` `get` and `repo_pull_request_thread` for Azure DevOps; `gh pr view <n> --repo <repo> --json state,reviewDecision,reviews,statusCheckRollup,mergeable,comments` for GitHub). Skip the threads of a pull request that has merged.
+```bash
+tickets watch --project <project> --ticket ABC-1
+```
 
-## 3. What changed
+It fetches the project's repositories and reads Linear, Azure DevOps, GitHub and git as plain code, in about twenty seconds, judges every ticket by rule, saves what changed, and judges this ticket again even when nothing about it changed. It prints one JSON object. `sources` says per source whether it was `read`. `about` is this ticket:
 
-Compare with what this chat last knew: the stage icon in its title, and the last check or the last thing said about the ticket in the conversation. Name each difference: a new stage, a new deploy tag, a new comment or review vote and who left it, a status change in the tracker. When nothing differs, say that in one line and leave out the rest of this part.
+- `about.facts`: what was read. `linear` (the status and its type), `priority`, `parent`, `blocked_by` and `blocks`; `mine: false` with `owner` when it is someone else's; `comments`, the last four, each with `at`, `by` (`me` for the user) and `text` as written; `git`, one row per repository with `repo`, `stage`, `branch`, `pushed`, `ahead_of_main`, `behind_main`, `uncommitted_files`, `last_commit`, `merged` (the merge commit's date and subject), `merge_commit`, and `deploy_tag` or `deploy_branch` for work on staging or production; `prs`, each with `id`, `repo`, `open`, `created`, `reviewers` with their votes, `draft`, `conflicts`, `checks`, `unresolved` threads with their latest comments, and `closed`; `before`, what the last run said; `rule`, what the rules make of the facts now.
+- `about.ticket`: the card as saved: `stage`, `move`, `reason`, `last`, `next`, `waiting_on` and `waiting_since`, `linear_status`, `links`, `url`, `repo`, `branch`.
+- `about.mismatches`: where the sources disagree on this ticket, one line each.
+- `about.history`: this ticket's stage and move changes, newest first.
+- `waiting`: `"could not read linear"` (or another source). Nothing was judged. See **When a source could not be read** below.
+- `note`: the ticket is not in the open list: closed for more than three days, or assigned to someone else with no chat about it. Then `tickets gather ABC-1` gives its git facts alone, and the tracker and its pull request are not read; say so.
+- `error`: the check could not run at all. Say what it says and stop.
 
-## 4. Stage, whose move, and what disagrees
+Do not run `tickets gather`, read the ticket or its pull request again after a check that read every source: everything it saw is in `about`.
 
-| Icon | Stage | How to tell |
+## 4. What changed
+
+Compare with what this chat last knew: the stage icon in its title, and the last check or the last thing said about the ticket in the conversation. `about.history` lists what the checks saw move, with when. Name each difference: a new stage, a new deploy tag, a new comment or review vote and who left it, a status change in the tracker. When nothing differs, say that in one line and leave out the rest of this part.
+
+## 5. Stage, whose move, and what disagrees
+
+`about.ticket` has the stage and whose move it is, judged by rule:
+
+| Saved stage | Icon | Meaning |
 | --- | --- | --- |
-| 📋 | Not started | Assigned, no plan, no branch |
-| 🚧 | In progress | Plan approved or branch with work, no open pull request |
-| 📝 | Plan in review | Plan posted on the ticket, no approval or reply after it |
-| 👀 | Pull request in review | Open pull request |
-| ⏳ | Waiting on something else | Blocked by another ticket, a deploy, an answer that is not a review |
-| 🔀 | Merged | On the main branch, not deployed yet |
-| 🧪 | On staging | The gather row says `staging` |
-| 🚀 | On production | The gather row says `production` |
-| ✅ | Closed | Done or Cancelled in the tracker and nothing is left to follow |
+| `not_started` | 📋 | Not started |
+| `plan` | 📝 | Plan posted, waiting for a reply |
+| `building` | 🚧 | In progress |
+| `review` | 👀 | Pull request in review |
+| `waiting` | ⏳ | Waiting on something else |
+| `merged` | 🔀 | Merged, not deployed yet |
+| `staging` | 🧪 | On staging |
+| `production` | 🚀 | On production |
+| `done` | ✅ | Closed |
 
-The gather row decides the stage from 🚧 through 🚀. A ticket that is Done in the tracker but not on production yet keeps its deploy stage: the deploy is still to follow.
+A ticket that is Done in the tracker but not on production yet keeps its deploy stage: the deploy is still to follow.
 
-**The user's move** when: a reviewer left unresolved comments or voted "waiting for author" or "rejected"; checks fail; the branch has conflicts or is far behind main; a plan was approved and nothing is built; someone asked the user something that has no answer; local work is not pushed; the pull request has no reviewer. **Someone else's move** otherwise: say who, and since when.
+The rules read who a comment mentions, whether it asks something, and whether it approves; they do not read meaning. Read `about.facts.comments` yourself and say what the latest ones ask, promise or decide (a reviewer who writes "looks good, I'll deploy it tomorrow" makes it a wait on the deploy, not on the review). Say it in the report; the saved card keeps the rules' words. When the user wants the board to carry your reading, `tickets watch --project <project> --ticket ABC-1 --agent` has the board's agent word the card.
 
-Say each of these that is true, naming both facts:
+Say each of `about.mismatches` that is not dismissed, naming both facts.
 
-- The tracker says Done or Cancelled, but a pull request is open or a branch is unmerged.
-- The work is merged, but the tracker is not Done.
-- A pull request is open, but the tracker is still Backlog, Todo or Triage.
-- The branch has commits that are not pushed, or uncommitted files.
-- The ticket has work in two repositories at different stages.
+## 6. This chat's title (Claude desktop app only)
 
-## 5. This chat's title (Claude desktop app only)
-
-Skip this step unless the session has `mcp__ccd_session_mgmt__set_session_title`. When the title's icon does not match the stage, rename this chat with `session_id: "self"` to `<icon> <TICKET>: <description>`, keeping its description, or three to six plain words when it has none. Rename no other chat.
+Skip this step unless the session has `mcp__ccd_session_mgmt__set_session_title`. When the title's icon does not match the saved stage, rename this chat with `session_id: "self"` to `<icon> <TICKET>: <description>`, keeping its description, or three to six plain words when it has none. Rename no other chat.
 
 ## The report
 
@@ -86,3 +96,9 @@ Plain prose, no preamble, a few lines. Leave out any part with nothing in it:
 7. **Could not check**: any source that failed or was skipped.
 
 Link the ticket and the pull request to their pages. Say what was not verified instead of smoothing it over.
+
+## When a source could not be read
+
+The check reads with the board's own connections, not this agent's: Linear through its MCP server, signed in with **Connect** on the board's Settings page (or `tickets connect linear`), or an API key; Azure DevOps with a personal access token pasted in Settings (or `tickets connect azure --token`); GitHub with `gh auth login`. When step 3 answers `waiting: could not read <source>`, say which source and the one thing that connects it. The sign-in is the user's: never approve it, and never ask for, type or read a key or a token.
+
+If this agent has its own tool for that source, offer to read this one ticket with it instead, and do so only when the user says yes: the issue (title, status, assignee, when it was updated and completed, attached pull requests) and its comments, oldest first, with the Linear tool, one call each; the pull request, when there is one, once for its state, reviewers and votes, and its threads for unresolved comments (`repo_pull_request` `get` and `repo_pull_request_thread` for Azure DevOps; `gh pr view <n> --repo <repo> --json state,reviewDecision,reviews,statusCheckRollup,mergeable,comments` for GitHub). Git is always in the check's answer. Nothing read this way is saved: the board keeps the last check's card.

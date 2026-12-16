@@ -642,7 +642,7 @@ const shortAgo = (iso, now) => { const span = ago(iso, now); return span === "to
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, starters = [], places, checking, checkNow }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, starters = [], places, checking, checkNow, askAgent }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -735,14 +735,17 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       <div class="acts">
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} />`}
         ${checkNow && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
-          title="Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens.">${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
+          title=${askAgent ? "Read the sources now and judge this ticket again by rule, even if nothing changed. Free."
+            : "Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens."}>${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
+        ${askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => askAgent(id)}
+          title="Read the sources now and have the agent read this ticket's comments and word it. Uses a few tokens.">Ask the agent</button>`}
         ${decide && !sub && html`<button class="small plain" onClick=${() => decide("snooze", id)}>Snooze a week</button>`}
       </div>
     </div>`}
   </div>`;
 }
 
-function Board({ state, decide, showAlerts, query, clear, checking, checkNow, changed }) {
+function Board({ state, decide, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
   const [showDone, setShowDone] = useState(false);
   const { repo } = React.useContext(Filter);
   const tickets = state.tickets || {};
@@ -796,7 +799,7 @@ function Board({ state, decide, showAlerts, query, clear, checking, checkNow, ch
   const flags = {};
   for (const item of open) if (item.ticket) (flags[item.ticket] = flags[item.ticket] || []).push(item);
   const starters = state.starters || [];
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   const doneRows = groups.done.map((id) => html`<div class="done-row" key=${id} title=${tickets[id].last || ""}>
     <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title}</span>
@@ -965,8 +968,8 @@ function Watch({ project, setError }) {
           <button role="radio" aria-checked=${data.judge === "agent"} class=${data.judge === "agent" ? "on" : ""} onClick=${() => data.judge !== "agent" && set({ judge: "agent" })}>Agent</button>
         </div>
         <span class="hint">${data.judge === "rules"
-          ? "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh and Recheck still ask the agent."
-          : "The agent judges and words the tickets that changed. Slower, and it costs tokens."}</span>
+          ? "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh, and Ask the agent on a ticket, still ask the agent."
+          : "A ticket with a new comment or review thread goes to the agent; the rest are judged by rule. Costs tokens only when there is something to read."}</span>
       </div>
       <div class="set">
         <label class="name" for="set-watch-minutes">Every</label>
@@ -1072,7 +1075,7 @@ function Settings({ project, setError }) {
           <option value="changed">Only tickets that changed</option>
         </select>
         <span class="hint">${form.scope === "all" ? "Every ticket is judged and worded again on each refresh."
-          : "Tickets whose facts did not change keep their words, and when nothing changed the agent is not run at all."}</span>
+          : "Only tickets with a new comment or review thread go to the agent; the rest are judged by rule, and with nothing to read the agent is not run at all."}</span>
       </div>`}
       <div class="set">
         <label class="name" for="set-minutes">Stop after</label>
@@ -1153,7 +1156,7 @@ function Usage({ usage }) {
   const cost = (one) => (one.cost_usd ? "$" + one.cost_usd.toFixed(2) + " at API rates" : "");
   return html`<section>
     <h2>Usage</h2>
-    <p class="lede">What the board's agent used, across every project: the Refresh button, Recheck and the automatic check. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
+    <p class="lede">What the board's agent used, across every project: the Refresh button, Ask the agent on a ticket, and checks that judge with the agent. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
     ${usage.since
       ? usage.periods.map((one) => row(one.label, one.runs ? html`${runs(one)}<div class="dim">${tokens(one)}</div>` : html`<span class="dim">No runs</span>`, one.runs ? cost(one) : ""))
       : row("Runs", html`<span class="dim">None recorded yet. Each run is counted from now on.</span>`)}
@@ -1386,10 +1389,10 @@ function App() {
 
   // Check now, and Recheck on a card: the check runs in the background, and the board reloads when it ends.
   const [checking, setChecking] = useState(null);
-  const checkNow = async (ticket) => {
+  const checkNow = async (ticket, agent) => {
     setError("");
     try {
-      const answer = await api("/api/watch/run", ticket ? { project, ticket } : { project });
+      const answer = await api("/api/watch/run", ticket ? { project, ticket, agent: !!agent } : { project });
       if (!answer.started && !answer.running) { setError("A refresh is running. It reads every ticket anyway, so wait for it to finish."); return; }
       setChecking({ ticket: answer.started ? ticket || null : answer.rechecking });
     } catch (problem) { setError(String(problem.message || problem)); }
@@ -1475,7 +1478,8 @@ function App() {
     <${Filter.Provider} value=${{ repo, setRepo }}>
       ${tab === "settings" && project && html`<${Settings} project=${project} setError=${setError} />`}
       ${state && tab === "board" && html`<${Board} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
-        checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow} />`}
+        checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
+        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} />`}
       ${state && tab === "history" && html`<${History} rows=${rows} />`}
     <//>
     </div>

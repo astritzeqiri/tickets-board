@@ -34,11 +34,16 @@ MARKER = "<!-- TICKETS_BIN -->"
 STAMP = "<!-- installed from %s; edit it there and run install.py again -->" % REPO
 
 
-def skill_text(name):
-    with open(os.path.join(REPO, "skills", name, "SKILL.md"), encoding="utf-8") as handle:
+def skill_text(name, file="SKILL.md"):
+    with open(os.path.join(REPO, "skills", name, file), encoding="utf-8") as handle:
         text = handle.read()
     where = "If the shell cannot find it, call it by its full path: `%s`." % paths.BIN
     return text.replace(MARKER, where).rstrip("\n") + "\n\n" + STAMP + "\n"
+
+
+def skill_files(name):
+    """SKILL.md and the pages beside it that the skill tells the agent to read."""
+    return sorted(file for file in os.listdir(os.path.join(REPO, "skills", name)) if file.endswith(".md"))
 
 
 def ours(folder):
@@ -58,8 +63,9 @@ def install_skills(root, force):
             print("  skipped %s: it holds a skill this installer did not write (--force replaces its SKILL.md)" % folder)
             continue
         os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "SKILL.md"), "w", encoding="utf-8") as handle:
-            handle.write(skill_text(name))
+        for file in skill_files(name):
+            with open(os.path.join(folder, file), "w", encoding="utf-8") as handle:
+                handle.write(skill_text(name, file))
         done.append(name)
     return done
 
@@ -69,7 +75,9 @@ def remove_skills(root):
         folder = os.path.join(root, name)
         path = os.path.join(folder, "SKILL.md")
         if os.path.exists(path) and ours(folder):
-            os.remove(path)
+            for file in skill_files(name):
+                if os.path.exists(os.path.join(folder, file)):
+                    os.remove(os.path.join(folder, file))
             if not os.listdir(folder):
                 os.rmdir(folder)
             print("  removed %s" % path)

@@ -4,7 +4,10 @@
   tickets watch                     check every project once, now
   tickets watch --project acme      only that project
   tickets watch --project acme --ticket ABC-1
-                                    the same, and the agent judges ABC-1 again even if it did not change
+                                    the same, and ABC-1 is judged again even if it did not change; the answer
+                                    carries that ticket's facts, card, mismatches and history
+  tickets watch --project acme --ticket ABC-1 --agent
+                                    the same, with the agent reading ABC-1's comments and wording it
   tickets watch --dry-run           say what it would do, and do nothing
   tickets watch status              which sources this machine can read
   tickets watch compare             where the agent's last answers and the rules disagree
@@ -15,9 +18,9 @@ Linear and Azure DevOps through their MCP servers once connected (`tickets conne
 with an API key, `az` or a token. Each ticket gets a print of the facts it rests on.
 
   nothing changed   nothing is saved and no agent runs
-  a ticket changed  the refresh agent is asked to judge and word the changed tickets only
+  a ticket changed  the rules judge and word it; with "judge": "agent", the refresh agent does
 
-So the agent runs only when there is something new to say. A source that cannot be read
+So an agent runs only when asked for, and only about what changed. A source that cannot be read
 is named, and the check waits for it rather than guess. It only reads: it never changes a
 ticket or a pull request.
 
@@ -701,6 +704,9 @@ def main_row(rows):
 
 MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9])")
 APPROVES = re.compile(r"\b(lgtm|looks good|looks great|approved?|go ahead|ship it|sounds good|good to go)\b|^\s*(👍|✅)\s*$", re.IGNORECASE)
+# "I'll deploy this in the morning": a promise to deploy or release, by the person who wrote it.
+PROMISES_DEPLOY = re.compile(r"\b(i|we)(['’]ll| will| can| have to| need to| am going to|['’]m going to| are going to|['’]re going to| plan to)\b"
+                             r"[^.!?\n]{0,60}\b(deploy|releas|roll(ing)? (it |this |that )?out|ship(ping)? (it|this|that))", re.IGNORECASE)
 MENTIONS_PR = re.compile(r"\b(PR|pull request)\b|pullrequest/\d+|/pull/\d+", re.IGNORECASE)
 TAG = re.compile(r"^\s*\[[^\]]{1,15}\]\s*:?\s*")
 
@@ -729,6 +735,7 @@ def people_from(issues, prs, me):
 def plain(text):
     """A comment's words: no code, images, links or Markdown marks."""
     text = re.sub(r"```.*?```", " ", text or "", flags=re.DOTALL)
+    text = re.sub(r"</?[a-z][a-z0-9-]*\b[^>]*>", " ", text)       # <user id="…" notify />, <linear-image>: Linear's own tags
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
@@ -799,6 +806,14 @@ def approves(comment):
     return bool(comment) and not comment["me"] and bool(APPROVES.search(plain(comment["text"])))
 
 
+def promises_deploy(comment):
+    """Someone else's comment that says they will deploy or release it, and asks nothing."""
+    if not comment or comment["me"]:
+        return False
+    text = plain(comment["text"])
+    return "?" not in text and bool(PROMISES_DEPLOY.search(text))
+
+
 def after(one, other):
     """True when time `one` is later than time `other`; an unknown time is never later."""
     one, other = parse_time(one), parse_time(other)
@@ -837,6 +852,8 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
         # A closed ticket keeps showing how far its work got.
         stage, move = (where if where in LANDED else "done"), "done"
         last = "%s in Linear" % (issue["state_name"] or "Closed") + ({"merged": ", merged", "staging": ", on staging", "production": ", on production"}.get(where, ""))
+        if row and row.get("deploy_tag"):
+            last += " (%s)" % row["deploy_tag"]
         if not known:
             last = before.get("last") or last
     elif held and not pr and not (where in LANDED and held.get("stage") != where):
@@ -877,18 +894,35 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             move, waiting_on, since, reason = "theirs", asked, comment["at"], "reply"
             last = "You asked %s on the ticket%s" % (asked, said)
             step = "Wait for %s to answer, then carry on with %s" % (asked, label)
+        elif comment and after(comment["at"], pr["created"]) and promises_deploy(comment):
+            # "I'll deploy this in the morning": the next move is theirs, and it is not the review.
+            move, waiting_on, since, reason = "theirs", comment["by"], comment["at"], "deploy"
+            last = "%s said on the ticket%s" % (comment["by"], said)
+            step = "Wait for %s to deploy, then follow %s" % (comment["by"], label)
         elif not reviewers:
             move, last, step, rank, reason = "mine", "%s has no reviewer" % label, "Add a reviewer", 3, "reviewer"
+        elif blockers:
+            # Another ticket has to land first: the review alone does not free it.
+            move, waiting_on, since, reason = "theirs", "%s and a review of %s" % (names(blockers), label), pr["created"], "blocked"
+            last = "Blocked by %s; %s is waiting for a review" % (names(blockers), label)
+            step = "Wait for %s and the review" % names(blockers)
+            if comment and not comment["me"] and after(comment["at"], pr["created"]):
+                last = "%s commented on the ticket%s; blocked by %s" % (comment["by"], said, names(blockers))
         elif approved and not pending:
             move, last, step, rank, reason = "mine", "%s approved %s" % (names(approved), label), "Merge it", 2, "merge"
         else:
             move, waiting_on, since, reason = "theirs", names(pending) or "a reviewer", pr["created"], "review"
             last = "%s is waiting for a review" % label
             step = "Wait for %s" % waiting_on
+            if comment and not comment["me"] and after(comment["at"], pr["created"]):
+                # Said on the ticket since the pull request went up: worth quoting, though the review is still the wait.
+                last = "%s commented on the ticket%s; %s is waiting for a review" % (comment["by"], said, label)
             if pending and not approved and working_days_since(pr["created"]) > 2:
                 step = "Nudge %s for a review" % waiting_on
     elif where in LANDED:
         place = {"merged": "merged to the main branch", "staging": "on staging", "production": "on production"}[where]
+        if row.get("deploy_tag"):
+            place += " (%s)" % row["deploy_tag"]
         stage, move, rank = where, "mine", 5
         reason = "close" if where == "production" else "release"
         last = "The work is %s" % place
@@ -1057,6 +1091,18 @@ def unchanged(before, prints, issue, prs, judged):
         elif coarse(judged.get("stage")) != coarse(before.get("stage")):
             return False
     return True
+
+
+def new_text(issue, prs, before):
+    """True when the ticket has words the last check did not see: a comment by someone else, or a new
+    unresolved review thread. A status, a commit, a push or a vote is read by rule; text is what an agent is for."""
+    seen = (before or {}).get("seen") or {}
+    last = issue["comments"][-1] if issue["comments"] else None
+    if last and not last["me"] and (not seen.get("last_comment_at") or after(last["at"], seen["last_comment_at"])):
+        return True
+    pr = next((one for one in prs if one["open"]), None)
+    was = seen.get("pr") or {}
+    return bool(pr and (pr.get("open_threads") or 0) > ((was.get("open_threads") or 0) if was.get("id") == pr["id"] else 0))
 
 
 def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
@@ -1245,10 +1291,11 @@ def gather(project, old):
     return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "timings": timings}, problems, sources
 
 
-def build(project, facts, problems, old, detail=None, rules_only=False):
+def build(project, facts, problems, old, detail=None, rules_only=False, recheck=None):
     """Turn the facts into a run, in the shape `tickets state save` takes.
     `detail`, when given, is filled with what each ticket's judgement rests on, for the agent's refresh.
-    `rules_only`: no agent words this run, so every ticket gets the rules' words, changed or not."""
+    `rules_only`: no agent words this run, so every ticket gets the rules' words, changed or not.
+    `recheck`: a ticket judged and worded again by rule even when nothing about it changed (Recheck)."""
     issues, prs_known = facts["issues"], facts["prs_known"]
     for issue in issues.values():
         issue["children"] = []
@@ -1283,9 +1330,10 @@ def build(project, facts, problems, old, detail=None, rules_only=False):
             continue
         judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"], people)
         prints = fingerprint(issue, rows, prs, prs_known)
-        kept = bool(before) and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
+        kept = bool(before) and ticket_id != recheck and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
         if detail is not None:
-            detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept}
+            detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept,
+                                                           "reads": not kept and new_text(issue, prs, before)}
         if kept and rules_only and before.get("facts") and "rule" not in before:
             # Nothing changed, but the words are from before the rules judged: give it the rules' words, and no news.
             # Words an agent wrote on Refresh or Recheck carry `rule`, and stay while the ticket does not change.
@@ -1307,6 +1355,9 @@ def build(project, facts, problems, old, detail=None, rules_only=False):
                     if same_wait:
                         ticket[key] = before[key]
             shown = ("stage", "move", "last", "next", "waiting_on", "reason", "linear_status", "title", "priority")
+            if ticket_id == recheck and kept is False and before and unchanged(before, prints, issue, prs, judged):
+                # Rechecked with nothing new: the rules' words replace an agent's, and new wording alone is not news.
+                shown = ("stage", "move")
             moved = before is None or any(before.get(key) != ticket.get(key) for key in shown)
             if before and before.get("facts") and moved:
                 # A source coming back changes the facts under a ticket without changing what it says: that is not news.
@@ -1391,12 +1442,17 @@ def told(ticket_id, one, before):
     if issue["blocks"]:
         entry["blocks"] = issue["blocks"]
     if issue["comments"]:
+        seen_at = ((before or {}).get("seen") or {}).get("last_comment_at")
+        fresh = [comment for comment in issue["comments"] if not seen_at or after(comment["at"], seen_at)]
+        older = [comment for comment in issue["comments"] if comment not in fresh]
+        shown = (older[-1:] + fresh)[-4:] if fresh else issue["comments"][-2:]
         entry["comments"] = [{"at": (comment["at"] or "")[:16], "by": "me" if comment["me"] else comment["by"], "text": short(comment["text"], 500)}
-                             for comment in issue["comments"][-4:]]
+                             for comment in shown]
     rows = []
     for row in one["rows"]:
         kept = {key: row[key] for key in ("repo", "stage", "branch", "pushed", "ahead_of_main", "behind_main", "uncommitted_files",
-                                          "last_commit_days_ago", "merged", "plan_days_old") if row.get(key) not in (None, "", 0)}
+                                          "last_commit_days_ago", "merged", "merge_commit", "deploy_tag", "deploy_branch", "plan_days_old")
+                if row.get(key) not in (None, "", 0)}
         if row.get("last_commit"):
             kept["last_commit"] = short(row["last_commit"], 110)
         if row.get("plan_file"):
@@ -1434,8 +1490,10 @@ def agent_brief(project, old, facts, run, detail, scope="all"):
     full, lines = [], []
     for ticket_id, one in (detail.get("tickets") or {}).items():
         before = before_all.get(ticket_id)
-        if scope == "changed" and one["unchanged"] and before:
-            lines.append({key: before.get(key) for key in ("stage", "move", "last", "waiting_on", "priority", "parent") if before.get(key)})
+        if scope == "changed" and not one.get("reads"):
+            # Judged by rule: the agent sees only enough to rank the focus list.
+            card = run["tickets"].get(ticket_id) or before or {}
+            lines.append({key: card.get(key) for key in ("stage", "move", "priority", "parent") if card.get(key)})
             lines[-1]["id"] = ticket_id
         else:
             full.append(told(ticket_id, one, before))
@@ -1444,7 +1502,7 @@ def agent_brief(project, old, facts, run, detail, scope="all"):
     parts = [rules, "", "Today is %s, a %s. The person is %s. Project: %s." % (today.strftime("%Y-%m-%d"), today.strftime("%A"), facts.get("me") or "the assignee", project["name"]),
              "", "FACTS", "", "tickets:"] + [dump(one) for one in full]
     if lines:
-        parts += ["", "unchanged (context only, do not answer for these):"] + [dump(one) for one in lines]
+        parts += ["", "other tickets, judged by rule (context only, do not answer for these):"] + [dump(one) for one in lines]
     loose = [{key: row.get(key) for key in ("ticket", "repo", "stage", "branch", "pushed", "uncommitted_files") if row.get(key) not in (None, "")}
              for row in detail.get("loose") or [] if row.get("stage") not in LANDED]
     if loose:
@@ -1632,13 +1690,16 @@ def main():
         return 0
     given = lambda flag: args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None  # noqa: E731
     ticket = given("--ticket")
+    if "--agent" in args and not ticket:
+        print("--agent goes with --ticket: it asks the agent about that one ticket", file=sys.stderr)
+        return 2
     if ticket and (not store.TICKET.match(ticket) or not given("--project")):
         print("--ticket takes a ticket id such as ABC-1, and needs --project", file=sys.stderr)
         return 2
     wanted = [given("--project")] if given("--project") else list(store.projects())
     for name in wanted:
         store.check_name(name)
-        result = store.auto_check(name, dry_run="--dry-run" in args, ticket=ticket.upper() if ticket else None)
+        result = store.auto_check(name, dry_run="--dry-run" in args, ticket=ticket.upper() if ticket else None, agent="--agent" in args)
         print(json.dumps(result, indent=1, ensure_ascii=False))
     return 0
 

@@ -29,6 +29,8 @@ Comparing saved agent runs with what `judge()` said for the same tickets:
 |---|---|---|---|
 | Open PR with no votes; my latest ticket comment asks someone a question | `theirs` / `review`, waiting on the reviewers | `theirs` / `reply`, waiting on the person I asked | Comments are ignored once a PR is open |
 | Open PR; someone else commented on the ticket after the PR | `theirs` / `review` | `mine` / `answer` | Same |
+| Open PR; a reviewer wrote "looks good, I'll deploy this in the morning" | `theirs` / `review` | `theirs` / `deploy`, waiting on them | Comments after a PR are not read |
+| Open PR; the ticket is blocked by another open ticket | `theirs` / `review` | `theirs` / `blocked`, waiting on both | The PR rules come before the blocked rule |
 | Plan; my comment is last and @-mentions people | waiting on "a reply on the ticket" | waiting on the mentioned people | Mentions are not read |
 | Someone writes `@first.last` to me | not seen as asking me | `mine` / `answer` | `me` is matched by display name ("First Last"), but mentions are handles (`@first.last`) |
 | Parent ticket whose sub-issues belong to others | `not_started` or `building` | `theirs` / `subissues` | The parent never looks at its sub-issues |
@@ -68,9 +70,11 @@ changed for it.
 | B6 | Local commits not pushed | mine | `push` | 3 | |
 | B7 | **new** Someone else's ticket comment is newer than the PR and newer than my last comment, and asks me (O1) | mine | `answer` | 1 | last: "Dana asked on the ticket: “…”" next: "Answer Dana" |
 | B8 | **new** My last ticket comment is newer than the PR, @-mentions people and asks (`?`), with no reply after it | theirs | `reply` | – | waiting_on: the mentioned people |
+| B8a | **new** Someone else's comment, newer than the PR, promises a deploy or release (O6) | theirs | `deploy` | – | waiting_on: that person. last: "Dana said on the ticket: “…”" next: "Wait for Dana to deploy, then follow PR 12" |
 | B9 | No reviewer | mine | `reviewer` | 3 | |
+| B9a | **new** Blocked by an open ticket | theirs | `blocked` | – | waiting_on: "ABC-2 and a review of PR 12". last quotes someone else's comment left since the PR, when there is one |
 | B10 | Every reviewer approved | mine | `merge` | 2 | |
-| B11 | Otherwise | theirs | `review` | – | waiting_on: pending reviewers. **new:** after 2 working days with no vote, next is "Nudge Dana for a review" |
+| B11 | Otherwise | theirs | `review` | – | waiting_on: pending reviewers. **new:** after 2 working days with no vote, next is "Nudge Dana for a review". **new:** when someone else commented on the ticket since the PR, last quotes it: "Dana commented on the ticket: “…”; PR 12 is waiting for a review" |
 
 ### C. Merged work
 
@@ -117,6 +121,7 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 |---|---|
 | O1 | **"Asks me"**, **changed:** the comment is not mine and either @-mentions me, or has a `?` (outside links and code) and mentions nobody else. A mention is a handle built from a display name (`First Last` → `first.last`, `firstlast`, `first_last`) or the full name (`@First Last`). On a ticket not started yet, a mention without a `?` is a heads-up, not a question. |
 | O2 | **"Approves"**, **new:** the comment matches `lgtm`, `looks good`, `approved`, `go ahead`, `ship it`, or is only 👍. |
+| O6 | **"Promises a deploy"**, **new:** someone else's comment with no `?` that says *I'll / we will / I can / I have to / we're going to …* within a few words of *deploy*, *release*, *roll it out* or *ship it*. Linear's own tags (`<user id="…" notify />`, images) are stripped before any comment is read or quoted. |
 | O3 | Blocks another open ticket and the move is mine → rank 0. |
 | O4 | Not assigned to me and not listed by a chat → `theirs` / `owner`, waiting on the owner. A ticket listed by a chat is judged as mine and keeps its "Not assigned to you" pill. |
 | O5 | A ticket on a chat whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). |
@@ -141,10 +146,11 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 ## What stays with the agent
 
 - **Refresh** asks the agent for a written check of every ticket.
-- **Recheck** on one ticket runs the agent for that ticket, whichever way the check judges.
+- **Ask the agent** on one ticket runs the agent for that ticket. **Recheck** judges it
+  again by rule, even when nothing about it changed, and its words replace an agent's.
 - `"judge": "agent"` brings back the agent for every changed ticket.
 
-Words an agent wrote on Refresh or Recheck stay while their ticket does not change; the
+Words an agent wrote on Refresh or Ask the agent stay while their ticket does not change; the
 rules reword it at its next change. Words saved before the rules judged are replaced by the
 rules' words at the first check.
 

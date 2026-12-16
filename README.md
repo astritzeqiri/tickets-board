@@ -1,10 +1,11 @@
 # Tickets board
 
-A morning check of every ticket you have in flight, run by the AI agent you already use.
+A morning check of every ticket you have in flight, on a small local board.
 
-The agent reads your ticket tracker, your pull requests and your local git, cross-checks
-them, and answers one question: **what should I work on today?** The result is saved on
-your machine and shown on a small local board:
+Code reads your ticket tracker, your pull requests and your local git, cross-checks them,
+judges every ticket by rule, and answers one question: **what should I work on today?**
+The AI agent you already use runs the check and writes the report, or the board checks by
+itself every few minutes. The result is saved on your machine and shown on the board:
 
 - **Your move**, with today's top three numbered and the reason each comes first
 - **Waiting on others**, with who and for how long
@@ -37,8 +38,9 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 | Board's Refresh button | Claude Code and Codex built in; any other agent by giving its command line |
 | System | macOS or Linux, Python 3.8 or newer, git |
 
-Nothing here talks to a tracker by itself. The agent does the reading with the tools you
-have already connected to it, so there are no API keys to store.
+The check reads the sources itself: Linear through the same MCP sign-in your agent uses,
+GitHub through `gh`, and Azure DevOps with a token you paste on the board. No key is typed
+into a chat. When the board cannot read a source, the agent's own connectors can stand in.
 
 ## Set it up by hand
 
@@ -248,9 +250,12 @@ often it runs, are on the board's Settings page.
 You don't have to wait for the next check:
 
 - **Check now**, beside "Checked … ago", runs the check at once, even when it is off.
-- **Recheck**, in a ticket's details, does the same, and has the agent judge that ticket
-  again even if nothing about it changed, whichever way the check judges. Use it right after you move a ticket in Linear.
-  From a terminal: `tickets watch --project acme --ticket ABC-1`.
+- **Recheck**, in a ticket's details, does the same, and judges that ticket again even if
+  nothing about it changed. Use it right after you move a ticket in Linear. From a terminal:
+  `tickets watch --project acme --ticket ABC-1`, whose answer carries that ticket's facts,
+  card, mismatches and history.
+- **Ask the agent**, beside it when the check judges by rule, has the agent read that
+  ticket's comments and word its card. It costs a few tokens. From a terminal, add `--agent`.
 
 | Source | How it is read | What you do once |
 | --- | --- | --- |
@@ -351,7 +356,7 @@ about 750,000 tokens read to one call and about 10,000.
 | `refresh_mode` | `lean` (default): code gathers and the agent judges. `full`: the agent runs the whole `/tickets` check with its own tools, which costs many times more |
 | `judge` | How the automatic check judges: `rules` (default), with no agent, or `agent`, which asks the agent about the tickets that changed. Refresh and Recheck use the agent either way |
 | `watch`, `watch_minutes` | The automatic check on or off, and how often it runs (default every 2 minutes) |
-| `refresh_scope` | `all` (default): Refresh words every ticket again. `changed`: only tickets whose facts changed, and no agent at all when nothing did. The automatic check always uses `changed` |
+| `refresh_scope` | `changed` (default): Refresh sends the agent only the tickets with a new comment or review thread to read; the rest are judged by rule, and with nothing to read the agent is not run. `all`: the agent words every ticket again. The automatic check always uses `changed` |
 
 `examples/` has a starting file for Claude Code, Codex and a custom command.
 

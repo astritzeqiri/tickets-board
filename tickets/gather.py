@@ -328,10 +328,20 @@ def facts(repo, ticket, main, members=None):
         row["pushed"] = True
 
     if stage in LANDED and main:
-        stamp, _, text = hook.history_index(repo, main).get(ticket.upper(), (0, "", ""))
+        stamp, sha, text = hook.history_index(repo, main).get(ticket.upper(), (0, "", ""))
         if stamp:
             row["merged"] = "%s %s" % (time.strftime("%Y-%m-%d", time.localtime(stamp)), text)
             row["merged_days_ago"] = int((time.time() - stamp) // 86400)
+            row["merge_commit"] = sha[:10]
+        # Where it went out: the first tag of that environment to hold the merge, or the deploy branch.
+        if stage in ("staging", "production"):
+            by_branch = hook.deploy_branches(repo)
+            if by_branch:
+                row["deploy_branch"] = by_branch[stage]
+            elif sha:
+                tags = hook.git(repo, "tag", "--contains", sha, "--sort=creatordate", "--list", *dict(hook.DEPLOY_TAGS)[stage])
+                if tags.strip():
+                    row["deploy_tag"] = tags.split()[0]
 
     for path in plans[:1]:
         row["plan_file"] = os.path.relpath(path, repo)

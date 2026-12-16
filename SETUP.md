@@ -104,6 +104,14 @@ tracker: a missing Linear tool is simply reported by each check.
 
 ## 5. Connect the sources
 
+The check reads with the board's own connections, not the agent's: Linear needs one press
+of **Connect** on the board's Settings page (or `tickets connect linear`, which opens the
+sign-in in the person's browser), Azure DevOps a personal access token with the Code (Read)
+scope pasted in Settings (or `tickets connect azure --token`, which asks for it), and
+GitHub `gh auth login`. Those are done in step 9, once the board runs. Connecting the agent
+itself, below, is what lets it read a source the board cannot, and what the full Refresh
+uses; it is optional.
+
 For each source the person uses, first check whether it already works. Only when it does
 not, offer the command, get a yes, and let the person do the sign-in. A sign-in you cannot
 do from where you are (a browser page, a `/mcp` menu) is handed to the person: tell them
@@ -210,11 +218,12 @@ project.
 ## 8. Run the first check
 
 From the same folder, follow [skills/tickets/SKILL.md](skills/tickets/SKILL.md) to the
-end. It reads the sources, saves the run and starts the board.
+end. It runs the check as code, reads the saved run, writes the report and starts the board.
 
-If a source you connected in step 5 is not visible yet because the agent needs a restart,
-run the check anyway: the source lands under "Could not check", and the next run after the
-restart fills it in.
+The check needs the board's connections (step 5's first paragraph). When it says a source
+could not be read, start the board (`tickets board`), have the person connect that source
+on its Settings page, and run the check again. The skill offers to read with your own
+tools this once when you have them; that is the slow way, and fine for a first run.
 
 Check:
 
@@ -236,7 +245,8 @@ Tell the person, briefly:
 - what the Refresh button runs, or that it is not set up;
 - that the board can check by itself (`tickets watch on`): code looks every two minutes and
   judges each ticket by rule, for free. Asking the agent about changed tickets instead is
-  a setting (**Judge with**, on the Settings page), and spends tokens on changes. Turn the
+  a setting (**Judge with**, on the Settings page), and spends tokens only when a ticket
+  gets a new comment or review thread. Turn the
   check on only if the person says yes. Also that Linear needs one press of **Connect** on
   the board's Settings page (or `tickets connect linear`), and Azure DevOps a personal
   access token with the Code (Read) scope, pasted in Settings (or
