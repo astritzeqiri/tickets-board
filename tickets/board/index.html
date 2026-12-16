@@ -226,9 +226,9 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .reason.pill { margin-right: 0; }
 /* The chip and the fact after it keep the dot's room, empty: the chip as a margin outside its tint, the
    next fact as a blank dot. So neither loses its start to the clipped strip when it begins a line. */
-.meta .reason.notmine { margin: 0 0 0 15px; vertical-align: 0; }
-.meta > .notmine::before { content: none; }
-.meta > .notmine + *::before { content: ""; }
+.meta .reason.notmine, .meta .reason.from { margin: 0 0 0 15px; vertical-align: 0; }
+.meta > .notmine::before, .meta > .from::before { content: none; }
+.meta > .notmine + *::before, .meta > .from + *::before { content: ""; }
 .subline { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .subline .title { flex: 1; min-width: 0; color: var(--dim); }
 .col:not(.mine) .title { text-wrap-style: pretty; }
@@ -239,6 +239,15 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .repo:hover, .repo.on { color: var(--text); }
 .repo.on { font-weight: 600; }
 .num { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; background: var(--accent-bg); color: var(--accent); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+/* A ticket that changed column since you last noticed it: an accent bar down its left edge and a tint, with
+   "Moved from …" in its facts, until the pointer rests on it, or it is opened or focused. */
+.item.moved, .done-row.moved { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent-bg) 55%, transparent); animation: arrive 1.6s ease-out 2; }
+.item.moved:hover { background: color-mix(in srgb, var(--accent-bg) 75%, transparent); }
+.done-row.moved { padding-left: 10px; }
+.item, .done-row { transition: background-color .4s ease-out, box-shadow .4s ease-out; }
+@keyframes arrive { 0%, 100% { background-color: color-mix(in srgb, var(--accent-bg) 55%, transparent); } 40% { background-color: var(--accent-bg); } }
+@media (prefers-reduced-motion: reduce) { .item.moved, .done-row.moved { animation: none; } }
+.fold .dot { margin-left: 2px; vertical-align: 1px; }
 .dot { display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); vertical-align: 2px; }
 .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; vertical-align: -2px; }
 .ico.down { transform: rotate(90deg); }
@@ -764,7 +773,7 @@ const shortAgo = (iso, now) => { const span = ago(iso, now); return span === "to
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, starters = [], places, checking, checkNow, askAgent }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -782,8 +791,10 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const next = focus ? focus.text : ticket.next;
   const born = ticket.created || (ticket.seen && ticket.seen.linear_updated_at);
   const age = born ? (ago(born, now) === "today" ? "today" : ago(born, now) + " ago") : "";
-  const classes = "item" + (sub ? " sub" : "") + (compact ? " compact" : "") + (ticket.mine === false ? " other" : "") + (open ? " open" : "");
-  const dot = changed && html`<span class="dot" role="img" aria-label="Changed since you last looked" title="Changed since you last looked"></span>`;
+  const classes = "item" + (sub ? " sub" : "") + (compact ? " compact" : "") + (ticket.mine === false ? " other" : "") + (open ? " open" : "") + (moved ? " moved" : "");
+  const notice = useNotice(moved && onSeen);
+  const from = moved && html`<span class="reason accent from" title=${"Was in " + PLACES[moved.from] + " when you last looked. Rest the pointer on it to clear this."}>Moved from ${PLACES[moved.from]}</span>`;
+  const dot = changed && !moved && html`<span class="dot" role="img" aria-label="Changed since you last looked" title="Changed since you last looked"></span>`;
   const familyFlags = [...flags, ...family.flatMap(([, , kidFlags]) => kidFlags)];
   const bySubs = reasonOf(ticket) === "subissues" && family.length > 0;
   // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
@@ -793,6 +804,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     : "Nobody is assigned in " + tracker + ". It is here because a chat of yours is about it."}>Not assigned to you</span>`;
   const facts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
+    ${!sub && from}
     ${!sub && notMine}
     ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && html`<span>${stage}</span>`}
     ${!sub && (priority === "urgent" || priority === "high" || (fresh && priority)) && html`<span class=${priority}>${ticket.priority}</span>`}
@@ -803,6 +815,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   // A compact row's line of facts: the id, who it waits on, its sub-issues, and a priority worth seeing.
   const compactFacts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
+    ${from}
     ${notMine}
     ${waiting && !bySubs && !working && html`<span class="on" title=${"Waiting on " + ticket.waiting_on}>on ${ticket.waiting_on}</span>`}
     ${family.length > 0 && html`<span>${family.length === 1 ? "1 sub-issue" : family.length + " sub-issues"}</span>`}
@@ -810,7 +823,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     <${Flag} flags=${familyFlags} />
   </div>`;
   // The row is not a Tab stop of its own (its chevron button is the control), but j and k move focus to it.
-  return html`<div class=${classes} tabIndex="-1" onClick=${toggle} onKeyDown=${keys}>
+  return html`<div class=${classes} tabIndex="-1" onClick=${() => { notice.now(); toggle(); }} onKeyDown=${keys} onFocus=${notice.now} onMouseEnter=${notice.enter} onMouseLeave=${notice.leave}>
     <div class="top">
       ${focus && html`<span class="num" title="Focus today, in this order">${focus.n}</span>`}
       <div class="what">
@@ -866,7 +879,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   </div>`;
 }
 
-function Board({ state, decide, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
+function Board({ project, state, decide, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
   const [showDone, setShowDone] = useState(false);
   const { repo } = React.useContext(Filter);
   const tickets = state.tickets || {};
@@ -911,6 +924,8 @@ function Board({ state, decide, showAlerts, query, clear, checking, checkNow, as
   const rank = (id) => PRIORITY[(tickets[id].priority || "").toLowerCase()] ?? 4;
   groups.not_started.sort((a, b) => rank(a) - rank(b));
   groups.mine.sort((a, b) => ((focus[a] || {}).n || 99) - ((focus[b] || {}).n || 99));
+  // Where every ticket on the board sits now, filter or not, to mark the ones that changed column.
+  const [moved, seen, noticed] = useMoved(project, Object.fromEntries(every.map((id) => [id, column(id)])));
   const dismissed = state.decisions.dismissed || {};
   const open = (state.mismatches || []).filter((item) => !dismissed[item.key]);
   const hidden = (state.mismatches || []).filter((item) => dismissed[item.key]);
@@ -920,13 +935,14 @@ function Board({ state, decide, showAlerts, query, clear, checking, checkNow, as
   const flags = {};
   for (const item of open) if (item.ticket) (flags[item.ticket] = flags[item.ticket] || []).push(item);
   const starters = state.starters || [];
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
-  const doneRows = groups.done.map((id) => html`<div class="done-row" key=${id} title=${tickets[id].last || ""}>
+  const doneRows = groups.done.map((id) => html`<${DoneRow} key=${id} id=${id} ticket=${tickets[id]} moved=${moved[id]} onSeen=${() => seen(id)}>
     <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title}</span>
     ${flags[id] && html`<span class="flagged" title=${flags[id].map((flag) => flag.text).join("\n")}><${Icon} name="warn" /></span>`}
+    ${moved[id] && html`<span class="reason accent pill">From ${PLACES[moved[id].from]}</span>`}
     <span class="dim">${[STAGES[tickets[id].stage], tickets[id].repo].filter(Boolean).join(" · ")}</span>
-  </div>`);
+  <//>`);
 
   return html`<${React.Fragment}>
     ${showAlerts && html`<div class="panel">
@@ -978,7 +994,7 @@ function Board({ state, decide, showAlerts, query, clear, checking, checkNow, as
     </div>
     ${groups.done.length > 0 && html`<section>
       <button class="fold" aria-expanded=${showDone} onClick=${() => setShowDone(!showDone)}>
-        <${Icon} name="chevron" />Done recently<span>${groups.done.length}</span>
+        <${Icon} name="chevron" />Done recently<span>${groups.done.length}</span>${!showDone && groups.done.some((id) => moved[id]) && html`<span class="dot" role="img" aria-label="A ticket moved here since you last looked" title="A ticket moved here since you last looked"></span>`}
       </button>
       ${showDone && html`<div class="done-rows">${doneRows}</div>`}
     </section>`}
@@ -1660,6 +1676,59 @@ function useChanged(project, tickets) {
   }, [key, tickets]);
   return useCallback((id) => !!before && !!tickets && !!tickets[id] && before[id] !== markOfTicket(tickets[id]), [before, tickets]);
 }
+// The columns by name, for "Moved from …".
+const PLACES = { working: "Working on now", ...Object.fromEntries(COLUMNS) };
+// The tickets that changed column since you last noticed them, kept in this browser until you do. Saved are
+// where each ticket sat when the board last showed it and the marks still open. A ticket moving into Working
+// on now is not marked: its chat is across its top. One that goes back to where it came from loses its mark.
+function useMoved(project, places) {
+  const key = "tickets-board:moved:" + project;
+  const load = () => { try { return JSON.parse(localStorage.getItem(key) || "null") || {}; } catch (problem) { return {}; } };
+  const save = (saved) => { try { localStorage.setItem(key, JSON.stringify(saved)); } catch (problem) { /* storage is off: no marks */ } };
+  const [moved, setMoved] = useState({});
+  // The ones noticed since the page opened: their move was the news, so the dot does not come back after.
+  const noticed = React.useRef(new Set());
+  const sign = JSON.stringify(places);
+  useEffect(() => {
+    if (!project) return;
+    const saved = load();
+    const marks = { ...(saved.moved || {}) };
+    for (const [id, place] of Object.entries(places)) {
+      const was = saved.places && saved.places[id];
+      if (!was || was === place) continue;
+      const from = (marks[id] && marks[id].from) || was;
+      if (from === place || place === "working") delete marks[id];
+      else marks[id] = { from, at: new Date().toISOString() };
+    }
+    for (const id of Object.keys(marks)) if (!(id in places)) delete marks[id];
+    save({ places, moved: marks });
+    setMoved(marks);
+  }, [key, sign]);
+  const seen = useCallback((id) => {
+    const saved = load();
+    if (!saved.moved || !saved.moved[id]) return;
+    delete saved.moved[id];
+    noticed.current.add(id);
+    save(saved);
+    setMoved({ ...saved.moved });
+  }, [key]);
+  return [moved, seen, noticed.current];
+}
+// You noticed a mark when the pointer rests on its row for a moment, or you open or focus the row.
+function useNotice(onSeen) {
+  const timer = React.useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const now = () => { clearTimeout(timer.current); if (onSeen) onSeen(); };
+  return {
+    now,
+    enter: () => { clearTimeout(timer.current); if (onSeen) timer.current = setTimeout(onSeen, 700); },
+    leave: () => clearTimeout(timer.current),
+  };
+}
+function DoneRow({ ticket, moved, onSeen, children }) {
+  const notice = useNotice(moved && onSeen);
+  return html`<div class=${"done-row" + (moved ? " moved" : "")} title=${ticket.last || ""} onMouseEnter=${notice.enter} onMouseLeave=${notice.leave} onClick=${notice.now}>${children}</div>`;
+}
 // The main page, at the board's address with no project: every project set up, and how its tickets stand.
 // A steady colour per project, from its name, for its monogram.
 const hue = (name) => [...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
@@ -1885,7 +1954,7 @@ function App() {
     <${Tracker.Provider} value=${state && state.tracker && state.tracker.kind === "jira" ? "Jira" : "Linear"}>
     <${Filter.Provider} value=${{ repo, setRepo }}>
       ${tab === "settings" && project && html`<${ProjectSettings} project=${project} setError=${setError} />`}
-      ${state && tab === "board" && html`<${Board} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
+      ${state && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
         askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} />`}
       ${state && tab === "history" && html`<${History} rows=${rows} />`}
