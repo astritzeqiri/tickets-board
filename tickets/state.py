@@ -1183,7 +1183,9 @@ def prepare(project, rules_only=False, recheck=None):
     run, _ = watch.build(described, facts, problems, old, detail, rules_only=rules_only, recheck=recheck)
     before = old.get("tickets") or {}
     return {"project": described, "old": old, "facts": facts, "sources": sources, "run": run, "detail": detail,
-            "unread": sorted(name for name, how in sources.items() if how != "read" and not how.startswith("not used")),
+            # Slack and Wispr Flow are not needed to judge a ticket, so a check never waits for them.
+            "unread": sorted(name for name, how in sources.items()
+                             if how != "read" and not how.startswith("not used") and name not in watch.TALKERS),
             "changed": [ticket_id for ticket_id, one in (detail.get("tickets") or {}).items() if not one["unchanged"] or ticket_id not in before],
             # Only these have words the rules cannot read: a new comment by someone else, or a new review thread.
             "reading": [ticket_id for ticket_id, one in (detail.get("tickets") or {}).items() if one.get("reads")]}
@@ -1554,6 +1556,11 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>Tickets board</title>
 <h1 style="font-size: 20px">%s</h1><p>%s</p><p><a href="/?settings">Back to the board</a></p>"""
 
 
+SIGN_INS = {"linear": "Linear", "wispr": "Wispr Flow"}
+SIGNED_IN = {"linear": "The automatic check reads your tickets from now on.",
+             "wispr": "The automatic check looks for your open tickets in your meeting notes from now on."}
+
+
 def page(title, text):
     text = text[:1].upper() + text[1:]
     return (PAGE % (title, text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))).encode()
@@ -1597,8 +1604,17 @@ def connect(source, token=None, site=None, email=None, project=None):
         mcp.TRYING.pop("azure", None)
         threading.Thread(target=check_everything, daemon=True).start()
         return {"connected": True}
+    if source == "slack":
+        try:
+            watch.slack_save_token(token or "")
+        except watch.Unreadable as error:
+            raise ValueError(str(error))
+        threading.Thread(target=check_everything, daemon=True).start()
+        return {"connected": True}
     if source == "linear":
         return {"open": mcp.start_sign_in("linear", mcp.LINEAR_URL, CALLBACK)}
+    if source == "wispr":
+        return {"open": mcp.start_sign_in("wispr", mcp.WISPR_URL, CALLBACK)}
     if source == "azure":
         waiting = [one for one in watch.azure_organizations() if not mcp.azure_connected(one)]
         if not waiting:
@@ -1614,7 +1630,7 @@ def connect(source, token=None, site=None, email=None, project=None):
         mcp.TRYING["azure"] = {"state": "connecting", "at": time.time()}
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
-    raise ValueError("connect linear, azure or jira")
+    raise ValueError("connect linear, azure, jira, wispr or slack")
 
 
 def disconnect(source, site=None, project=None):
@@ -1630,15 +1646,15 @@ def disconnect(source, site=None, project=None):
         if not watch.jira_site(site):
             raise ValueError("say which Jira site to forget")
         watch.jira_forget_token(watch.jira_site(site))
-    elif source == "linear":
-        mcp.forget("linear")
+    elif source in ("linear", "wispr", "slack"):
+        mcp.forget(source)
     elif source == "azure":
         for organization in watch.azure_organizations():
             mcp.azure_mark(organization, False)
         watch.azure_forget_token()
         mcp.TRYING.pop("azure", None)
     else:
-        raise ValueError("disconnect linear, azure or jira")
+        raise ValueError("disconnect linear, azure, jira, wispr or slack")
     return {"disconnected": source}
 
 
@@ -1716,14 +1732,16 @@ class Board(BaseHTTPRequestHandler):
                 return self.send(200, answer)
             if url.path == "/api/connect/callback":
                 import mcp
+                state = query.get("state", [""])[0]
+                name = SIGN_INS.get(mcp.waiting_for(state), "The account")
                 if query.get("error"):
-                    return self.send(200, page("Linear was not connected", "The sign-in was cancelled or refused. Press Connect again to retry."), "text/html")
+                    return self.send(200, page("%s was not connected" % name, "The sign-in was cancelled or refused. Press Connect again to retry."), "text/html")
                 try:
-                    mcp.finish_sign_in(query.get("state", [""])[0], query.get("code", [""])[0])
+                    source = mcp.finish_sign_in(state, query.get("code", [""])[0], query.get("iss", [""])[0] or None)
                 except mcp.Failed as error:
-                    return self.send(400, page("Linear was not connected", "%s." % error), "text/html")
+                    return self.send(400, page("%s was not connected" % name, "%s." % error), "text/html")
                 check_everything()
-                return self.send(200, page("Linear is connected", "The automatic check reads your tickets from now on. You can close this tab."), "text/html")
+                return self.send(200, page("%s is connected" % SIGN_INS.get(source, name), SIGNED_IN.get(source, "") + " You can close this tab."), "text/html")
             if url.path == "/api/history":
                 number = lambda name: int(query[name][0]) if query.get(name) else None
                 return self.send(200, history_page(query.get("project", [""])[0], before=number("before"), after=number("after"),

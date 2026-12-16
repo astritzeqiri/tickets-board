@@ -278,6 +278,9 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .col.mine .item:not(.sub) .more { margin-left: 34px; }
 .flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); }
 .more .links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
+/* What Slack and the meeting notes say about a ticket: a line each, the words linking to the message or the notes. */
+.said { display: grid; gap: 2px; }
+.said > div { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .more .links a, .more .links button { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 /* The row is a toolbar: the chat button leads, and the other actions are outlined at the same height, not bare words. */
@@ -874,6 +877,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       <div class="dim">${[sub ? stage : null, ticket.linear_status && tracker + ": " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null,
         ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat"
           : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board because you were mentioned" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
+      <${Said} ticket=${ticket} now=${now} />
       ${((ticket.links || []).length > 0 || chats.length > 0) && html`<div class="links">
         ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
         ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
@@ -886,6 +890,23 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${decide && !sub && html`<${SnoozeMenu} id=${id} onPick=${(until) => decide("snooze", id, until)} />`}
       </div>
     </div>`}
+  </div>`;
+}
+
+// What Slack and the meeting notes say about a ticket, newest first: who said it and where, then the line that names the
+// ticket, which links to the message or the notes. Only there when Slack or Wispr Flow is connected in Settings.
+const saidWhen = (iso, now) => (!iso ? "" : ago(iso, now) === "today" ? since(iso, now) : ago(iso, now) + " ago");
+function Said({ ticket, now }) {
+  const messages = (ticket.slack || []).slice(0, 3);
+  const meetings = (ticket.meetings || []).slice(0, 2);
+  if (!messages.length && !meetings.length) return null;
+  return html`<div class="said">
+    ${messages.map((one, index) => html`<div key=${"s" + index}>
+      <span class="dim">${one.by === "you" ? "You" : one.by} on Slack${one.where ? " in " + one.where : ""}, ${saidWhen(one.at, now)}: </span>
+      <${Link} url=${one.url}>${one.text}<//></div>`)}
+    ${meetings.map((one, index) => html`<div key=${"m" + index}>
+      <span class="dim">Meeting, ${saidWhen(one.at, now)}${one.shared_by ? ", " + one.shared_by + "'s notes" : ""}: </span>
+      <${Link} url=${one.url}>${one.title}<//>${one.text && html`<span class="dim"> · </span>${one.text}`}</div>`)}
   </div>`;
 }
 
@@ -1089,12 +1110,13 @@ function Checked({ state, checking, checkNow }) {
 // Settings come in two places. The one for all projects, reached from the main page, holds the accounts this
 // machine signs in to and the defaults. A project's Settings tab holds what that project reads, and any default
 // it changes for itself; a value it does not change follows the one for all projects.
-const SOURCE_NAMES = { linear: "Linear", jira: "Jira", azure: "Azure DevOps", github: "GitHub", git: "Git" };
+const SOURCE_NAMES = { linear: "Linear", jira: "Jira", azure: "Azure DevOps", github: "GitHub", git: "Git", slack: "Slack", wispr: "Wispr Flow" };
 const setRow = (name, value, hint) => html`<div class="set" key=${name}><span class="name">${name}</span><span>${value}</span>${hint && html`<span class="hint">${hint}</span>`}</div>`;
 
 // Each source and what this machine reads it with. With a project, only the sources that project reads.
-// Connect signs the check in to the same MCP server the agents use. Linear opens its approval page in a
+// Connect signs the check in to the same MCP server the agents use. Linear and Wispr Flow open their approval page in a
 // new tab; Azure DevOps opens its own sign-in tab, once each time the board starts. The page then waits for it to land.
+// Slack and Wispr Flow are optional: they add what is said about a ticket, and a check goes on without them.
 function Accounts({ project, setError, children }) {
   const [data, setData] = useState(null);
   const query = project ? "?project=" + project : "";
@@ -1114,7 +1136,7 @@ function Accounts({ project, setError, children }) {
   const connect = async (source) => {
     setError("");
     // Opened before the request, so the browser counts it as the click's own tab and does not block it.
-    const tab = source === "linear" ? window.open("", "_blank") : null;
+    const tab = source !== "azure" ? window.open("", "_blank") : null;
     try {
       const answer = await api("/api/connect", { source });
       if (answer.open && tab) tab.location = answer.open;
@@ -1124,7 +1146,7 @@ function Accounts({ project, setError, children }) {
     } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
   };
   // A token is checked by the board before it is kept, and never shown again. Each row keeps what is typed in it:
-  // Azure DevOps a personal access token, a Jira site an Atlassian email and an API token.
+  // Azure DevOps a personal access token, Slack a user token, a Jira site an Atlassian email and an API token.
   const [typed, setTyped] = useState({});
   // Where the az command already works, the token field opens only when asked for.
   const [tokenOpen, setTokenOpen] = useState("");
@@ -1132,7 +1154,7 @@ function Accounts({ project, setError, children }) {
   const saveToken = async (key, one) => {
     setError("");
     const given = typed[key] || {};
-    const body = one.site ? { source: "jira", site: one.site, email: given.email || "", token: given.token || "" } : { source: "azure", token: given.token || "" };
+    const body = one.site ? { source: "jira", site: one.site, email: given.email || "", token: given.token || "" } : { source: key, token: given.token || "" };
     try { await api("/api/connect", body); setTyped({ ...typed, [key]: {} }); setTokenOpen(""); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
@@ -1178,23 +1200,23 @@ function Accounts({ project, setError, children }) {
       const ready = one.email ? given.email && given.token : given.token;
       return html`<div class="set" key=${id}>
       <span class="name">${label}</span>
-      <span>${one.ready ? "Ready" : html`<span class="stale">${one.connect || one.token ? "Not connected" : "Not set up"}</span>`}
+      <span>${one.ready ? "Ready" : html`<span class=${one.optional ? "dim" : "stale"}>${one.connect || one.token ? "Not connected" : "Not set up"}</span>`}
         ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
         ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
         ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
         ${one.token === "saved" && html` <button onClick=${() => disconnect(key, one.site)}>Forget the token</button>`}
-        ${one.token === "offer" && one.ready && tokenOpen !== id && html` <button onClick=${() => setTokenOpen(id)}>Use a token instead</button>`}
-        ${one.token === "offer" && (!one.ready || tokenOpen === id) && html`<span class="tokens">
+        ${one.token === "offer" && (one.ready || one.optional) && tokenOpen !== id && html` <button onClick=${() => setTokenOpen(id)}>${one.ready ? "Use a token instead" : "Add a token"}</button>`}
+        ${one.token === "offer" && ((!one.ready && !one.optional) || tokenOpen === id) && html`<span class="tokens">
           ${one.email && html`<input class="field" type="email" autocomplete="off" aria-label=${"Atlassian email for " + one.site}
             placeholder="Atlassian email" value=${given.email || ""} onInput=${(event) => type(id, "email", event.target.value)} />`}
-          <input class="field" type="password" autocomplete="off" aria-label=${one.email ? "Jira API token for " + one.site : "Azure DevOps personal access token"}
-            placeholder=${one.email ? "API token" : "Personal access token"} value=${given.token || ""} onInput=${(event) => type(id, "token", event.target.value)}
+          <input class="field" type="password" autocomplete="off" autoFocus=${tokenOpen === id} aria-label=${one.email ? "Jira API token for " + one.site : one.token_kind || "Azure DevOps personal access token"}
+            placeholder=${one.email ? "API token" : key === "slack" ? "xoxp-…" : "Personal access token"} value=${given.token || ""} onInput=${(event) => type(id, "token", event.target.value)}
             onKeyDown=${(event) => event.key === "Enter" && ready && saveToken(id, one)} />
           ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}
-          ${one.ready && html`<button onClick=${() => setTokenOpen("")}>Cancel</button>`}</span>`}
+          ${(one.ready || one.optional) && html`<button onClick=${() => setTokenOpen("")}>Cancel</button>`}</span>`}
         ${own(key, one)}</span>
       <span class=${"hint" + (one.ready || one.connect || one.token || one.own ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
-      ${tokenOpen === id && one.ready && one.token === "offer" && html`<span class="hint">Read for every project instead of the az command. Make one with the Code (Read) scope at${one.token_link && html` <a href=${one.token_link} target="_blank" rel="noopener">${one.token_link.replace(/^https:\/\//, "")}</a>`}</span>`}
+      ${tokenOpen === id && one.ready && one.token === "offer" && key === "azure" && html`<span class="hint">Read for every project instead of the az command. Make one with the Code (Read) scope at${one.token_link && html` <a href=${one.token_link} target="_blank" rel="noopener">${one.token_link.replace(/^https:\/\//, "")}</a>`}</span>`}
       ${ownOpen === key && one.own === "offer" && html`<span class="hint">${"Used for this project only, before the shared one. "
         + (key === "linear" ? "Make a personal API key, with read access, at" : "Make one with the Code (Read) scope at")}${one.own_link && html` <a href=${one.own_link} target="_blank" rel="noopener">${one.own_link.replace(/^https:\/\//, "")}</a>`}</span>`}
     </div>`;

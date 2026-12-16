@@ -153,6 +153,14 @@ agent as a stdio MCP server, for example
 `claude mcp add azure-devops -- npx -y @azure-devops/mcp <organization>`. The person signs
 in when it first runs.
 
+**Slack and Wispr Flow (optional).** The board can show, with each ticket, the Slack messages
+and recorded Wispr Flow meetings that name it. Mention this once; set it up only if the person
+wants it, after the board runs. Wispr Flow is one press of **Connect** under Accounts in the
+board's Settings (or `tickets connect wispr`). Slack needs a Slack app of the person's own,
+made from `examples/slack-app.json` at https://api.slack.com/apps ("From a manifest"), installed
+to their workspace; they copy its User OAuth Token (`xoxp-`) into the Slack row of Settings
+themselves (or run `tickets connect slack`, which asks for it). Never read or type that token.
+
 Write down which sources work now, which need a restart of the agent, and which were
 left out. You need this for the report.
 

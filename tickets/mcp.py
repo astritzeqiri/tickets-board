@@ -5,10 +5,14 @@ agents use. No agent and no model are involved: MCP is only a way of calling a s
   Linear         https://mcp.linear.app/mcp, signed in to once in the browser ("Connect")
   Azure DevOps   the `@azure-devops/mcp` server, started with npx. Its sign-in lives only in
                  that running server, so one is left running and every check uses it again
+  Wispr Flow     https://api.wisprflow.ai/connect/mcp, signed in to once in the browser ("Connect")
+  Slack          https://mcp.slack.com/mcp, read with a user token (xoxp-) from a Slack app of the
+                 person's own. Slack's server registers no app by itself and sends a sign-in back
+                 only to an https address, so the board cannot sign in to it through the browser
 
 What a sign-in leaves behind is kept in the macOS Keychain (item "tickets-board-mcp-<name>"), or
 elsewhere in <settings folder>/connections.json, readable by this user only. Nothing here
-writes to Linear or Azure DevOps: only tools that read are called.
+writes to Linear, Azure DevOps, Wispr Flow or Slack: only tools that read are called.
 """
 import atexit
 import base64
@@ -34,6 +38,8 @@ import paths  # noqa: E402
 PROTOCOL = "2025-03-26"
 CLIENT = {"name": "tickets-board", "version": "1"}
 LINEAR_URL = "https://mcp.linear.app/mcp"
+WISPR_URL = "https://api.wisprflow.ai/connect/mcp"
+SLACK_URL = "https://mcp.slack.com/mcp"
 AZURE_PACKAGE = "@azure-devops/mcp"
 LOCK = threading.Lock()
 PENDING = {}       # sign-ins waiting for the browser to come back, by their state value
@@ -297,8 +303,11 @@ def post(url, body, headers=None, form=False, timeout=30):
 
 
 class Web:
+    """One session with a server on the web. Each request is its own HTTP call, so several threads can share it."""
+
     def __init__(self, url, token):
         self.url, self.token, self.session, self.count = url, token, None, 0
+        self.lock = threading.Lock()
         self.ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": CLIENT})
         self.ask("notifications/initialized", None, wait=False)
 
@@ -307,8 +316,9 @@ class Web:
         if params is not None:
             message["params"] = params
         if wait:
-            self.count += 1
-            message["id"] = self.count
+            with self.lock:
+                self.count += 1
+                message["id"] = self.count
         headers = {"Authorization": "Bearer " + self.token, "MCP-Protocol-Version": PROTOCOL}
         if self.session:
             headers["Mcp-Session-Id"] = self.session
@@ -339,6 +349,9 @@ class Web:
     def call(self, tool, arguments, timeout=40):
         return unwrap(self.ask("tools/call", {"name": tool, "arguments": arguments}, timeout=timeout))
 
+    def tools(self):
+        return (self.ask("tools/list", {}) or {}).get("tools") or []
+
 
 # ---- signing in to a web server (OAuth, with a client that registers itself) ----
 
@@ -353,19 +366,52 @@ def same_site(url, base):
     return one.scheme == "https" and one.netloc == two.netloc
 
 
+def origin(url):
+    return "%s://%s" % urllib.parse.urlparse(url)[:2]
+
+
+def well_known(base, name):
+    """A server's /.well-known/<name> document: for a base with a path, the path goes after the name (RFC 8414, 9728)."""
+    path = urllib.parse.urlparse(base).path.rstrip("/")
+    return fetch(origin(base) + "/.well-known/" + name + path)
+
+
 def discover(url):
-    """Where the server signs people in. Every address must be on the server's own site."""
-    root = "%s://%s" % urllib.parse.urlparse(url)[:2]
+    """Where the server signs people in, and the scopes to ask for. The server's own site says so (Linear), or the
+    server names the one that signs people in for it (RFC 9728, as Wispr Flow does). Either way, every address the
+    sign-in uses must be on the site of the server that signs people in."""
+    root, scopes, found = origin(url), [], None
     try:
         found = fetch(root + "/.well-known/oauth-authorization-server")
-    except (urllib.error.URLError, OSError, ValueError) as error:
-        raise Failed("the server did not say how to sign in (%s)" % getattr(error, "reason", error))
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    if not isinstance(found, dict) or not found.get("authorization_endpoint"):
+        try:
+            try:
+                described = well_known(url, "oauth-protected-resource")
+            except urllib.error.HTTPError:
+                described = fetch(root + "/.well-known/oauth-protected-resource")
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            raise Failed("the server did not say how to sign in (%s)" % getattr(error, "reason", error))
+        servers = described.get("authorization_servers") if isinstance(described, dict) else None
+        if (not servers or not isinstance(servers[0], str) or not servers[0].startswith("https://")
+                or str(described.get("resource") or "").rstrip("/") not in (url.rstrip("/"), root)):
+            raise Failed("the server did not say how to sign in")
+        issuer = servers[0].rstrip("/")
+        try:
+            found = well_known(issuer, "oauth-authorization-server")
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            raise Failed("the server that signs in for it did not say how (%s)" % getattr(error, "reason", error))
+        if not isinstance(found, dict) or str(found.get("issuer") or "").rstrip("/") != issuer:
+            raise Failed("the server's sign-in addresses are not its own")
+        root = origin(issuer)
+        scopes = [one for one in described.get("scopes_supported") or [] if isinstance(one, str)]
     for key in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
         if not same_site(found.get(key) or "", root):
             raise Failed("the server's sign-in addresses are not its own")
     if "S256" not in (found.get("code_challenge_methods_supported") or []):
         raise Failed("the server does not support the safe sign-in this needs")
-    return found
+    return dict(found, resource_scopes=scopes)
 
 
 def start_sign_in(name, url, redirect):
@@ -390,13 +436,23 @@ def start_sign_in(name, url, redirect):
         for old in [key for key, one in PENDING.items() if one["at"] < time.time() - 900]:
             PENDING.pop(old)
         PENDING[state] = {"name": name, "url": url, "client": client, "verifier": verifier, "redirect": redirect,
-                          "token_endpoint": where["token_endpoint"], "at": time.time()}
+                          "token_endpoint": where["token_endpoint"], "at": time.time(),
+                          # A server that names itself on the way back (RFC 9207) must name the one the sign-in went to.
+                          "issuer": where.get("issuer") if where.get("authorization_response_iss_parameter_supported") else None}
     scopes = where.get("scopes_supported") or []
     query = {"response_type": "code", "client_id": client, "redirect_uri": redirect, "state": state,
              "code_challenge": challenge, "code_challenge_method": "S256", "resource": url}
     if "read" in scopes:
         query["scope"] = "read"     # the board only reads
+    elif where.get("resource_scopes"):
+        query["scope"] = " ".join(where["resource_scopes"])     # what the server asks for: Wispr Flow's "openid offline_access"
     return where["authorization_endpoint"] + "?" + urllib.parse.urlencode(query)
+
+
+def waiting_for(state):
+    """The source a sign-in in progress is for, by name, or None."""
+    with LOCK:
+        return (PENDING.get(state) or {}).get("name")
 
 
 def tokens_from(endpoint, body):
@@ -412,11 +468,13 @@ def tokens_from(endpoint, body):
     return got
 
 
-def finish_sign_in(state, code):
+def finish_sign_in(state, code, issuer=None):
     with LOCK:
         waiting = PENDING.pop(state, None)
     if not waiting:
         raise Failed("this sign-in was not started here, or it is too old: press Connect again")
+    if issuer and waiting.get("issuer") and issuer.rstrip("/") != waiting["issuer"].rstrip("/"):
+        raise Failed("the sign-in came back from another server than the one it went to: press Connect again")
     got = tokens_from(waiting["token_endpoint"], {"grant_type": "authorization_code", "code": code, "client_id": waiting["client"],
                                                   "redirect_uri": waiting["redirect"], "code_verifier": waiting["verifier"],
                                                   "resource": waiting["url"]})
@@ -445,14 +503,33 @@ def access(name, renew=False):
         return saved["access"]
 
 
-def linear():
-    """An open line to Linear's server, or SignIn when nobody connected it."""
-    saved = stored("linear") or {}
-    url = saved.get("url") or LINEAR_URL
+def signed_in(name, url):
+    """An open line to a server signed in to in the browser, or SignIn when nobody connected it."""
+    url = (stored(name) or {}).get("url") or url
     try:
-        return Web(url, access("linear"))
+        return Web(url, access(name))
     except SignIn:
-        return Web(url, access("linear", renew=True))
+        return Web(url, access(name, renew=True))
+
+
+def linear():
+    return signed_in("linear", LINEAR_URL)
+
+
+def wispr():
+    return signed_in("wispr", WISPR_URL)
+
+
+def connected(name):
+    return bool((stored(name) or {}).get("access"))
+
+
+def slack(token=None):
+    """An open line to Slack's server with the saved user token, or SignIn when none is saved."""
+    token = token or (stored("slack") or {}).get("token")
+    if not token:
+        raise SignIn("not connected")
+    return Web(SLACK_URL, token)
 
 
 # ---- Azure DevOps: the server the agents use, started here ----
@@ -578,11 +655,12 @@ def board(path, body=None):
 
 
 def main():
-    """tickets connect [linear|azure|status], tickets disconnect linear|azure,
+    """tickets connect [linear|azure|wispr|slack|status], tickets disconnect linear|azure|wispr|slack,
     and a project's own: tickets connect linear|azure --project NAME, tickets disconnect linear|azure --project NAME"""
     import watch
     args = sys.argv[1:]
     verb, source = (args + ["", ""])[:2]
+    named = {"linear": "Linear", "wispr": "Wispr Flow"}
     project = args[args.index("--project") + 1] if "--project" in args[:-1] else None
     if project is not None:
         if source not in ("linear", "azure") or verb not in ("connect", "disconnect"):
@@ -616,10 +694,10 @@ def main():
         return 0
     if verb == "connect" and source in ("", "status"):
         ready = watch.readiness()
-        print(json.dumps({key: ready[key] for key in ("linear", "azure")}, indent=1))
+        print(json.dumps({key: ready[key] for key in ("linear", "azure", "wispr", "slack") if key in ready}, indent=1))
         return 0
-    if verb == "disconnect" and source == "linear":
-        forget("linear")
+    if verb == "disconnect" and source in ("linear", "wispr", "slack"):
+        forget(source)
     elif verb == "disconnect" and source == "azure":
         for organization in watch.azure_organizations():
             azure_mark(organization, False)
@@ -648,23 +726,37 @@ def main():
             except Failed as error:
                 print("Could not connect: %s" % error, file=sys.stderr)
                 return 1
-    elif verb == "connect" and source == "linear":
+    elif verb == "connect" and source == "slack":
+        import getpass
+        if sys.stdin.isatty():
+            print("Make a Slack app of your own and copy its User OAuth Token (xoxp-): see %s" % watch.SLACK_HOW)
+        # Read from the terminal (or a pipe), never from the command line, where it would land in the shell's history.
+        token = getpass.getpass("Slack user token (xoxp-): ") if sys.stdin.isatty() else sys.stdin.readline()
+        try:
+            watch.slack_save_token(token)
+        except watch.Unreadable as error:
+            print("Not saved: %s" % error, file=sys.stderr)
+            return 1
+        print("Saved. The check searches Slack for each open ticket's id with it.")
+    elif verb == "connect" and source in named:
         # The browser comes back to the board, so the board has to be running.
         try:
-            address = board("/api/connect", {"source": "linear"})["open"]
+            address = board("/api/connect", {"source": source})["open"]
         except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
             detail = ""
             if isinstance(error, urllib.error.HTTPError):
                 detail = " (%s)" % error.read(300).decode("utf-8", "replace")
             print("The board has to be running for this: run `tickets board` first.%s" % detail, file=sys.stderr)
             return 1
-        print("Approve read access in the browser window that opens. If none opens, go to:\n%s" % address)
+        print("Approve %s in the browser window that opens. If none opens, go to:\n%s"
+              % ("read access" if source == "linear" else "access to %s" % named[source], address))
         opener = "open" if sys.platform == "darwin" else "xdg-open"
         if shutil.which(opener):
             subprocess.run([opener, address], capture_output=True)
         return 0
     else:
-        print("usage: tickets connect [linear|azure|status] | tickets connect azure --token | tickets disconnect linear|azure\n"
+        print("usage: tickets connect [linear|azure|wispr|slack|status] | tickets connect azure --token\n"
+              "       tickets disconnect linear|azure|wispr|slack\n"
               "       tickets connect linear|azure --project NAME | tickets disconnect linear|azure --project NAME", file=sys.stderr)
         return 2
     print(json.dumps({verb: source, "done": True}))

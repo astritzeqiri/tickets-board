@@ -63,6 +63,8 @@ their webhooks need a public address, and the board runs on your machine.
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
 | Azure DevOps | A personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
 | GitHub | The `gh` command | The same, plus failing checks |
+| Slack (optional) | Slack's MCP server, with a user token of a Slack app of the person's own | For each open ticket, the newest messages in the last 14 days that name it: who, where, when, the line that names it, and a link |
+| Wispr Flow (optional) | Its MCP server, signed in to in the browser | For each open ticket, the recorded meetings in the last 14 days whose title, summary or notes name it, with a link to the notes |
 
 **Git, in more detail.** `gather.py` fetches every repository at once, then for each
 ticket works out a stage with `detect_stage()` in `tickets/stage.py`:
@@ -93,8 +95,17 @@ request's threads. When one pull request's request fails, what was last read for
 in. With a token it is plain HTTPS; a refused or expired token comes back as a sign-in page,
 and the check says so.
 
+**Slack and Wispr Flow** are searched once the tracker has said which tickets are open, while
+git and the pull requests are still being read: one search per ticket id, each ticket again at
+most every 10 minutes (`TALK_EVERY`), at most 10 searches per source in a check. What they
+found is kept in `slack-<project>.json` and `wispr-<project>.json` in the cache folder between
+searches. It goes on each ticket after the ticket is judged, so it never counts as a change to
+the card, and the rules do not read it.
+
 **When a source cannot be read**, the check names it and saves nothing, rather than judge
-on half the facts. Git is required: without it the check stops.
+on half the facts. Git is required: without it the check stops. Slack and Wispr Flow are the
+exception: they are not needed to judge a ticket, so the check goes on without them, names them
+under "Could not check", and each ticket keeps what they said at the last check.
 
 Each check's status, in `watch-<project>.json` in the cache folder, records how long each
 source took, under `timings`. On a project with 7 repositories, 5 worktrees and 27 tickets:
@@ -183,8 +194,8 @@ only judges and writes. It never changes a ticket or a pull request.
 
 **The lean run.** `agent_brief()` builds one page: the rules in `tickets/judge.md`, today's
 date and who you are, then a line per ticket with what Linear says, its latest comments,
-its git rows, its pull requests, `before` (what the last check said) and `rule` (what the
-rules make of it). Only the comments the last check did not see are sent, with the one
+its git rows, its pull requests, the newest Slack messages and meetings that name it when
+those are connected, `before` (what the last check said) and `rule` (what the rules make of it). Only the comments the last check did not see are sent, with the one
 before them; a ticket with nothing to read goes as one short line, so the agent can rank
 the focus list. The agent runs headless in an empty temporary folder, with no tools, no
 MCP servers, no skills and no project instructions (`judge_command()`), and answers with
@@ -256,7 +267,7 @@ paths and a custom command line are the same for every project.
 | File | Part |
 |---|---|
 | `tickets/state.py` | The board's server, the timer and local trigger, `auto_check`, Refresh, saving |
-| `tickets/watch.py` | Reading Linear, Azure DevOps and GitHub; the rules (`judge`, `cross_check`, `focus`); the agent's brief and merge |
+| `tickets/watch.py` | Reading Linear, Azure DevOps, GitHub, Slack and Wispr Flow; the rules (`judge`, `cross_check`, `focus`); the agent's brief and merge |
 | `tickets/gather.py` | Git facts per ticket |
 | `tickets/stage.py` | A ticket's stage from git, shared with the chat-title hook |
 | `tickets/chats.py` | Finding chats and what each is doing |
