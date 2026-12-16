@@ -55,7 +55,7 @@ their webhooks need a public address, and the board runs on your machine.
 | Chats | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your chats are about, by the id in a chat's title, so a ticket assigned to someone else still shows when you have a chat about it |
 | Linear | Its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit, the plan file |
-| Azure DevOps | Its MCP server, kept running by the board; else `az` or a token | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
+| Azure DevOps | A personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
 | GitHub | The `gh` command | The same, plus failing checks |
 
 **Git, in more detail.** `gather.py` fetches every repository at once, then for each
@@ -78,9 +78,10 @@ uncommitted work. And the repositories are read side by side.
 A ticket's branch is the newest local branch that is also on origin. A local-only side
 branch counts only when there is no other. It is pushed when origin has every commit of it.
 
-**Azure DevOps** is read beside Linear and git, since it needs nothing from them. Its MCP
-calls go out together: both lists, then every open pull request's details and threads.
-When one pull request's call fails, what was last read for it stands in.
+**Azure DevOps** is read beside Linear and git, since it needs nothing from them. Its
+requests go out together: both lists, then every open pull request's threads. When one
+pull request's request fails, what was last read for it stands in. With a token it is
+plain HTTPS; a refused or expired token comes back as a sign-in page, and the check says so.
 
 **When a source cannot be read**, the check names it and saves nothing, rather than judge
 on half the facts. Git is required: without it the check stops.
@@ -161,7 +162,7 @@ only judges and writes. It never changes a ticket or a pull request.
 | **Agent judging** | A check with `"judge": "agent"` that found changed tickets | The changed tickets | None |
 | **Recheck** | Recheck on a ticket | That ticket, judged again even if nothing changed | None |
 | **Refresh** (lean, the default) | The Refresh button | Every ticket (`refresh_scope: all`), or the changed ones (`changed`) | None |
-| **Refresh** (full) | Refresh with `refresh_mode: full`, or a lean refresh when code could not read a source | It runs the `/tickets` check itself | The tracker's and the pull requests' MCP servers, and `tickets` commands |
+| **Refresh** (full) | Refresh with `refresh_mode: full` only. A lean refresh that cannot read a source stops and names it | It runs the `/tickets` check itself | The tracker's and the pull requests' MCP servers, and `tickets` commands |
 
 **The lean run.** `agent_brief()` builds one page: the rules in `tickets/judge.md`, today's
 date and who you are, then a line per ticket with what Linear says, its latest comments,

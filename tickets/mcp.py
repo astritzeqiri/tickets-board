@@ -591,6 +591,16 @@ def main():
     elif verb == "disconnect" and source == "azure":
         for organization in watch.azure_organizations():
             azure_mark(organization, False)
+    elif verb == "connect" and source == "azure" and "--token" in args:
+        import getpass
+        # Read from the terminal (or a pipe), never from the command line, where it would land in the shell's history.
+        token = getpass.getpass("Personal access token (Code: Read): ") if sys.stdin.isatty() else sys.stdin.readline()
+        try:
+            organizations = watch.azure_save_token(token)
+        except watch.Unreadable as error:
+            print("Not saved: %s" % error, file=sys.stderr)
+            return 1
+        print("Saved. Azure DevOps is read with it for %s." % ", ".join(organizations))
     elif verb == "connect" and source == "azure":
         organizations = watch.azure_organizations()
         if not organizations:
@@ -619,7 +629,7 @@ def main():
             subprocess.run([opener, address], capture_output=True)
         return 0
     else:
-        print("usage: tickets connect [linear|azure|status] | tickets disconnect linear|azure", file=sys.stderr)
+        print("usage: tickets connect [linear|azure|status] | tickets connect azure --token | tickets disconnect linear|azure", file=sys.stderr)
         return 2
     print(json.dumps({verb: source, "done": True}))
     return 0

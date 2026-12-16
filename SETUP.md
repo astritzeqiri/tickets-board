@@ -237,9 +237,10 @@ Tell the person, briefly:
 - that the board can check by itself (`tickets watch on`): code looks every two minutes and
   judges each ticket by rule, for free. Asking the agent about changed tickets instead is
   a setting (**Judge with**, on the Settings page), and spends tokens on changes. Turn the
-  check on only if the person says yes. Also that Linear
-  and Azure DevOps each need one press of **Connect** on the board's Settings page (or
-  `tickets connect linear`, `tickets connect azure`). The approval in the browser is
+  check on only if the person says yes. Also that Linear needs one press of **Connect** on
+  the board's Settings page (or `tickets connect linear`), and Azure DevOps a personal
+  access token with the Code (Read) scope, pasted in Settings (or
+  `tickets connect azure --token`, which asks for it). The approval and the token are
   theirs: never approve it, and never ask for, type or read a key or a token;
 - the board's address, and that `tickets board` starts it again after a reboot. On a Mac,
   offer `tickets autostart on` (the board starts at login, with a menu bar icon), and run

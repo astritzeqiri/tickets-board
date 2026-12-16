@@ -11,6 +11,7 @@
   tickets serve                               run the board in this terminal
   tickets watch [on|off|status]               the automatic check: once now, or every few minutes; the agent runs only on changes
   tickets connect [linear|azure|status]       sign the automatic check in to the MCP servers the agents use
+  tickets connect azure --token               save an Azure DevOps personal access token (asked for, not typed on the line)
   tickets disconnect linear|azure             forget that sign-in
   tickets autostart on|off|status             macOS: start the board at login, with a menu bar icon
   tickets doctor                              check what this machine has and lacks

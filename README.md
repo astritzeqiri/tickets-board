@@ -33,7 +33,7 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 | --- | --- |
 | Agents | Any agent that can read a file and run a shell command. Skills are installed for Claude Code, Codex, Cursor, Gemini CLI and OpenCode. |
 | Ticket tracker | Linear, through the agent's Linear connector or MCP server |
-| Pull requests | GitHub (`gh`), Azure DevOps (its MCP server) |
+| Pull requests | GitHub (`gh`), Azure DevOps (a personal access token, or its MCP server) |
 | Board's Refresh button | Claude Code and Codex built in; any other agent by giving its command line |
 | System | macOS or Linux, Python 3.8 or newer, git |
 
@@ -256,39 +256,45 @@ You don't have to wait for the next check:
 | --- | --- | --- |
 | Git | The repositories on this machine | Nothing |
 | GitHub | The `gh` command | `gh auth login` |
-| Azure DevOps | Its MCP server, the one your agent uses | Press **Connect** in Settings |
+| Azure DevOps | A personal access token saved on this machine | Paste it in Settings |
 | Linear | Its MCP server, the one your agent uses | Press **Connect** in Settings |
 
-**Connect** signs the check in to the same MCP servers the agents use. MCP is only a way
+**Linear: Connect** signs the check in to the same MCP server the agents use, and opens
+its approval page in your browser. The board asks for read access only. MCP is only a way
 of calling a server, so plain code can do it: no agent or model takes part.
 
-- **Linear** opens its approval page in your browser. The board asks for read access only.
-- **Azure DevOps** starts the `@azure-devops/mcp` server with `npx`, so it needs Node.js.
-  The server signs in through your browser and remembers that only while it runs, so the
-  board keeps one running and every check uses it. Expect one sign-in tab each time the
-  board starts, not one at every check.
+**Azure DevOps: a personal access token.** Make one at
+`https://dev.azure.com/<organization>/_usersSettings/tokens` with the **Code (Read)**
+scope, for the organization your projects use, and paste it in the Azure DevOps row of
+Settings. The board tries it against each organization before keeping it, and reads the
+pull requests with it from then on: no server to keep running, and no sign-in tab. When it
+expires, the check says so and the row asks for a new one.
 
-The same from a terminal, with the board running:
+The same from a terminal. The token is asked for, so it never lands in your shell history:
+
+```bash
+tickets connect azure --token
+```
 
 ```bash
 tickets connect linear
 ```
 
-```bash
-tickets connect azure
-```
-
 `tickets connect` alone says what is connected, and `tickets disconnect linear` or
-`tickets disconnect azure` forgets a sign-in. The Linear sign-in is kept in the macOS
-Keychain (item `tickets-board-mcp-linear`), or elsewhere in
-`~/.config/tickets-board/connections.json`, readable by you only.
+`tickets disconnect azure` forgets a sign-in or the token. Both are kept in the macOS
+Keychain (items `tickets-board-mcp-linear` and `tickets-board-mcp-azure-pat`), or elsewhere
+in `~/.config/tickets-board/connections.json`, readable by you only.
+
+`tickets connect azure` without `--token` signs in through the `@azure-devops/mcp` server
+instead. That server forgets its sign-in when it stops, so the board keeps one running and
+asks for a sign-in each time the board starts; the token is the steadier way.
 
 Without MCP, each source has another way in, and the check uses it when it is there:
 
 - **Linear:** a personal API key in `LINEAR_API_KEY`, in the Keychain item
   `tickets-board-linear`, or in `~/.config/tickets-board/linear-key`. Create and save it
   yourself; do not give it to your agent.
-- **Azure DevOps:** `az login`, or a token in `AZURE_DEVOPS_PAT`.
+- **Azure DevOps:** a token in `AZURE_DEVOPS_PAT` (used before a saved one), or `az login`.
 
 - `tickets watch status` says which sources this machine can read, and when each project
   was last checked.
@@ -350,7 +356,8 @@ about 750,000 tokens read to one call and about 10,000.
 `examples/` has a starting file for Claude Code, Codex and a custom command.
 
 **What the run may do.** A lean run has no tools at all: it can only answer. When code
-cannot read a source, Refresh falls back to a full run that time. In a full run with Claude
+cannot read a source, Refresh stops and names it, rather than run the agent on half the
+facts; a full run happens only with `refresh_mode: full`. In a full run with Claude
 Code the agent gets an allowlist: read files, run `tickets`
 and read-only `gh`, read Linear and Azure DevOps, and write only its own run file. Anything
 else is refused, and the log shows what was refused. With Codex it runs in the

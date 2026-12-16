@@ -896,7 +896,11 @@ def work(project, job):
         why = work_lean(project, job, config)
         if why is None:
             return
-        note(job, "output", "Code could not gather everything (%s), so the agent gathers by itself this time." % why)
+        # The full run would gather everything with the agent's own tools: many times the tokens. It runs only
+        # when asked for, with refresh_mode "full"; otherwise the refresh stops and says what to fix.
+        job.update(status="failed", finished=now(),
+                   error="Could not read everything (%s), so nothing was asked or saved. Fix it in Settings, then Refresh again." % why)
+        return
     work_full(project, job, config)
 
 
@@ -1270,9 +1274,17 @@ def check_everything():
         threading.Thread(target=watch_once, args=(project,), daemon=True).start()
 
 
-def connect(source):
+def connect(source, token=None):
     import mcp
     import watch
+    if source == "azure" and token is not None:
+        try:
+            watch.azure_save_token(token)
+        except watch.Unreadable as error:
+            raise ValueError(str(error))
+        mcp.TRYING.pop("azure", None)
+        threading.Thread(target=check_everything, daemon=True).start()
+        return {"connected": True}
     if source == "linear":
         return {"open": mcp.start_sign_in("linear", mcp.LINEAR_URL, CALLBACK)}
     if source == "azure":
@@ -1301,6 +1313,7 @@ def disconnect(source):
     elif source == "azure":
         for organization in watch.azure_organizations():
             mcp.azure_mark(organization, False)
+        watch.azure_forget_token()
         mcp.TRYING.pop("azure", None)
     else:
         raise ValueError("disconnect linear or azure")
@@ -1408,7 +1421,9 @@ class Board(BaseHTTPRequestHandler):
             if path in ("/api/connect", "/api/disconnect"):
                 import mcp
                 try:
-                    return self.send(200, (connect if path == "/api/connect" else disconnect)(body.get("source")))
+                    if path == "/api/connect":
+                        return self.send(200, connect(body.get("source"), body.get("token") if isinstance(body.get("token"), str) else None))
+                    return self.send(200, disconnect(body.get("source")))
                 except mcp.Failed as error:
                     return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/refresh":

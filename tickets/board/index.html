@@ -934,6 +934,13 @@ function Watch({ project, setError }) {
       await load();
     } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
   };
+  // A personal access token is checked by the board before it is kept, and never shown again.
+  const [token, setToken] = useState("");
+  const saveToken = async () => {
+    setError("");
+    try { await api("/api/connect", { source: "azure", token }); setToken(""); await load(); }
+    catch (problem) { setError(String(problem.message || problem)); }
+  };
   const disconnect = async (source) => {
     setError("");
     try { await api("/api/disconnect", { source }); await load(); }
@@ -969,11 +976,16 @@ function Watch({ project, setError }) {
       </div>
       ${Object.entries(data.ready || {}).map(([key, one]) => html`<div class="set" key=${key}>
         <span class="name">${names[key] || key}</span>
-        <span>${one.ready ? "Ready" : html`<span class="stale">${one.connect ? "Not connected" : "Not set up"}</span>`}
+        <span>${one.ready ? "Ready" : html`<span class="stale">${one.connect || one.token ? "Not connected" : "Not set up"}</span>`}
           ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
           ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
-          ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}</span>
-        <span class=${"hint" + (one.ready || one.connect ? "" : " path")}>${one.how}</span>
+          ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
+          ${one.token === "saved" && html` <button onClick=${() => disconnect(key)}>Forget the token</button>`}
+          ${one.token === "offer" && html` <input class="field" type="password" autocomplete="off" aria-label="Azure DevOps personal access token"
+            placeholder="Personal access token" value=${token} onInput=${(event) => setToken(event.target.value)}
+            onKeyDown=${(event) => event.key === "Enter" && token && saveToken()} />
+            ${token && html` <button onClick=${saveToken}>Save</button>`}`}</span>
+        <span class=${"hint" + (one.ready || one.connect || one.token ? "" : " path")}>${one.how}</span>
       </div>`)}
       ${data.checked_at && html`<div class="set">
         <span class="name">Last check</span>

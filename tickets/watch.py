@@ -25,6 +25,7 @@ The rules in `judge()` are what code makes of the facts. They give the agent a f
 reading, fill in what needs no judgement, and stand in when the agent leaves a ticket out.
 """
 import base64
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -118,7 +119,10 @@ def call(url, headers=None, body=None, timeout=20):
     except urllib.error.HTTPError as error:
         detail = error.read(300).decode("utf-8", "replace").strip().replace("\n", " ")
         raise Unreadable("answered %d %s" % (error.code, detail[:160]))
-    except (urllib.error.URLError, OSError, ValueError) as error:
+    except ValueError:
+        # Azure DevOps answers a refused or expired token with a sign-in page, not an error.
+        raise Unreadable("answered with a page instead of data: the sign-in was most likely refused or has expired")
+    except (urllib.error.URLError, OSError) as error:
         raise Unreadable("could not be reached (%s)" % getattr(error, "reason", error))
 
 
@@ -394,14 +398,61 @@ def chat_tickets(project):
 AZURE_TOKEN = {"value": None, "until": 0}
 
 
-def azure_auth():
+def azure_pat():
+    """A personal access token: from the environment, else the one saved with `tickets connect azure --token`."""
     pat = os.environ.get("AZURE_DEVOPS_PAT") or os.environ.get("AZURE_DEVOPS_EXT_PAT")
     if pat:
-        return {"Authorization": "Basic " + base64.b64encode((":" + pat.strip()).encode()).decode()}
+        return pat.strip()
+    saved = mcp.stored(AZURE_PAT)
+    return (saved.get("token") or "").strip() or None if isinstance(saved, dict) else None
+
+
+AZURE_PAT = "azure-pat"     # the saved token's name, in the Keychain or connections.json
+
+
+def azure_token_auth(pat):
+    return {"Authorization": "Basic " + base64.b64encode((":" + pat).encode()).decode()}
+
+
+def azure_save_token(token):
+    """Check a personal access token against every organization the projects use, then save it.
+    The MCP sign-in is dropped: the check reads Azure DevOps with the token from now on."""
+    token = (token or "").strip()
+    if not token or len(token) > 1000 or any(char.isspace() for char in token):
+        raise Unreadable("that does not look like a personal access token")
+    organizations = azure_organizations()
+    if not organizations:
+        raise Unreadable("no project here keeps its pull requests in Azure DevOps")
+    for organization in organizations:
+        try:
+            call("https://dev.azure.com/%s/_apis/connectionData?api-version=7.1-preview" % urllib.parse.quote(organization),
+                 azure_token_auth(token))
+        except Unreadable as error:
+            raise Unreadable("%s did not accept it: %s. Make one for that organization with the Code (Read) scope" % (organization, error))
+    mcp.keep(AZURE_PAT, {"token": token})
+    for organization in organizations:
+        if mcp.azure_connected(organization):
+            mcp.azure_mark(organization, False)
+    AZURE_ME.clear()
+    return organizations
+
+
+def azure_forget_token():
+    mcp.forget(AZURE_PAT)
+    AZURE_ME.clear()
+
+
+AZURE_ME = {}       # organization -> the token's user id, read once
+
+
+def azure_auth():
+    pat = azure_pat()
+    if pat:
+        return azure_token_auth(pat)
     if AZURE_TOKEN["value"] and AZURE_TOKEN["until"] > time.time():
         return {"Authorization": "Bearer " + AZURE_TOKEN["value"]}
     if not shutil.which("az"):
-        raise Unreadable("the `az` command is not installed, and AZURE_DEVOPS_PAT is not set")
+        raise Unreadable("no token saved: paste one in Settings, or run `tickets connect azure --token`")
     try:
         token = run(["az", "account", "get-access-token", "--resource", AZURE_RESOURCE,
                      "--query", "accessToken", "-o", "tsv"], timeout=40).strip()
@@ -500,7 +551,7 @@ def read_azure_mcp(server, organization, entry):
 
 
 def azure_by_mcp(organization):
-    return bool(mcp.azure_connected(organization)) and not (os.environ.get("AZURE_DEVOPS_PAT") or os.environ.get("AZURE_DEVOPS_EXT_PAT"))
+    return bool(mcp.azure_connected(organization)) and not azure_pat()
 
 
 def read_azure(project):
@@ -520,20 +571,42 @@ def read_azure(project):
             continue
         try:
             auth = azure_auth()
-        except Unreadable:
-            raise Unreadable("not connected: press Connect in Settings, or run `tickets connect azure`")
+        except Unreadable as error:
+            raise Unreadable("not connected: %s" % error)
         base = "https://dev.azure.com/%s" % urllib.parse.quote(organization)
-        me = call(base + "/_apis/connectionData?api-version=7.1-preview", auth).get("authenticatedUser", {}).get("id")
+        if organization not in AZURE_ME:
+            AZURE_ME[organization] = call(base + "/_apis/connectionData?api-version=7.1-preview", auth).get("authenticatedUser", {}).get("id")
+        me = AZURE_ME[organization]
         repo = "%s/%s/_apis/git/repositories/%s" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]))
-        for status, top in (("active", 50), ("completed", 10)):
-            found = call("%s/pullrequests?searchCriteria.creatorId=%s&searchCriteria.status=%s&$top=%d&api-version=7.1"
-                         % (repo, me, status, top), auth).get("value") or []
-            for one in found:
+
+        def fetch(url):
+            try:
+                return call(url, auth)
+            except Unreadable as error:
+                return error
+        # Every request of a stage goes out at once: both lists, then each open pull request's threads.
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            lists = list(pool.map(fetch, ["%s/pullrequests?searchCriteria.creatorId=%s&searchCriteria.status=%s&$top=%d&api-version=7.1"
+                                          % (repo, me, status, top) for status, top in (("active", 50), ("completed", 10))]))
+            for one in lists:
+                if isinstance(one, Exception):
+                    raise one
+            active = [one["pullRequestId"] for one in lists[0].get("value") or []]
+            listed_threads = dict(zip(active, pool.map(fetch, ["%s/pullRequests/%d/threads?api-version=7.1" % (repo, number) for number in active])))
+        for status, got in zip(("active", "completed"), lists):
+            for one in got.get("value") or []:
                 number = one["pullRequestId"]
                 threads, said = None, []
                 if status == "active":
-                    listed = call("%s/pullRequests/%d/threads?api-version=7.1" % (repo, number), auth).get("value") or []
-                    said = open_threads(listed)
+                    listed = listed_threads[number]
+                    seen = AZURE_SEEN.get((organization, number))
+                    if isinstance(listed, Exception):
+                        if not seen:
+                            raise listed
+                        said = seen["said"]      # one pull request's threads failed: what was last read stands in
+                    else:
+                        said = open_threads(listed.get("value") or [])
+                        AZURE_SEEN[(organization, number)] = {"said": said, "reviewers": None, "conflicts": None}
                     threads = len(said)
                 prs.append({
                     "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
@@ -1512,6 +1585,8 @@ def readiness():
     trying = mcp.TRYING.get("azure") or {}
     if os.environ.get("AZURE_DEVOPS_PAT") or os.environ.get("AZURE_DEVOPS_EXT_PAT"):
         rows["azure"] = {"ready": True, "how": "a token in AZURE_DEVOPS_PAT"}
+    elif azure_pat():
+        rows["azure"] = {"ready": True, "how": "a personal access token saved on this machine", "token": "saved"}
     elif not organizations:
         rows["azure"] = {"ready": False, "how": "no project here keeps its pull requests in Azure DevOps"}
     elif all(mcp.azure_connected(one) for one in organizations):
@@ -1521,10 +1596,9 @@ def readiness():
             azure_auth()
             rows["azure"] = {"ready": True, "how": "the az command", "connect": "offer"}
         except Unreadable:
-            node = bool(shutil.which("npx"))
-            rows["azure"] = {"ready": False, "connect": "offer" if node else None,
-                             "how": "Connect starts its MCP server, which opens a sign-in in your browser each time the board starts" if node
-                             else "install Node.js (for npx) to connect it here, or run: az login"}
+            rows["azure"] = {"ready": False, "token": "offer",
+                             "how": "paste a personal access token with Code: Read, made at dev.azure.com/%s/_usersSettings/tokens"
+                                    % organizations[0]}
     if trying.get("state") == "connecting" and time.time() - trying.get("at", 0) < 300:
         rows["azure"].update(connect="connecting", how="waiting for the sign-in in your browser")
     elif trying.get("state") == "failed" and time.time() - trying.get("at", 0) < 120 and not rows["azure"]["ready"]:
