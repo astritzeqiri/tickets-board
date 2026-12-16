@@ -2,12 +2,14 @@
   "projects": {
     "acme": {
       "root": "~/code/acme",
+      "tracker": "linear",
       "ticket_prefixes": ["ABC", "OPS"],
       "azure_devops": [{"project": "Web", "repository": "api"}],
       "github_owners": ["acme-inc"],
       "deploy_branches": {
         "website": {"staging": "dev", "production": "main"}
-      }
+      },
+      "settings": {"watch": true, "judge": "agent"}
     }
   }
 }

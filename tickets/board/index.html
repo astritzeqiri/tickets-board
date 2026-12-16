@@ -139,6 +139,53 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .col h2 span + span { color: var(--dim); font-weight: 400; }
 .empty { color: var(--dim); font-size: 13px; padding: 6px 0; }
 
+/* The main page: one tile per project, with how its tickets stand in the last check. */
+h1 a { color: inherit; }
+h1 a:hover { text-decoration: none; opacity: .75; }
+.home-title { margin: 4px 0 18px; }
+.home-title h2 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+.home-title p { margin: 2px 0 0; color: var(--dim); }
+.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.project { --h: 210; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--text); overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04); transition: border-color .15s, box-shadow .15s, transform .15s; }
+.project:hover { text-decoration: none; border-color: var(--edge); box-shadow: 0 6px 20px rgba(0, 0, 0, .08); transform: translateY(-1px); }
+.project:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .project, .project:hover { transition: none; transform: none; } }
+.project .top { display: flex; align-items: center; gap: 12px; padding: 16px 18px 0; }
+.monogram { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex: none; font-size: 17px; font-weight: 650; text-transform: uppercase;
+  background: hsl(var(--h) 65% 92%); color: hsl(var(--h) 55% 32%); }
+@media (prefers-color-scheme: dark) { .monogram { background: hsl(var(--h) 35% 22%); color: hsl(var(--h) 70% 80%); } }
+.project .who { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.project .name { font-size: 16px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project .tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.prefixes > span:not(.sources) { font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip); color: var(--dim); border-radius: 5px; padding: 0 6px; }
+.project .sources { display: inline-flex; gap: 6px; margin-left: 4px; color: var(--dim); }
+.project .sources .mark { margin: 0; width: 13px; height: 13px; }
+.project .when { align-self: flex-start; color: var(--dim); font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding-top: 2px; }
+.project .when .spin { width: 10px; height: 10px; border-width: 1.5px; }
+.project .when.stale { color: var(--warn); }
+.project .body { padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.tally { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+.tally div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0 12px; border-left: 1px solid var(--line); }
+.tally div:first-child { padding-left: 0; border-left: 0; }
+.tally dd { order: -1; margin: 0; font-size: 26px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tally dt { color: var(--dim); font-size: 12px; line-height: 1.2; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tally dt::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
+.tally .mine:not(.zero) dd { color: var(--accent); }
+.tally .zero dd { color: var(--dim); opacity: .5; font-weight: 500; }
+.project .mine { --c: var(--accent); } .project .theirs { --c: var(--warn); } .project .not_started { --c: var(--edge); } .project .done { --c: var(--good); }
+.share { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--chip); }
+.share span { background: var(--c); min-width: 3px; }
+.project .foot { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding: 10px 18px; border-top: 1px solid var(--line); background: var(--hover); font-size: 12px; color: var(--dim); min-height: 40px; }
+.project .foot .ok { color: var(--good); }
+.project .foot .warn { color: var(--warn); }
+.project .foot .bad { color: var(--danger); }
+.project .foot .open { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--text); font-weight: 500; opacity: .6; transition: opacity .15s; }
+.project:hover .foot .open { opacity: 1; }
+.project.never { border-style: dashed; box-shadow: none; }
+.project.never .body { justify-content: center; align-items: flex-start; color: var(--dim); }
+.project.never .body b { color: var(--text); font-weight: 500; }
+
 /* Every ticket is its own block, with its sub-issues inside it. "Your move" blocks are outlined and
    larger; the other columns' blocks are a quiet tint with space between them, so the eye lands left first. */
 .card { background: var(--card); border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
@@ -268,6 +315,7 @@ select, input.search, .field { border-color: var(--edge); }
 .check { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; cursor: pointer; }
 .check input { accent-color: var(--accent); margin: 0; translate: 0 1px; }
 .check.off { color: var(--dim); cursor: default; }
+.tokens { display: inline-flex; flex-wrap: wrap; gap: 6px; vertical-align: middle; }
 .savebar { display: flex; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 button:disabled { opacity: .45; cursor: default; }
 button:disabled:hover { border-color: var(--line); }
@@ -362,11 +410,12 @@ const MARKS = {
  "linear": "M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z",
  "github": "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
  "claude": "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z",
+ "jira": "M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z",
  "azure": "M0 8.877L2.247 5.91l8.405-3.416V.022l7.37 5.393L2.966 8.338v8.225L0 15.707zm24-4.45v14.651l-5.753 4.9-9.303-3.057v3.056l-5.978-7.416 15.057 1.798V5.415z",
  "codex": "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z",
  "cursor": "M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"
 };
-const MARK_NAMES = { linear: "Linear", github: "GitHub", claude: "Claude", azure: "Azure DevOps", codex: "Codex", cursor: "Cursor" };
+const MARK_NAMES = { linear: "Linear", jira: "Jira", github: "GitHub", claude: "Claude", azure: "Azure DevOps", codex: "Codex", cursor: "Cursor" };
 function markOf(url) {
   if (typeof url !== "string") return null;
   if (url.startsWith("claude://")) return "claude";
@@ -375,6 +424,7 @@ function markOf(url) {
   try { host = new URL(url).hostname; } catch (problem) { return null; }
   if (host === "linear.app" || host.endsWith(".linear.app")) return "linear";
   if (host === "github.com" || host.endsWith(".github.com")) return "github";
+  if (host.endsWith(".atlassian.net") || host.endsWith(".jira.com")) return "jira";
   if (host === "dev.azure.com" || host.endsWith(".visualstudio.com")) return "azure";
   return null;
 }
@@ -391,10 +441,10 @@ const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.
   clock: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 5v3.2l2 1.3" };
 const Icon = ({ name, cls }) => html`<svg class=${"ico" + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
-// A ticket id that links to Linear goes without the Linear mark: nearly every id does, so the mark would only
+// A ticket id that links to its tracker (Linear or Jira) goes without the tracker's mark: nearly every id does, so the mark would only
 // repeat. An id that goes somewhere else keeps its mark, and so does every other link.
 const Link = ({ url, children, cls }) => (safe(url)
-  ? html`<a class=${cls} href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${!(cls === "id" && markOf(url) === "linear") && html`<${Mark} url=${url} />`}${children}</a>`
+  ? html`<a class=${cls} href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${!(cls === "id" && (markOf(url) === "linear" || markOf(url) === "jira")) && html`<${Mark} url=${url} />`}${children}</a>`
   : html`<span class=${cls}>${children}</span>`);
 // A ticket's mismatches as one warning mark; what they say is in its title and in the ticket's details.
 function Flag({ flags }) {
@@ -428,6 +478,8 @@ function since(iso, nowIso) {
 }
 const PRIORITY = { urgent: 0, high: 1, medium: 2, low: 3 };
 const Filter = React.createContext({ repo: "", setRepo: () => {} });
+// The name of the tracker the open project reads, for the words on its cards: Linear unless it reads Jira.
+const Tracker = React.createContext("Linear");
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
 async function api(path, body) {
   let response;
@@ -734,10 +786,11 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const dot = changed && html`<span class="dot" role="img" aria-label="Changed since you last looked" title="Changed since you last looked"></span>`;
   const familyFlags = [...flags, ...family.flatMap(([, , kidFlags]) => kidFlags)];
   const bySubs = reasonOf(ticket) === "subissues" && family.length > 0;
-  // A ticket on the board for its chat, that Linear gives to someone else or to nobody.
+  // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
+  const tracker = React.useContext(Tracker);
   const notMine = ticket.by_chat && html`<span class="reason notmine" title=${ticket.owner && ticket.owner !== "unassigned"
-    ? "Linear assigns it to " + ticket.owner + ". It is here because a chat of yours is about it."
-    : "Nobody is assigned in Linear. It is here because a chat of yours is about it."}>Not assigned to you</span>`;
+    ? tracker + " assigns it to " + ticket.owner + ". It is here because a chat of yours is about it."
+    : "Nobody is assigned in " + tracker + ". It is here because a chat of yours is about it."}>Not assigned to you</span>`;
   const facts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
     ${!sub && notMine}
@@ -796,7 +849,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
           <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
         </div>`)}
       </div>`}
-      <div class="dim">${[sub ? stage : null, ticket.linear_status && "Linear: " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null,
+      <div class="dim">${[sub ? stage : null, ticket.linear_status && tracker + ": " + ticket.linear_status, ticket.mine === false ? ticket.owner || "not yours" : null,
         ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat" : null, ticket.branch].filter(Boolean).join(" · ")}</div>
       ${((ticket.links || []).length > 0 || chats.length > 0) && html`<div class="links">
         ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
@@ -963,29 +1016,27 @@ function Checked({ state, checking, checkNow }) {
     ${watch.on && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${running ? (ticket ? "Rechecking " + ticket + "…" : "Checking…") : at ? "Checked " + since(at, state.now) : "Not checked yet"}
   </span>
   ${!running && html`<button class="small plain" onClick=${() => checkNow()}
-    title="Read Linear, the pull requests and git now. Free; the agent runs only for tickets that changed.">Check now</button>`}`;
+    title="Read the tracker, the pull requests and git now. Free; the agent runs only for tickets that changed.">Check now</button>`}`;
 }
 
-// The automatic check on the Settings page: on or off, how often, and which sources this machine can read.
-function Watch({ project, setError }) {
+// Settings come in two places. The one for all projects, reached from the main page, holds the accounts this
+// machine signs in to and the defaults. A project's Settings tab holds what that project reads, and any default
+// it changes for itself; a value it does not change follows the one for all projects.
+const SOURCE_NAMES = { linear: "Linear", jira: "Jira", azure: "Azure DevOps", github: "GitHub", git: "Git" };
+const setRow = (name, value, hint) => html`<div class="set" key=${name}><span class="name">${name}</span><span>${value}</span>${hint && html`<span class="hint">${hint}</span>`}</div>`;
+
+// Each source and what this machine reads it with. With a project, only the sources that project reads.
+// Connect signs the check in to the same MCP server the agents use. Linear opens its approval page in a
+// new tab; Azure DevOps opens its own sign-in tab, once each time the board starts. The page then waits for it to land.
+function Accounts({ project, setError, children }) {
   const [data, setData] = useState(null);
-  const [minutes, setMinutes] = useState("5");
-  const load = () => api("/api/watch?project=" + project)
-    .then((next) => { setData(next); setMinutes(String(next.every_minutes)); })
-    .catch((problem) => setError(String(problem.message || problem)));
+  const query = project ? "?project=" + project : "";
+  const load = () => api("/api/watch" + query).then(setData).catch((problem) => setError(String(problem.message || problem)));
   useEffect(() => { load(); }, [project]);
-  const set = async (body) => {
-    setError("");
-    try { await api("/api/settings", { project, ...body }); await load(); }
-    catch (problem) { setError(String(problem.message || problem)); }
-  };
-  const names = { linear: "Linear", azure: "Azure DevOps", github: "GitHub", git: "Git" };
-  // Connect signs the check in to the same MCP server the agents use. Linear opens its approval page in a
-  // new tab; Azure DevOps opens its own sign-in tab, once each time the board starts. The page then waits for it to land.
   const [waiting, setWaiting] = useState("");
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => api("/api/watch?project=" + project).then((next) => {
+    const timer = setInterval(() => api("/api/watch" + query).then((next) => {
       setData(next);
       const one = (next.ready || {})[waiting] || {};
       if (one.connect === "connected" || (waiting === "azure" && one.connect !== "connecting")) setWaiting("");
@@ -1005,89 +1056,96 @@ function Watch({ project, setError }) {
       await load();
     } catch (problem) { if (tab) tab.close(); setError(String(problem.message || problem)); }
   };
-  // A personal access token is checked by the board before it is kept, and never shown again.
-  const [token, setToken] = useState("");
-  const saveToken = async () => {
+  // A token is checked by the board before it is kept, and never shown again. Each row keeps what is typed in it:
+  // Azure DevOps a personal access token, a Jira site an Atlassian email and an API token.
+  const [typed, setTyped] = useState({});
+  const type = (key, field, value) => setTyped({ ...typed, [key]: { ...(typed[key] || {}), [field]: value } });
+  const saveToken = async (key, one) => {
     setError("");
-    try { await api("/api/connect", { source: "azure", token }); setToken(""); await load(); }
+    const given = typed[key] || {};
+    const body = one.site ? { source: "jira", site: one.site, email: given.email || "", token: given.token || "" } : { source: "azure", token: given.token || "" };
+    try { await api("/api/connect", body); setTyped({ ...typed, [key]: {} }); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
-  const disconnect = async (source) => {
+  const disconnect = async (source, site) => {
     setError("");
-    try { await api("/api/disconnect", { source }); await load(); }
+    try { await api("/api/disconnect", site ? { source, site } : { source }); await load(); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
-  return html`<section>
-    <h2>Automatic check</h2>
-    <p class="lede">Every few minutes, and as soon as a branch or plan changes on this machine, code reads Linear, the pull requests and git. Rules then judge each ticket, or the agent below judges the ones that changed. It only reads.</p>
-    ${!data ? html`<p class="dim">Loading…</p>` : html`
-      <div class="set">
-        <span class="name">Automatic check</span>
-        <div class="tabs" role="radiogroup" aria-label="Automatic check" style=${{ justifySelf: "start" }}>
-          <button role="radio" aria-checked=${data.on} class=${data.on ? "on" : ""} onClick=${() => !data.on && set({ watch: true })}>On</button>
-          <button role="radio" aria-checked=${!data.on} class=${!data.on ? "on" : ""} onClick=${() => data.on && set({ watch: false })}>Off</button>
-        </div>
-        <span class="hint">When it is off, the board changes only when you press Refresh.</span>
-      </div>
-      <div class="set">
-        <span class="name">Judge with</span>
-        <div class="tabs" role="radiogroup" aria-label="Judge with" style=${{ justifySelf: "start" }}>
-          <button role="radio" aria-checked=${data.judge === "rules"} class=${data.judge === "rules" ? "on" : ""} onClick=${() => data.judge !== "rules" && set({ judge: "rules" })}>Rules</button>
-          <button role="radio" aria-checked=${data.judge === "agent"} class=${data.judge === "agent" ? "on" : ""} onClick=${() => data.judge !== "agent" && set({ judge: "agent" })}>Agent</button>
-        </div>
-        <span class="hint">${data.judge === "rules"
-          ? "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh, and Recheck with the agent, still ask the agent."
-          : "A ticket with a new comment or review thread goes to the agent; the rest are judged by rule. Costs tokens only when there is something to read."}</span>
-      </div>
-      <div class="set">
-        <label class="name" for="set-watch-minutes">Every</label>
-        <span><input id="set-watch-minutes" class="field short" type="number" min="1" max="720" value=${minutes}
-          onInput=${(event) => setMinutes(event.target.value)} /> minutes
-          ${Number(minutes) !== data.every_minutes && html` <button onClick=${() => set({ watch_minutes: Number(minutes) })}>Save</button>`}</span>
-      </div>
-      ${Object.entries(data.ready || {}).map(([key, one]) => html`<div class="set" key=${key}>
-        <span class="name">${names[key] || key}</span>
-        <span>${one.ready ? "Ready" : html`<span class="stale">${one.connect || one.token ? "Not connected" : "Not set up"}</span>`}
-          ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
-          ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
-          ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
-          ${one.token === "saved" && html` <button onClick=${() => disconnect(key)}>Forget the token</button>`}
-          ${one.token === "offer" && html` <input class="field" type="password" autocomplete="off" aria-label="Azure DevOps personal access token"
-            placeholder="Personal access token" value=${token} onInput=${(event) => setToken(event.target.value)}
-            onKeyDown=${(event) => event.key === "Enter" && token && saveToken()} />
-            ${token && html` <button onClick=${saveToken}>Save</button>`}`}</span>
-        <span class=${"hint" + (one.ready || one.connect || one.token ? "" : " path")}>${one.how}</span>
-      </div>`)}
-      ${data.checked_at && html`<div class="set">
-        <span class="name">Last check</span>
-        <span>${since(data.checked_at, new Date().toISOString())}${data.waiting ? html` · <span class="stale">${data.waiting}, so it waits</span>`
-          : data.agent === "waiting" ? html` · <span class="stale">the agent failed on ${data.changed.join(", ")}; it is tried again in half an hour</span>`
-          : data.error ? html` · <span class="stale">failed: ${data.error}</span>`
-          : data.changed.length ? " · changed: " + data.changed.join(", ") + (data.agent ? " · agent " + data.agent : "") : " · nothing changed"}</span>
-      </div>`}`}
-  </section>`;
+  if (!data) return html`<p class="dim">Loading…</p>`;
+  const rows = Object.entries(data.ready || {}).flatMap(([key, one]) => (one.sites
+    ? one.sites.map((site) => [key + ":" + site.site, key, site, (SOURCE_NAMES[key] || key) + " · " + site.site])
+    : [[key, key, one, (SOURCE_NAMES[key] || key) + (one.site && key === "jira" ? " · " + one.site : "")]]));
+  return html`${rows.map(([id, key, one, label]) => {
+      const given = typed[id] || {};
+      const ready = one.email ? given.email && given.token : given.token;
+      return html`<div class="set" key=${id}>
+      <span class="name">${label}</span>
+      <span>${one.ready ? "Ready" : html`<span class="stale">${one.connect || one.token ? "Not connected" : "Not set up"}</span>`}
+        ${one.connect === "offer" && waiting !== key && html` <button onClick=${() => connect(key)}>${one.ready ? "Connect its MCP server" : "Connect"}</button>`}
+        ${(one.connect === "connecting" || (waiting === key && one.connect !== "connected")) && html` <span class="dim">Waiting for the sign-in…</span>`}
+        ${one.connect === "connected" && html` <button onClick=${() => disconnect(key)}>Disconnect</button>`}
+        ${one.token === "saved" && html` <button onClick=${() => disconnect(key, one.site)}>Forget the token</button>`}
+        ${one.token === "offer" && html`<span class="tokens">
+          ${one.email && html`<input class="field" type="email" autocomplete="off" aria-label=${"Atlassian email for " + one.site}
+            placeholder="Atlassian email" value=${given.email || ""} onInput=${(event) => type(id, "email", event.target.value)} />`}
+          <input class="field" type="password" autocomplete="off" aria-label=${one.email ? "Jira API token for " + one.site : "Azure DevOps personal access token"}
+            placeholder=${one.email ? "API token" : "Personal access token"} value=${given.token || ""} onInput=${(event) => type(id, "token", event.target.value)}
+            onKeyDown=${(event) => event.key === "Enter" && ready && saveToken(id, one)} />
+          ${ready && html`<button onClick=${() => saveToken(id, one)}>Save</button>`}</span>`}</span>
+      <span class=${"hint" + (one.ready || one.connect || one.token ? "" : " path")}>${one.how}</span>
+    </div>`;
+    })}
+    ${project && data.checked_at && html`<div class="set">
+      <span class="name">Last check</span>
+      <span>${since(data.checked_at, new Date().toISOString())}${data.waiting ? html` · <span class="stale">${data.waiting}, so it waits</span>`
+        : data.agent === "waiting" ? html` · <span class="stale">the agent failed on ${data.changed.join(", ")}; it is tried again in half an hour</span>`
+        : data.error ? html` · <span class="stale">failed: ${data.error}</span>`
+        : data.changed.length ? " · changed: " + data.changed.join(", ") + (data.agent ? " · agent " + data.agent : "") : " · nothing changed"}</span>
+    </div>`}
+    ${children}`;
 }
 
-// What the Refresh runs, what the New chat menu offers, and where everything is kept. The page changes
-// only values that are safe to change from a browser; the rest is shown, and edited in board.json.
-function Settings({ project, setError }) {
+// A two-way switch that saves when it is pressed.
+const Switch = ({ label, value, options, onPick }) => html`<div class="tabs" role="radiogroup" aria-label=${label} style=${{ justifySelf: "start" }}>
+  ${options.map(([key, text]) => html`<button key=${String(key)} role="radio" aria-checked=${value === key} class=${value === key ? "on" : ""}
+    onClick=${() => value !== key && onPick(key)}>${text}</button>`)}
+</div>`;
+const JUDGE_HINT = {
+  rules: "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh, and Recheck with the agent, still ask the agent.",
+  agent: "A ticket with a new comment or review thread goes to the agent; the rest are judged by rule. Costs tokens only when there is something to read.",
+};
+const MODE_LABEL = { lean: "Code gathers, the agent judges", full: "The agent gathers by itself" };
+const MODE_HINT = {
+  lean: "The agent starts with no tools and gets one page of facts. It uses far fewer tokens. If code cannot read a source, the agent gathers by itself that time.",
+  full: "The agent runs the whole ticket check with its own tools. It can look anything up, and uses many more tokens.",
+};
+const SCOPE_LABEL = { all: "Every ticket", changed: "Only tickets that changed" };
+const effortName = (one) => (one ? one[0].toUpperCase() + one.slice(1) : "The agent's default");
+
+// The settings page for all projects, at the board's address with ?settings.
+function GlobalSettings() {
+  const [error, setError] = useState("");
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
+  const [minutes, setMinutes] = useState("2");
   const [note, setNote] = useState("");
   const take = (next) => {
     setData(next);
+    setMinutes(String(next.watch.every_minutes));
     setForm({ model: next.refresh.model, effort: next.refresh.effort, minutes: String(next.refresh.timeout_minutes),
       mode: next.refresh.mode, scope: next.refresh.scope,
       auto: next.chats.new_chat === null, picked: next.chats.starters.filter((one) => one.shown).map((one) => one.id) });
   };
-  useEffect(() => { api("/api/settings?project=" + project).then(take).catch((problem) => setError(String(problem.message || problem))); }, [project]);
-  if (!data || !form) return html`<p class="dim">Loading…</p>`;
-  const run = data.refresh;
+  useEffect(() => { api("/api/settings").then(take).catch((problem) => setError(String(problem.message || problem))); }, []);
   const send = async (body, done) => {
     setError("");
-    try { take(await api("/api/settings", { project, ...body })); setNote(done); setTimeout(() => setNote(""), 2500); }
+    try { take(await api("/api/settings", body)); setNote(done); setTimeout(() => setNote(""), 2500); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
+  const header = html`<header><h1><a href="/" title="All projects">Tickets</a></h1><span class="dim">Settings for all projects</span></header>`;
+  if (!data || !form) return html`${header}<main>${error ? html`<p class="error" role="alert">${error}</p>` : html`<p class="dim">Loading…</p>`}</main>`;
+  const run = data.refresh;
   const changed = form.model !== run.model || form.effort !== run.effort || Number(form.minutes) !== run.timeout_minutes
     || form.mode !== run.mode || form.scope !== run.scope
     || form.auto !== (data.chats.new_chat === null)
@@ -1096,11 +1154,39 @@ function Settings({ project, setError }) {
     refresh_mode: form.mode, refresh_scope: form.scope,
     new_chat: form.auto ? null : data.chats.starters.map((one) => one.id).filter((id) => form.picked.includes(id)) }, "Saved");
   const pick = (id) => setForm({ ...form, picked: form.picked.includes(id) ? form.picked.filter((one) => one !== id) : [...form.picked, id] });
-  const last = run.last || {};
-  const row = (name, value, hint) => html`<div class="set"><span class="name">${name}</span><span>${value}</span>${hint && html`<span class="hint">${hint}</span>`}</div>`;
-  const sources = Object.entries(data.chats.sources || {});
-  return html`<div class="settings">
-    <${Watch} project=${project} setError=${setError} />
+  const own = (key) => data.projects.filter((one) => one.own && key in one.own).map((one) => one.name);
+  const differs = (key) => (own(key).length ? html`<span class="hint">${own(key).join(", ")} ${own(key).length === 1 ? "sets its own" : "set their own"}.</span>` : null);
+  return html`${header}<main>
+    ${error && html`<p class="error" role="alert">${error}</p>`}
+    <div class="settings">
+    <section>
+      <h2>Accounts</h2>
+      <p class="lede">What this machine signs in to, once for every project. Each project reads only the sources it lists in its own Settings tab.</p>
+      <${Accounts} setError=${setError} />
+    </section>
+
+    <section>
+      <h2>Automatic check</h2>
+      <p class="lede">Every few minutes, and as soon as a branch or plan changes on this machine, code reads the tracker, the pull requests and git. Rules then judge each ticket, or the agent judges the ones that changed. It only reads. These are the defaults; a project can change them in its own Settings tab.</p>
+      <div class="set">
+        <span class="name">Automatic check</span>
+        <${Switch} label="Automatic check" value=${data.watch.on} options=${[[true, "On"], [false, "Off"]]} onPick=${(on) => send({ watch: on }, on ? "On" : "Off")} />
+        ${differs("watch") || html`<span class="hint">When it is off, a board changes only when you press Refresh.</span>`}
+      </div>
+      <div class="set">
+        <span class="name">Judge with</span>
+        <${Switch} label="Judge with" value=${data.watch.judge} options=${[["rules", "Rules"], ["agent", "Agent"]]} onPick=${(judge) => send({ judge }, "Saved")} />
+        <span class="hint">${JUDGE_HINT[data.watch.judge]}${own("judge").length ? " " + own("judge").join(", ") + " set their own." : ""}</span>
+      </div>
+      <div class="set">
+        <label class="name" for="set-watch-minutes">Every</label>
+        <span><input id="set-watch-minutes" class="field short" type="number" min="1" max="720" value=${minutes}
+          onInput=${(event) => setMinutes(event.target.value)} /> minutes
+          ${Number(minutes) !== data.watch.every_minutes && html` <button onClick=${() => send({ watch_minutes: Number(minutes) }, "Saved")}>Save</button>`}</span>
+        ${differs("watch_minutes")}
+      </div>
+    </section>
+
     <section>
       <h2>Refresh with an agent</h2>
       <p class="lede">The Refresh button asks this agent for a written check: it reads what comments mean and words each ticket's next step. Code gathers the facts first, so the agent only judges and writes. A small model at medium effort is enough for it.</p>
@@ -1113,34 +1199,31 @@ function Settings({ project, setError }) {
                 class=${one.id === run.agent ? "on" : ""} title=${one.installed ? "" : one.label + " is not installed on this machine"}
                 onClick=${() => one.id !== run.agent && send({ agent: one.id }, "Now using " + one.label)}>${one.label}</button>`)}
             </div>`}
-        <span class="hint">Each agent keeps its own model, effort, program and profile, so switching back restores them.</span>
+        <span class="hint">Each agent keeps its own model, effort, program and profile, so switching back restores them.${own("agent").length ? " " + own("agent").join(", ") + " pick their own." : ""}</span>
       </div>
       <div class="set">
         <label class="name" for="set-model">Model</label>
         <input id="set-model" class="field" value=${form.model} placeholder="The agent's default" spellcheck="false" autocomplete="off"
           onInput=${(event) => setForm({ ...form, model: event.target.value })} />
+        ${differs("model")}
       </div>
       <div class="set">
         <label class="name" for="set-effort">Effort</label>
         <select id="set-effort" class="field" value=${form.effort} onChange=${(event) => setForm({ ...form, effort: event.target.value })}>
-          ${run.efforts.map((one) => html`<option key=${one} value=${one}>${one ? one[0].toUpperCase() + one.slice(1) : "The agent's default"}</option>`)}
+          ${run.efforts.map((one) => html`<option key=${one} value=${one}>${effortName(one)}</option>`)}
         </select>
       </div>
       <div class="set">
         <label class="name" for="set-mode">Who gathers</label>
         <select id="set-mode" class="field" value=${form.mode} onChange=${(event) => setForm({ ...form, mode: event.target.value })}>
-          <option value="lean">Code gathers, the agent judges</option>
-          <option value="full">The agent gathers by itself</option>
+          ${Object.entries(MODE_LABEL).map(([key, text]) => html`<option key=${key} value=${key}>${text}</option>`)}
         </select>
-        <span class="hint">${form.mode === "lean"
-          ? "The agent starts with no tools and gets one page of facts. It uses far fewer tokens. If code cannot read a source, the agent gathers by itself that time."
-          : "The agent runs the whole ticket check with its own tools. It can look anything up, and uses many more tokens."}</span>
+        <span class="hint">${MODE_HINT[form.mode]}</span>
       </div>
       ${form.mode === "lean" && html`<div class="set">
         <label class="name" for="set-scope">It writes</label>
         <select id="set-scope" class="field" value=${form.scope} onChange=${(event) => setForm({ ...form, scope: event.target.value })}>
-          <option value="all">Every ticket</option>
-          <option value="changed">Only tickets that changed</option>
+          ${Object.entries(SCOPE_LABEL).map(([key, text]) => html`<option key=${key} value=${key}>${text}</option>`)}
         </select>
         <span class="hint">${form.scope === "all" ? "Every ticket is judged and worded again on each refresh."
           : "Only tickets with a new comment or review thread go to the agent; the rest are judged by rule, and with nothing to read the agent is not run at all."}</span>
@@ -1150,11 +1233,10 @@ function Settings({ project, setError }) {
         <span><input id="set-minutes" class="field short" type="number" min="1" max="120" value=${form.minutes}
           onInput=${(event) => setForm({ ...form, minutes: event.target.value })} /> minutes</span>
       </div>
-      ${row("Program", html`<span class="path">${run.program}</span>${!run.found && html`<span class="stale"> · not found</span>`}`)}
-      ${row("Profile", run.profile_dir ? html`<span class="path">${run.profile_dir}</span>` : "The agent's default")}
-      ${run.agent === "claude" && row("Extra servers", run.mcp_config ? html`<span class="path">${run.mcp_config}</span>` : "None")}
-      ${run.agent === "claude" && run.allowed_tools.length > 0 && row("Extra tools", html`<span class="path">${run.allowed_tools.join(", ")}</span>`)}
-      ${last.started && row("Last run", html`${last.status} ${since(last.finished || last.started, new Date().toISOString())}${last.agent ? " · " + last.agent : ""}${last.model ? " · " + last.model + ", " + last.effort + " effort" : ""}`, used(last))}
+      ${setRow("Program", html`<span class="path">${run.program}</span>${!run.found && html`<span class="stale"> · not found</span>`}`)}
+      ${setRow("Profile", run.profile_dir ? html`<span class="path">${run.profile_dir}</span>` : "The agent's default")}
+      ${run.agent === "claude" && setRow("Extra servers", run.mcp_config ? html`<span class="path">${run.mcp_config}</span>` : "None")}
+      ${run.agent === "claude" && run.allowed_tools.length > 0 && setRow("Extra tools", html`<span class="path">${run.allowed_tools.join(", ")}</span>`)}
     </section>
 
     <section>
@@ -1186,32 +1268,206 @@ function Settings({ project, setError }) {
     <${Usage} usage=${data.usage} />
 
     <section>
-      <h2>Chats found</h2>
-      <p class="lede">The board reads each agent's saved sessions on this machine to find the chats about a ticket.</p>
-      ${sources.length === 0 && row("Sources", "Open the Board tab once to read them.")}
-      ${sources.map(([name, text]) => row((AGENTS[name] || [name])[0] + (name === "claude" ? " app" : ""), html`<span class=${String(text).startsWith("could not") ? "stale" : ""}>${text}</span>`))}
-      ${data.chats.claude_app_dirs.length > 0 && row("Extra Claude app folders", html`<span class="path">${data.chats.claude_app_dirs.join(", ")}</span>`)}
-    </section>
-
-    <section>
       <h2>Projects</h2>
-      <p class="lede">Added and changed by asking your agent to run the tickets-setup skill.</p>
-      ${data.projects.length === 0 && row("Projects", "None yet.")}
-      ${data.projects.map((one) => row(one.name, html`<span class="path">${one.root}</span>`,
-        [one.ticket_prefixes.length ? "Tickets " + one.ticket_prefixes.join(", ") : "No ticket prefixes",
+      <p class="lede">Added by asking your agent to run the tickets-setup skill. What each one reads, and the defaults it changes, are in its own Settings tab.</p>
+      ${data.projects.length === 0 && setRow("Projects", "None yet.")}
+      ${data.projects.map((one) => html`<div class="set" key=${one.name}><span class="name"><a href=${"?project=" + encodeURIComponent(one.name) + "#settings"}>${one.name}</a></span>
+        <span class="path">${one.root}</span><span class="hint">${[(TRACKER_NAMES[one.tracker] || one.tracker) + (one.tracker === "jira" && one.jira_site ? " at " + one.jira_site : "") + (one.ticket_prefixes.length ? " " + one.ticket_prefixes.join(", ") : ", no ticket prefixes"),
           one.azure_devops.length ? "Azure DevOps " + one.azure_devops.join(", ") : null,
-          one.github_owners.length ? "GitHub " + one.github_owners.join(", ") : null].filter(Boolean).join(" · ")))}
+          one.github_owners.length ? "GitHub " + one.github_owners.join(", ") : null,
+          one.own && Object.keys(one.own).length ? "Own settings: " + Object.keys(one.own).map((key) => OWN_NAMES[key] || key).join(", ") : null].filter(Boolean).join(" · ")}</span></div>`)}
     </section>
 
     <section>
       <h2>Where things are kept</h2>
-      <p class="lede">Anything shown here without a control is changed in the settings file.</p>
-      ${row("Settings file", html`<span class="path">${data.file}</span>`)}
-      ${row("Projects file", html`<span class="path">${data.places.projects}</span>`)}
-      ${row("Saved runs", html`<span class="path">${data.places.settings}</span>`)}
-      ${row("Run logs", html`<span class="path">${data.places.cache}</span>`)}
-      ${row("Code", html`<span class="path">${data.places.code}</span>`)}
+      <p class="lede">Anything shown here without a control is changed in the settings file. A project's own settings are kept with it in the projects file.</p>
+      ${setRow("Settings file", html`<span class="path">${data.file}</span>`)}
+      ${setRow("Projects file", html`<span class="path">${data.places.projects}</span>`)}
+      ${setRow("Saved runs", html`<span class="path">${data.places.settings}</span>`)}
+      ${setRow("Run logs", html`<span class="path">${data.places.cache}</span>`)}
+      ${setRow("Code", html`<span class="path">${data.places.code}</span>`)}
     </section>
+    </div>
+  </main>`;
+}
+const TRACKER_NAMES = { linear: "Linear", jira: "Jira" };
+const OWN_NAMES = { watch: "automatic check", watch_minutes: "check interval", judge: "judge with", agent: "agent", model: "model",
+  effort: "effort", refresh_mode: "who gathers", refresh_scope: "it writes", timeout_minutes: "stop after" };
+
+// A choice that a project can leave to the setting for all projects: the first option says what that is.
+function Own({ id, label, value, global, options, onChange }) {
+  const text = Object.fromEntries(options);
+  return html`<select id=${id} class="field" aria-label=${label} value=${value === null || value === undefined ? "" : String(value)}
+    onChange=${(event) => { const picked = options.find(([key]) => String(key) === event.target.value); onChange(picked ? picked[0] : null); }}>
+    <option value="">As all projects: ${text[global] !== undefined ? text[global] : String(global)}</option>
+    ${options.map(([key, words]) => html`<option key=${String(key)} value=${String(key)}>${words}</option>`)}
+  </select>`;
+}
+const splitList = (text) => text.split(/[\s,]+/).map((one) => one.trim()).filter(Boolean);
+// Azure DevOps project names can hold spaces, so its pairs are split at commas only.
+const splitPairs = (text) => text.split(",").map((one) => one.trim()).filter(Boolean);
+
+// A project's Settings tab: what it reads, and what it sets for itself.
+function ProjectSettings({ project, setError }) {
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState(null);
+  const [note, setNote] = useState("");
+  const take = (next) => {
+    setData(next);
+    const one = next.project || {};
+    if (!one.configured) { setForm(null); return; }
+    setForm({ tracker: one.tracker, site: one.jira_site, prefixes: one.ticket_prefixes.join(", "),
+      azure: one.azure_devops.map((entry) => entry.project + "/" + entry.repository).join(", "), github: one.github_owners.join(", "),
+      own: { ...one.own } });
+  };
+  useEffect(() => { setData(null); api("/api/settings?project=" + project).then(take).catch((problem) => setError(String(problem.message || problem))); }, [project]);
+  if (!data) return html`<p class="dim">Loading…</p>`;
+  const one = data.project || {};
+  const found = Object.entries(data.chats.sources || {});
+  const chats = html`<section>
+      <h2>Chats found</h2>
+      <p class="lede">The board reads each agent's saved sessions on this machine to find the chats about a ticket.</p>
+      ${found.length === 0 && setRow("Sources", "Open the Board tab once to read them.")}
+      ${found.map(([name, text]) => setRow((AGENTS[name] || [name])[0] + (name === "claude" ? " app" : ""), html`<span class=${String(text).startsWith("could not") ? "stale" : ""}>${text}</span>`))}
+      ${data.chats.claude_app_dirs.length > 0 && setRow("Extra Claude app folders", html`<span class="path">${data.chats.claude_app_dirs.join(", ")}</span>`)}
+    </section>`;
+  const everywhere = html`<p class="lede"><a href="/?settings">Settings for all projects</a> holds the accounts this machine signs in to, the defaults, the New chat menu and usage.</p>`;
+  if (!one.configured || !form) {
+    return html`<div class="settings">
+      <section><h2>${project}</h2><p class="lede">This project has saved runs but is not in the projects file, so it has nothing to set here. Ask your agent to set it up with the tickets-setup skill.</p>${everywhere}</section>
+      ${chats}
+    </div>`;
+  }
+  const send = async (body, done) => {
+    setError("");
+    try { take(await api("/api/project", { project, ...body })); setNote(done); setTimeout(() => setNote(""), 2500); }
+    catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const pairs = (text) => splitPairs(text).map((pair) => { const [name, ...rest] = pair.split("/"); return { project: name.trim(), repository: rest.join("/").trim() }; });
+  const azureNow = one.azure_devops.map((entry) => entry.project + "/" + entry.repository).join(", ");
+  const sourcesChanged = form.tracker !== one.tracker || (form.tracker === "jira" && form.site.trim() !== one.jira_site) || splitList(form.prefixes).map((p) => p.toUpperCase()).join() !== one.ticket_prefixes.join()
+    || splitPairs(form.azure).join() !== splitPairs(azureNow).join() || splitList(form.github).join() !== one.github_owners.join();
+  const badPair = splitPairs(form.azure).find((pair) => !/^[^/]+\/[^/]+$/.test(pair));
+  const needsSite = form.tracker === "jira" && !form.site.trim();
+  const saveSources = () => send({ tracker: form.tracker, ...(form.tracker === "jira" ? { jira_site: form.site.trim() } : {}), ticket_prefixes: splitList(form.prefixes), azure_devops: pairs(form.azure), github_owners: splitList(form.github) },
+    "Saved. The next check reads these sources.");
+
+  const ownNow = one.own || {};
+  const set = (key, value) => setForm({ ...form, own: value === null || value === "" ? Object.fromEntries(Object.entries(form.own).filter(([name]) => name !== key)) : { ...form.own, [key]: value } });
+  const keys = Object.keys(OWN_NAMES);
+  const ownChanged = keys.some((key) => (form.own[key] ?? null) !== (ownNow[key] ?? null));
+  const saveOwn = () => send({ settings: Object.fromEntries(keys.map((key) => [key, form.own[key] ?? null])) }, "Saved");
+  const all = data.refresh;
+  const allWatch = data.watch;
+  const agents = all.agents.map((agent) => [agent.id, agent.label]);
+  const number = (key, min, max) => html`<input id=${"own-" + key} class="field short" type="number" min=${min} max=${max}
+    value=${form.own[key] ?? ""} placeholder=${String(key === "watch_minutes" ? allWatch.every_minutes : all.timeout_minutes)}
+    onInput=${(event) => set(key, event.target.value === "" ? null : Number(event.target.value))} />`;
+  const mode = form.own.refresh_mode || all.mode;
+  return html`<div class="settings">
+    <section>
+      <h2>Sources</h2>
+      <p class="lede">What the check reads for ${project}. A pull request host left empty is not read at all.</p>
+      ${setRow("Folder", html`<span class="path">${one.root}</span>`, "Changed by asking your agent to run the tickets-setup skill.")}
+      <div class="set">
+        <label class="name" for="own-tracker">Tickets from</label>
+        <select id="own-tracker" class="field" value=${form.tracker} onChange=${(event) => setForm({ ...form, tracker: event.target.value })}>
+          ${data.trackers.map((tracker) => html`<option key=${tracker.id} value=${tracker.id}>${tracker.label}</option>`)}
+        </select>
+        ${form.tracker === "jira" && html`<span class="hint">Jira Cloud, read with your Atlassian email and an API token, added under Accounts in <a href="/?settings">Settings for all projects</a> once the site is saved.</span>`}
+      </div>
+      ${form.tracker === "jira" && html`<div class="set">
+        <label class="name" for="own-site">Jira site</label>
+        <input id="own-site" class="field" value=${form.site} placeholder="acme.atlassian.net" spellcheck="false" autocomplete="off"
+          onInput=${(event) => setForm({ ...form, site: event.target.value })} />
+        <span class=${"hint" + (needsSite ? " stale" : "")}>The address you open Jira at.</span>
+      </div>`}
+      <div class="set">
+        <label class="name" for="own-prefixes">Ticket prefixes</label>
+        <input id="own-prefixes" class="field" value=${form.prefixes} placeholder="ABC, OPS" spellcheck="false" autocomplete="off"
+          onInput=${(event) => setForm({ ...form, prefixes: event.target.value })} />
+        <span class="hint">${form.tracker === "jira" ? "The Jira project keys to read, such as ABC for ABC-1. Separate several with commas; empty reads every project on the site that assigns you issues."
+          : "The start of this project's ticket ids, such as ABC in ABC-1. Separate several with commas."}</span>
+      </div>
+      <div class="set">
+        <label class="name" for="own-azure"><${Mark} kind="azure" plain />Azure DevOps</label>
+        <input id="own-azure" class="field" value=${form.azure} placeholder="None" spellcheck="false" autocomplete="off"
+          onInput=${(event) => setForm({ ...form, azure: event.target.value })} />
+        <span class=${"hint" + (badPair ? " stale" : "")}>${badPair ? badPair + " needs a project and a repository, such as Web/api." : "Repositories whose pull requests are read, as project/repository, such as Web/api. Empty: Azure DevOps is not read."}</span>
+      </div>
+      <div class="set">
+        <label class="name" for="own-github"><${Mark} kind="github" plain />GitHub</label>
+        <input id="own-github" class="field" value=${form.github} placeholder="None" spellcheck="false" autocomplete="off"
+          onInput=${(event) => setForm({ ...form, github: event.target.value })} />
+        <span class="hint">The owners whose repositories' pull requests are read, such as acme-inc. Empty: GitHub is not read.</span>
+      </div>
+      ${Object.keys(one.deploy_branches).length > 0 && setRow("Deploy branches", html`<span class="path">${Object.entries(one.deploy_branches).map(([repo, where]) => repo + ": " + Object.entries(where).map(([stage, branch]) => stage + " " + branch).join(", ")).join(" · ")}</span>`, "Changed in the projects file.")}
+      <div class="savebar">
+        <button class="primary" disabled=${!sourcesChanged || !!badPair || needsSite} onClick=${saveSources}>Save sources</button>
+        <span class="dim" role="status">${note.startsWith("Saved. The next") ? note : sourcesChanged ? "Not saved yet." : ""}</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>How each source is read</h2>
+      <p class="lede">Only the sources this project uses. Sign in once for every project in <a href="/?settings">Settings for all projects</a>.</p>
+      <${Accounts} project=${project} setError=${setError} key=${JSON.stringify([one.tracker, one.azure_devops, one.github_owners])} />
+    </section>
+
+    <section>
+      <h2>This project's own settings</h2>
+      <p class="lede">Leave a setting as all projects and it follows <a href="/?settings">Settings for all projects</a>. Change it here and only ${project} uses the new value.</p>
+      <div class="set">
+        <label class="name" for="own-watch">Automatic check</label>
+        <${Own} id="own-watch" label="Automatic check" value=${form.own.watch} global=${allWatch.on} options=${[[true, "On"], [false, "Off"]]} onChange=${(value) => set("watch", value)} />
+      </div>
+      <div class="set">
+        <label class="name" for="own-watch_minutes">Every</label>
+        <span>${number("watch_minutes", 1, 720)} minutes</span>
+        <span class="hint">Empty: every ${allWatch.every_minutes} minutes, as all projects.</span>
+      </div>
+      <div class="set">
+        <label class="name" for="own-judge">Judge with</label>
+        <${Own} id="own-judge" label="Judge with" value=${form.own.judge} global=${allWatch.judge} options=${[["rules", "Rules"], ["agent", "Agent"]]} onChange=${(value) => set("judge", value)} />
+        <span class="hint">${JUDGE_HINT[form.own.judge || allWatch.judge]}</span>
+      </div>
+      <div class="set">
+        <label class="name" for="own-agent">Refresh agent</label>
+        ${all.custom ? html`<span>${all.label}, by a custom command for every project</span>`
+          : html`<${Own} id="own-agent" label="Refresh agent" value=${form.own.agent} global=${all.agent} options=${agents} onChange=${(value) => set("agent", value)} />`}
+      </div>
+      <div class="set">
+        <label class="name" for="own-model">Model</label>
+        <input id="own-model" class="field" value=${form.own.model ?? ""} spellcheck="false" autocomplete="off"
+          placeholder=${"As all projects: " + (form.own.agent && form.own.agent !== all.agent ? "that agent's own" : all.model || "the agent's default")}
+          onInput=${(event) => set("model", event.target.value.trim() || null)} />
+      </div>
+      <div class="set">
+        <label class="name" for="own-effort">Effort</label>
+        <${Own} id="own-effort" label="Effort" value=${form.own.effort} global=${all.effort} options=${all.efforts.filter(Boolean).map((key) => [key, effortName(key)])} onChange=${(value) => set("effort", value)} />
+      </div>
+      <div class="set">
+        <label class="name" for="own-refresh_mode">Who gathers</label>
+        <${Own} id="own-refresh_mode" label="Who gathers" value=${form.own.refresh_mode} global=${all.mode} options=${Object.entries(MODE_LABEL)} onChange=${(value) => set("refresh_mode", value)} />
+        <span class="hint">${MODE_HINT[mode]}</span>
+      </div>
+      ${mode === "lean" && html`<div class="set">
+        <label class="name" for="own-refresh_scope">It writes</label>
+        <${Own} id="own-refresh_scope" label="It writes" value=${form.own.refresh_scope} global=${all.scope} options=${Object.entries(SCOPE_LABEL)} onChange=${(value) => set("refresh_scope", value)} />
+      </div>`}
+      <div class="set">
+        <label class="name" for="own-timeout_minutes">Stop after</label>
+        <span>${number("timeout_minutes", 1, 120)} minutes</span>
+      </div>
+      ${setRow("Refresh runs", html`${one.refresh.label}${one.refresh.model ? ", " + one.refresh.model : ""}${one.refresh.effort ? ", " + one.refresh.effort + " effort" : ""}${!one.refresh.found ? html`<span class="stale"> · ${one.refresh.program} not found</span>` : ""}`)}
+      ${data.refresh.last && data.refresh.last.started && setRow("Last run", html`${data.refresh.last.status} ${since(data.refresh.last.finished || data.refresh.last.started, new Date().toISOString())}${data.refresh.last.agent ? " · " + data.refresh.last.agent : ""}${data.refresh.last.model ? " · " + data.refresh.last.model + ", " + data.refresh.last.effort + " effort" : ""}`, used(data.refresh.last))}
+      <div class="savebar">
+        <button class="primary" disabled=${!ownChanged} onClick=${saveOwn}>Save changes</button>
+        <span class="dim" role="status">${(note === "Saved" ? note : "") || (ownChanged ? "Not saved yet. A refresh that is running keeps the settings it started with." : "")}</span>
+      </div>
+    </section>
+
+    ${chats}
   </div>`;
 }
 
@@ -1404,6 +1660,82 @@ function useChanged(project, tickets) {
   }, [key, tickets]);
   return useCallback((id) => !!before && !!tickets && !!tickets[id] && before[id] !== markOfTicket(tickets[id]), [before, tickets]);
 }
+// The main page, at the board's address with no project: every project set up, and how its tickets stand.
+// A steady colour per project, from its name, for its monogram.
+const hue = (name) => [...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+const TALLY = [["mine", "Your move", "Yours"], ["theirs", "Waiting on others", "Waiting"], ["not_started", "Not started", "To start"], ["done", "Done recently", "Done"]];
+function Home() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const load = () => api("/api/overview").then((next) => { setData(next); setError(""); })
+      .catch((problem) => setError(String(problem.message || problem)));
+    load();
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const list = data ? data.projects : [];
+  const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+  const waiting = list.reduce((sum, one) => sum + one.counts.mine, 0);
+  return html`<${React.Fragment}>
+    <header>
+      <h1>Tickets</h1>
+      <span class="grow"></span>
+      <a class="button" href="?settings">Settings</a>
+    </header>
+    <main>
+      ${error && html`<p class="error" role="alert">${error}</p>`}
+      ${data && html`<div class="home-title"><h2>Projects</h2>
+        <p>${plural(list.length, "project", "projects")}${waiting ? " · " + plural(waiting, "ticket waits", "tickets wait") + " on you" : ""}</p></div>`}
+      ${data && !list.length && html`<p class="dim">No projects yet. Ask your agent to set one up (the "tickets-setup" skill), then run a ticket check.</p>`}
+      <div class="projects">
+        ${list.map((one) => {
+          const total = TALLY.reduce((sum, [key]) => sum + one.counts[key], 0);
+          const stale = one.at && new Date(data.now) - new Date(one.at) > 86400000;
+          const notes = [
+            one.mismatches > 0 && html`<span key="m" class="warn"><${Icon} name="warn" /> ${plural(one.mismatches, "mismatch", "mismatches")}</span>`,
+            one.could_not_check > 0 && html`<span key="c" class="bad">${plural(one.could_not_check, "source", "sources")} not read</span>`,
+            one.snoozed > 0 && html`<span key="s"><${Icon} name="clock" /> ${one.snoozed} snoozed</span>`,
+            !one.configured && html`<span key="f">Not in the projects file</span>`,
+          ].filter(Boolean);
+          return html`<a key=${one.name} class=${"project" + (one.at ? "" : " never")} style=${{ "--h": hue(one.name) }} href=${"?project=" + encodeURIComponent(one.name)}>
+            <div class="top">
+              <span class="monogram" aria-hidden="true">${one.name.slice(0, 1)}</span>
+              <div class="who">
+                <span class="name">${one.name}</span>
+                <span class="tags prefixes">
+                  ${one.prefixes.map((prefix) => html`<span key=${prefix}>${prefix}</span>`)}
+                  <span class="sources">
+                    ${one.tracker && html`<${Mark} kind=${one.tracker} />`}
+                    ${one.sources.github > 0 && html`<${Mark} kind="github" />`}
+                    ${one.sources.azure > 0 && html`<${Mark} kind="azure" />`}
+                  </span>
+                </span>
+              </div>
+              <span class=${"when" + (stale && !one.running ? " stale" : "")}>${one.running
+                ? html`<span class="spin" aria-hidden="true"></span>Checking…`
+                : one.at ? html`<span title=${when(one.at)}>${since(one.at, data.now)}</span>` : "Never checked"}</span>
+            </div>
+            <div class="body">
+              ${one.at
+                ? html`<dl class="tally">
+                    ${TALLY.map(([key, label, short]) => html`<div key=${key} class=${key + (one.counts[key] ? "" : " zero")} title=${one.counts[key] + " " + label.toLowerCase()}><dt>${short}</dt><dd>${one.counts[key]}</dd></div>`)}
+                  </dl>
+                  <div class="share" role="img" aria-label=${TALLY.map(([key, label]) => one.counts[key] + " " + label.toLowerCase()).join(", ")}>
+                    ${total > 0 && TALLY.filter(([key]) => one.counts[key]).map(([key]) => html`<span key=${key} class=${key} style=${{ flex: one.counts[key] }}></span>`)}
+                  </div>`
+                : html`<span><b>No check yet.</b> Open it and press Refresh for the first one.</span>`}
+            </div>
+            <div class="foot">
+              ${notes.length ? notes : one.at && html`<span class="ok">All sources read</span>`}
+              <span class="open">Open board <${Icon} name="chevron" /></span>
+            </div>
+          </a>`;
+        })}
+      </div>
+    </main>
+  <//>`;
+}
 function App() {
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(new URLSearchParams(location.search).get("project") || "");
@@ -1445,7 +1777,7 @@ function App() {
   }, [project]);
 
   useEffect(() => {
-    api("/api/projects").then((names) => { setProjects(names); if (!project && names.length) setProject(names[0]); })
+    api("/api/overview").then((data) => setProjects(data.projects.map((one) => one.name)))
       .catch((problem) => setError(String(problem.message || problem)));
   }, []);
   useEffect(() => {
@@ -1453,7 +1785,7 @@ function App() {
     const timer = setInterval(refresh, 30000);
     return () => clearInterval(timer);
   }, [refresh]);
-  useEffect(() => { if (project) history.replaceState(null, "", "?project=" + project); }, [project]);
+  useEffect(() => { if (project) history.replaceState(null, "", "?project=" + project + (tab === "settings" ? "#settings" : "")); }, [project, tab]);
 
   // Check now, and Recheck on a card: the check runs in the background, and the board reloads when it ends.
   const [checking, setChecking] = useState(null);
@@ -1504,7 +1836,7 @@ function App() {
 
   return html`<${React.Fragment}>
     <header>
-      <h1>Tickets</h1>
+      <h1><a href="/" title="All projects">Tickets</a></h1>
       ${projects.length > 1
         ? html`<select aria-label="Project" value=${project} onChange=${(event) => { setState(null); setProject(event.target.value); }}>
             ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
@@ -1521,8 +1853,11 @@ function App() {
       ${state && tab === "board" && alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}>
         <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
       </button>`}
-      ${html`<a class="button myissues" href=${linearWorkspace(state) ? "https://linear.app/" + linearWorkspace(state) + "/issues/assigned" : "https://linear.app/"}
-        target="_blank" rel="noreferrer" title="Your assigned issues in Linear" aria-label="My issues in Linear"><${Mark} kind="linear" /><span class="label">My issues</span></a>`}
+      ${state && state.tracker && state.tracker.kind === "jira"
+        ? state.tracker.site && html`<a class="button myissues" href=${"https://" + state.tracker.site + "/issues/?jql=" + encodeURIComponent("assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC")}
+            target="_blank" rel="noreferrer" title="Your open issues in Jira" aria-label="My issues in Jira"><${Mark} kind="jira" /><span class="label">My issues</span></a>`
+        : html`<a class="button myissues" href=${linearWorkspace(state) ? "https://linear.app/" + linearWorkspace(state) + "/issues/assigned" : "https://linear.app/"}
+            target="_blank" rel="noreferrer" title="Your assigned issues in Linear" aria-label="My issues in Linear"><${Mark} kind="linear" /><span class="label">My issues</span></a>`}
       ${project && html`<${Refresh} project=${project} onDone=${refresh} setError=${setError} />`}
     </header>
     <main>
@@ -1547,19 +1882,22 @@ function App() {
     <//>`}
     ${!projects.length && !error && html`<p class="dim">No saved runs yet. Ask your agent for a ticket check first (the "tickets" skill).</p>`}
     <div id="view" role="tabpanel" aria-labelledby=${"tab-" + tab}>
+    <${Tracker.Provider} value=${state && state.tracker && state.tracker.kind === "jira" ? "Jira" : "Linear"}>
     <${Filter.Provider} value=${{ repo, setRepo }}>
-      ${tab === "settings" && project && html`<${Settings} project=${project} setError=${setError} />`}
+      ${tab === "settings" && project && html`<${ProjectSettings} project=${project} setError=${setError} />`}
       ${state && tab === "board" && html`<${Board} state=${state} decide=${decide} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
         askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} />`}
       ${state && tab === "history" && html`<${History} rows=${rows} />`}
+    <//>
     <//>
     </div>
     </main>
   <//>`;
 }
 
-createRoot(document.getElementById("root")).render(html`<${App} />`);
+const PAGE = new URLSearchParams(location.search);
+createRoot(document.getElementById("root")).render(PAGE.get("project") ? html`<${App} />` : PAGE.has("settings") ? html`<${GlobalSettings} />` : html`<${Home} />`);
 </script>
 </body>
 </html>

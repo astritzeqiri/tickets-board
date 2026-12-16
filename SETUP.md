@@ -93,22 +93,24 @@ only when a line shows `!!`. At this point `projects` shows `..`; step 7 fills i
 
 Ask once, in one message, and skip what they already told you:
 
-1. Which ticket tracker? (Only **Linear** is supported today.)
+1. Which ticket tracker? (**Linear** or **Jira** Cloud; for Jira, its site, such as acme.atlassian.net.)
 2. Where do the pull requests live? (**GitHub**, **Azure DevOps**, both, or neither.)
 3. Which agent should the board's **Refresh** button run in the background? (Default: the
    agent you are, when it is Claude Code or Codex.)
 
-If their tracker is not Linear, say plainly that the check will then only have git and the
-pull requests to go on, and ask whether to continue. There is no setting to record the
-tracker: a missing Linear tool is simply reported by each check.
+If their tracker is neither, say plainly that the check will then only have git and the
+pull requests to go on, and ask whether to continue. The tracker is recorded per project in
+step 7 (`--jira <site>` for Jira); a project that names none reads Linear.
 
 ## 5. Connect the sources
 
 The check reads with the board's own connections, not the agent's: Linear needs one press
-of **Connect** on the board's Settings page (or `tickets connect linear`, which opens the
+of **Connect** under Accounts in the board's Settings, on its main page (or `tickets connect linear`, which opens the
 sign-in in the person's browser), Azure DevOps a personal access token with the Code (Read)
 scope pasted in Settings (or `tickets connect azure --token`, which asks for it), and
-GitHub `gh auth login`. Those are done in step 9, once the board runs. Connecting the agent
+GitHub `gh auth login`. Jira needs the person's Atlassian email and an API token they make at
+id.atlassian.com/manage-profile/security/api-tokens, typed by them under Accounts in the
+board's Settings once the project names its site. Those are done in step 9, once the board runs. Connecting the agent
 itself, below, is what lets it read a source the board cannot, and what the full Refresh
 uses; it is optional.
 
@@ -247,8 +249,8 @@ Tell the person, briefly:
   judges each ticket by rule, for free. Asking the agent about changed tickets instead is
   a setting (**Judge with**, on the Settings page), and spends tokens only when a ticket
   gets a new comment or review thread. Turn the
-  check on only if the person says yes. Also that Linear needs one press of **Connect** on
-  the board's Settings page (or `tickets connect linear`), and Azure DevOps a personal
+  check on only if the person says yes. Also that Linear needs one press of **Connect** under
+  Accounts in the board's Settings, on its main page (or `tickets connect linear`), and Azure DevOps a personal
   access token with the Code (Read) scope, pasted in Settings (or
   `tickets connect azure --token`, which asks for it). The approval and the token are
   theirs: never approve it, and never ask for, type or read a key or a token;

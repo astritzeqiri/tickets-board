@@ -13,9 +13,10 @@
   tickets watch compare             where the agent's last answers and the rules disagree
   tickets watch on | off            let the board run the check every few minutes, or stop
 
-Reading costs nothing: git from the repositories on this machine, GitHub with `gh`, and
-Linear and Azure DevOps through their MCP servers once connected (`tickets connect`), or
-with an API key, `az` or a token. Each ticket gets a print of the facts it rests on.
+Reading costs nothing: git from the repositories on this machine, GitHub with `gh`, Linear
+and Azure DevOps through their MCP servers once connected (`tickets connect`), or with an API
+key, `az` or a token, and Jira with an email and API token saved on the board. Each project
+reads the tracker its entry names ("tracker": Linear unless it says "jira"). Each ticket gets a print of the facts it rests on.
 
   nothing changed   nothing is saved and no agent runs
   a ticket changed  the rules judge and word it; with "judge": "agent", the refresh agent does
@@ -386,6 +387,264 @@ def read_linear(prefixes, name="", extra=()):
     return issues, me
 
 
+# ---- Jira (Cloud) ----
+# Read with an Atlassian account's email and an API token (id.atlassian.com/manage-profile/security/api-tokens),
+# saved per site. A project reads Jira when its entry says "tracker": "jira", "jira": {"site": "acme.atlassian.net"};
+# its ticket prefixes are its Jira project keys.
+
+JIRA_PRIORITY = {"Highest": "Urgent", "Blocker": "Urgent", "Critical": "Urgent", "High": "High", "Major": "High",
+                 "Medium": "Medium", "Low": "Low", "Lowest": "Low", "Minor": "Low", "Trivial": "Low"}
+# A done status with one of these words in its name was dropped, not finished.
+JIRA_CANCELED = re.compile(r"cancel|won'?t|declin|reject|duplicate|obsolete|abandon|invalid", re.IGNORECASE)
+JIRA_FIELDS = ["summary", "status", "priority", "created", "updated", "parent", "assignee", "comment", "issuelinks", "subtasks"]
+JIRA_SITE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+
+
+def jira_site(text):
+    """A Jira site as the projects file keeps it: the host alone, such as acme.atlassian.net."""
+    site = (text or "").strip().lower()
+    site = re.sub(r"^https?://", "", site).split("/")[0]
+    return site if JIRA_SITE.match(site) else None
+
+
+def jira_base(site):
+    # TICKETS_JIRA_URL points every site at one address instead: for trying the reader against a stand-in server.
+    return (os.environ.get("TICKETS_JIRA_URL") or "https://" + site).rstrip("/")
+
+
+def jira_saved_name(site):
+    return "jira:" + site
+
+
+def jira_login(site):
+    """(email, token) for a site: from JIRA_EMAIL and JIRA_API_TOKEN, else the pair saved in Settings."""
+    if os.environ.get("JIRA_EMAIL") and os.environ.get("JIRA_API_TOKEN"):
+        return os.environ["JIRA_EMAIL"].strip(), os.environ["JIRA_API_TOKEN"].strip()
+    saved = mcp.stored(jira_saved_name(site))
+    if isinstance(saved, dict) and saved.get("email") and saved.get("token"):
+        return saved["email"], saved["token"]
+    return None
+
+
+def jira_auth(email, token):
+    return {"Authorization": "Basic " + base64.b64encode(("%s:%s" % (email, token)).encode()).decode(), "Accept": "application/json"}
+
+
+def jira_sites():
+    """Every Jira site a project in the projects file reads."""
+    found = []
+    try:
+        with open(paths.projects_file()) as handle:
+            listed = json.load(handle).get("projects", {})
+    except (OSError, ValueError):
+        listed = {}
+    for project in listed.values():
+        if isinstance(project, dict) and project.get("tracker") == "jira":
+            site = jira_site((project.get("jira") or {}).get("site"))
+            if site and site not in found:
+                found.append(site)
+    return found
+
+
+def jira_save_token(site, email, token):
+    """Check an email and API token against the site, then save them for it."""
+    site = jira_site(site)
+    if not site:
+        raise Unreadable("that is not a Jira site; it looks like acme.atlassian.net")
+    email, token = (email or "").strip(), (token or "").strip()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(email) > 200:
+        raise Unreadable("that does not look like the email of an Atlassian account")
+    if not token or len(token) > 1000 or any(char.isspace() for char in token):
+        raise Unreadable("that does not look like an API token")
+    try:
+        call(jira_base(site) + "/rest/api/3/myself", jira_auth(email, token))
+    except Unreadable as error:
+        if str(error).startswith(("answered 401", "answered 403")):
+            raise Unreadable("%s refused that email and token, so they were not saved" % site)
+        raise Unreadable("%s %s, so nothing was saved" % (site, error))
+    mcp.keep(jira_saved_name(site), {"email": email, "token": token})
+
+
+def jira_forget_token(site):
+    mcp.forget(jira_saved_name(site))
+
+
+def jira_time(text):
+    """Jira's 2026-12-10T09:14:22.123+0100 as 2026-12-10T08:14:22.123Z, the form Linear and the rules use."""
+    if not text:
+        return None
+    try:
+        moment = datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%f%z")
+    except ValueError:
+        try:
+            moment = datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%S%z")
+        except ValueError:
+            return text
+    return moment.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (moment.microsecond // 1000)
+
+
+def adf_text(node):
+    """The words of a Jira rich-text body (Atlassian Document Format). A mention is written @Name, as Linear writes it."""
+    if node is None:
+        return ""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "".join(adf_text(one) for one in node)
+    if not isinstance(node, dict):
+        return ""
+    kind, attrs = node.get("type"), node.get("attrs") or {}
+    if kind == "text":
+        return node.get("text") or ""
+    if kind == "mention":
+        name = (attrs.get("text") or "").strip()
+        return (name if name.startswith("@") else "@" + name) if name else ""
+    if kind == "hardBreak":
+        return "\n"
+    if kind == "emoji":
+        return attrs.get("text") or attrs.get("shortName") or ""
+    if kind in ("inlineCard", "blockCard", "embedCard"):
+        return attrs.get("url") or ""
+    if kind in ("media", "mediaSingle", "mediaGroup", "mediaInline"):
+        return ""
+    if kind == "codeBlock":
+        return "```%s```\n" % adf_text(node.get("content"))
+    inner = adf_text(node.get("content"))
+    return inner + "\n" if kind in ("paragraph", "heading", "listItem", "blockquote", "rule", "panel", "tableRow") else inner
+
+
+def jira_state(status):
+    category = ((status or {}).get("statusCategory") or {}).get("key")
+    name = (status or {}).get("name") or ""
+    if category == "done":
+        return "canceled" if JIRA_CANCELED.search(name) else "completed"
+    if category == "indeterminate":
+        return "started"
+    if re.search(r"triage", name, re.IGNORECASE):
+        return "triage"
+    if re.search(r"backlog", name, re.IGNORECASE):
+        return "backlog"
+    return "unstarted"
+
+
+def jira_done(fields):
+    return jira_state((fields or {}).get("status")) in ("completed", "canceled")
+
+
+def jira_issue(site, raw, me_id, mine=True, comments=None):
+    fields = raw.get("fields") or {}
+    status = fields.get("status") or {}
+    listed = comments if comments is not None else ((fields.get("comment") or {}).get("comments") or [])
+    said = []
+    for one in listed:
+        author = one.get("author") or {}
+        said.append({"at": jira_time(one.get("created")), "me": bool(me_id) and author.get("accountId") == me_id,
+                     "by": author.get("displayName") or "someone", "text": adf_text(one.get("body")).strip()})
+    said.sort(key=lambda one: one["at"] or "")
+    blocked_by, blocks = [], []
+    for link in fields.get("issuelinks") or []:
+        kind = link.get("type") or {}
+        if (kind.get("name") or "").lower() != "blocks":
+            continue
+        if link.get("inwardIssue"):         # this issue "is blocked by" the inward one
+            other = link["inwardIssue"]
+            blocked_by.append({"id": other.get("key"), "done": jira_done(other.get("fields"))})
+        elif link.get("outwardIssue") and not jira_done(link["outwardIssue"].get("fields")):
+            blocks.append(link["outwardIssue"].get("key"))
+    priority = (fields.get("priority") or {}).get("name")
+    assignee = fields.get("assignee") or {}
+    return {"id": raw["key"], "title": fields.get("summary") or raw["key"], "url": "https://%s/browse/%s" % (site, raw["key"]),
+            "priority": JIRA_PRIORITY.get(priority), "created": jira_time(fields.get("created")), "updated": jira_time(fields.get("updated")),
+            "state_name": status.get("name"), "state_type": jira_state(status),
+            "parent": (fields.get("parent") or {}).get("key"), "cycle": False,
+            "mine": mine, "owner": assignee.get("displayName"),
+            "comments": said[:6] + said[6:][-6:] if len(said) > 12 else said,
+            "blocked_by": [one for one in blocked_by if one["id"]], "blocks": [one for one in blocks if one]}
+
+
+def jira_search(base, auth, jql, fields, limit=500):
+    """Every issue a JQL query finds, page by page."""
+    found, token = [], None
+    while len(found) < limit:
+        body = {"jql": jql, "fields": fields, "maxResults": 100}
+        if token:
+            body["nextPageToken"] = token
+        page = call(base + "/rest/api/3/search/jql", auth, body)
+        found += page.get("issues") or []
+        token = page.get("nextPageToken")
+        if page.get("isLast", not token) or not token:
+            break
+    return found
+
+
+def jql_list(keys):
+    return ", ".join('"%s"' % key.replace('"', "") for key in keys)
+
+
+def read_jira(project, extra=()):
+    """The open Jira issues assigned to you in the project's keys, their sub-tasks, and the issues in `extra` (named
+    by your chats) that are not assigned to you, marked `by_chat`. The same facts read_linear gives."""
+    site = jira_site((project.get("jira") or {}).get("site"))
+    if not site:
+        raise Unreadable("the project names no Jira site: set it in the project's Settings tab")
+    login = jira_login(site)
+    if not login:
+        raise Unreadable("not connected: add an API token for %s in Settings for all projects" % site)
+    base, auth = jira_base(site), jira_auth(*login)
+    me = call(base + "/rest/api/3/myself", auth)
+    me_id, me_name = me.get("accountId"), me.get("displayName")
+    keys = [prefix.upper() for prefix in project.get("ticket_prefixes") or []]
+    within = " AND project in (%s)" % jql_list(keys) if keys else ""
+    jql = ("assignee = currentUser() AND (statusCategory != Done OR statusCategoryChangedDate >= -%dd)%s ORDER BY updated DESC"
+           % (CLOSED_DAYS, within))
+    raws = jira_search(base, auth, jql, JIRA_FIELDS)
+
+    def more_comments(raw):
+        # A search answer holds only the first comments; the latest ones are asked for when it left some out.
+        box = (raw.get("fields") or {}).get("comment") or {}
+        listed, total = box.get("comments") or [], box.get("total") or 0
+        if total <= len(listed) or jira_done(raw.get("fields")):
+            return None
+        latest = call(base + "/rest/api/3/issue/%s/comment?orderBy=created&startAt=%d&maxResults=6"
+                      % (urllib.parse.quote(raw["key"]), max(0, total - 6)), auth).get("comments") or []
+        seen = {one.get("id") for one in listed[:6]}
+        return listed[:6] + [one for one in latest if one.get("id") not in seen]
+
+    issues = {raw["key"]: jira_issue(site, raw, me_id, comments=more_comments(raw)) for raw in raws}
+
+    missing = [key for key in extra if key not in issues and key.split("-")[0] in (keys or [key.split("-")[0]])][:40]
+    if missing:
+        try:
+            found = jira_search(base, auth, "key in (%s)" % jql_list(missing), JIRA_FIELDS)
+        except Unreadable:
+            # A key Jira does not know fails the whole query, so each is asked alone and an unknown one is left out.
+            found = []
+            for key in missing:
+                try:
+                    found += jira_search(base, auth, "key = %s" % jql_list([key]), JIRA_FIELDS)
+                except Unreadable:
+                    pass
+        for raw in found:
+            fields = raw.get("fields") or {}
+            if (fields.get("assignee") or {}).get("accountId") == me_id:
+                continue        # assigned to you but left out above: closed and old
+            if jira_done(fields) and days_since(jira_time(fields.get("updated"))) > CLOSED_DAYS:
+                continue
+            issue = jira_issue(site, raw, me_id, comments=more_comments(raw))
+            issue["by_chat"] = True
+            issues[raw["key"]] = issue
+            raws.append(raw)
+
+    children = [child.get("key") for raw in raws if not jira_done(raw.get("fields"))
+                for child in (raw.get("fields") or {}).get("subtasks") or [] if child.get("key") and child["key"] not in issues]
+    if children:
+        for raw in jira_search(base, auth, "key in (%s)" % jql_list(children[:100]), JIRA_FIELDS):
+            fields = raw.get("fields") or {}
+            if (fields.get("assignee") or {}).get("accountId") != me_id:
+                issues.setdefault(raw["key"], jira_issue(site, raw, me_id, mine=False))
+    return issues, me_name
+
+
 def chat_tickets(project):
     """The tickets your chats are about, by the ticket id in the chat's title: open chats used in the last CHAT_DAYS days."""
     since = (utc_now() - datetime.timedelta(days=CHAT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -687,8 +946,13 @@ def read_git(project, ids, fetch=True):
 
 # ---- the rules ----
 
+def where_said(issue):
+    """The tracker a ticket's status comes from, by name, for the words: Linear unless the project reads another."""
+    return issue.get("tracker") or "Linear"
+
+
 def from_before(ticket_id, before):
-    """A ticket as the last check knew it, for when Linear cannot be read."""
+    """A ticket as the last check knew it, for when its tracker cannot be read."""
     return {"id": ticket_id, "title": before.get("title") or ticket_id, "url": before.get("url"),
             "priority": before.get("priority"), "created": before.get("created"), "updated": None,
             "state_name": before.get("linear_status"), "state_type": None, "parent": before.get("parent"),
@@ -853,7 +1117,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     if done:
         # A closed ticket keeps showing how far its work got.
         stage, move = (where if where in LANDED else "done"), "done"
-        last = "%s in Linear" % (issue["state_name"] or "Closed") + ({"merged": ", merged", "staging": ", on staging", "production": ", on production"}.get(where, ""))
+        last = "%s in %s" % (issue["state_name"] or "Closed", where_said(issue)) + ({"merged": ", merged", "staging": ", on staging", "production": ", on production"}.get(where, ""))
         if row and row.get("deploy_tag"):
             last += " (%s)" % row["deploy_tag"]
         if not known:
@@ -934,7 +1198,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     elif blockers or (issue["state_name"] and "block" in issue["state_name"].lower()):
         stage, move, since, reason = "waiting", "theirs", issue["updated"], "blocked"
         waiting_on = names(blockers) or "whatever blocks it"
-        last = "Blocked by %s" % waiting_on if blockers else "Marked %s in Linear" % issue["state_name"]
+        last = "Blocked by %s" % waiting_on if blockers else "Marked %s in %s" % (issue["state_name"], where_said(issue))
         step = "Wait for %s" % waiting_on
         asked = names(mentioned(comment, people, me)) if comment and comment["me"] else ""
         if not blockers and asked:
@@ -979,11 +1243,11 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             last, step = "A plan is written, with no branch yet", "Post the plan for review, or start building"
     elif issue["state_type"] == "started":
         stage, move, rank, reason = "building", "mine", 4, "build"
-        last = "%s in Linear, with no plan or branch on this machine" % issue["state_name"]
+        last = "%s in %s, with no plan or branch on this machine" % (issue["state_name"], where_said(issue))
         step = "Write a plan, or start the branch"
     else:
         stage, move = "not_started", "not_started"
-        last, step = "%s in Linear" % (issue["state_name"] or "Open"), "Not started"
+        last, step = "%s in %s" % (issue["state_name"] or "Open", where_said(issue)), "Not started"
 
     if comment and not comment["me"] and not done and stage in ("not_started", "building", "waiting") and not pr and not held and not read:
         if asks_me(comment, me, people, question=stage == "not_started"):
@@ -1002,7 +1266,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             move, waiting_on, reason = "theirs", issue["owner"] or "nobody yet: it is unassigned", "owner"
             since = since or issue["updated"]
             if not pr and not rows:
-                last = "%s, %s in Linear" % ("Assigned to %s" % issue["owner"] if issue["owner"] else "Unassigned", issue["state_name"] or "open")
+                last = "%s, %s in %s" % ("Assigned to %s" % issue["owner"] if issue["owner"] else "Unassigned", issue["state_name"] or "open", where_said(issue))
                 step = ("Wait for %s" % issue["owner"]) if issue["owner"] else "Wait until it gets an owner"
                 if issue["parent"]:
                     step += "; it feeds %s" % issue["parent"]
@@ -1123,22 +1387,23 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
         pr = next((one for one in prs if one["open"]), None)
         row = main_row(rows)
         status = issue["state_name"] or "open"
+        said = where_said(issue)
         done = known and issue["state_type"] in ("completed", "canceled")
         landed = [one for one in rows if one["stage"] in LANDED]
         unmerged = [one for one in rows if one["stage"] in ("review", "building")]
         if done and pr:
-            add(ticket_id, "done-open-pr", "Linear says %s, but PR %s is still open." % (status, pr["id"]))
+            add(ticket_id, "done-open-pr", "%s says %s, but PR %s is still open." % (said, status, pr["id"]))
         elif done and unmerged:
-            add(ticket_id, "done-unmerged", "Linear says %s, but %s in %s is not merged." % (status, unmerged[0].get("branch"), unmerged[0]["repo"]))
+            add(ticket_id, "done-unmerged", "%s says %s, but %s in %s is not merged." % (said, status, unmerged[0].get("branch"), unmerged[0]["repo"]))
         if known and not done and landed and not unmerged and not pr:
-            add(ticket_id, "merged-not-done", "The work is %s in %s, but Linear still says %s."
-                % ({"merged": "merged", "staging": "on staging", "production": "on production"}[landed[0]["stage"]], landed[0]["repo"], status))
+            add(ticket_id, "merged-not-done", "The work is %s in %s, but %s still says %s."
+                % ({"merged": "merged", "staging": "on staging", "production": "on production"}[landed[0]["stage"]], landed[0]["repo"], said, status))
         if known and pr and issue["state_type"] in ("unstarted", "backlog", "triage"):
-            add(ticket_id, "pr-not-started", "PR %s is open, but Linear still says %s." % (pr["id"], status))
+            add(ticket_id, "pr-not-started", "PR %s is open, but %s still says %s." % (pr["id"], said, status))
         if (known and issue["state_type"] == "started" and not rows and not prs
                 and days_since(issue["updated"]) >= QUIET_DAYS):
-            add(ticket_id, "in-progress-nothing", "Linear says %s, but there is no plan, branch or pull request, and nothing moved for %d days."
-                % (status, days_since(issue["updated"])))
+            add(ticket_id, "in-progress-nothing", "%s says %s, but there is no plan, branch or pull request, and nothing moved for %d days."
+                % (said, status, days_since(issue["updated"])))
         for one in rows:
             if one["stage"] in LANDED:
                 continue
@@ -1162,8 +1427,8 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
             add(ticket_id, "two-repos", "It has work in %s at different stages: %s."
                 % (names(sorted({one["repo"] for one in rows})), ", ".join("%s is %s" % (one["repo"], one["stage"]) for one in rows)))
         if known and issue.get("by_chat") and not done:
-            add(ticket_id, "chat-not-assigned", "You have a chat about it, but Linear has it %s."
-                % ("assigned to %s" % issue["owner"] if issue["owner"] else "unassigned"))
+            add(ticket_id, "chat-not-assigned", "You have a chat about it, but %s has it %s."
+                % (said, "assigned to %s" % issue["owner"] if issue["owner"] else "unassigned"))
         said = [comment for comment in issue["comments"] if comment["me"]]
         if (known and not done and not pr and said and MENTIONS_PR.search(said[-1]["text"]) and days_since(said[-1]["at"]) <= 14
                 and (not landed or unmerged)):
@@ -1207,6 +1472,14 @@ def focus(tickets, ranks, snoozed):
 
 # ---- one check ----
 
+TRACKER_NAMES = {"linear": "Linear", "jira": "Jira"}
+
+
+def tracker_of(project):
+    """The ticket tracker a project reads: what its "tracker" says, else Linear."""
+    return project.get("tracker") if project.get("tracker") in TRACKER_NAMES else "linear"
+
+
 def load_project(name):
     with open(paths.projects_file()) as handle:
         project = dict(json.load(handle).get("projects", {})[name])
@@ -1240,17 +1513,22 @@ def gather(project, old):
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=4) as pool:
-        jobs = {"linear": pool.submit(timed("linear", lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat))),
+        tracker = tracker_of(project)
+        reader = (lambda: read_jira(project, wanted_by_chat)) if tracker == "jira" else \
+            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat))
+        jobs = {tracker: pool.submit(timed(tracker, reader)),
                 "git": pool.submit(timed("git", lambda: read_git(project, known))),
                 "azure": pool.submit(timed("azure", lambda: read_azure(project))) if project.get("azure_devops") else None,
                 "github": pool.submit(timed("github", lambda: read_github(project, repos or [project["root"]]))) if project.get("github_owners") else None}
         try:
-            issues, me = jobs["linear"].result()
-            sources["linear"] = "read"
+            issues, me = jobs[tracker].result()
+            sources[tracker] = "read"
         except Unreadable as error:
-            problems.append("Linear: %s. Tickets, statuses and comments are as the last check left them." % error)
-            sources["linear"] = str(error)
+            problems.append("%s: %s. Tickets, statuses and comments are as the last check left them." % (TRACKER_NAMES[tracker], error))
+            sources[tracker] = str(error)
             issues, me = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}, None
+        for issue in issues.values():
+            issue["tracker"] = TRACKER_NAMES[tracker]      # the name the wording uses: "In Review in Jira"
         try:
             git = jobs["git"].result()
             sources["git"] = "read"
@@ -1440,7 +1718,7 @@ def short(text, limit):
 def told(ticket_id, one, before):
     """One ticket, as the agent is told about it: only what changes a judgement, in few words."""
     issue = one["issue"]
-    entry = {"id": ticket_id, "title": issue["title"], "linear": "%s (%s)" % (issue["state_name"], issue["state_type"]) if issue.get("known", True) else issue["state_name"],
+    entry = {"id": ticket_id, "title": issue["title"], "status": "%s (%s)" % (issue["state_name"], issue["state_type"]) if issue.get("known", True) else issue["state_name"],
              "priority": issue["priority"], "parent": issue["parent"], "created": (issue["created"] or "")[:10], "updated": (issue["updated"] or "")[:16]}
     if before and before.get("title") and before["title"] != issue["title"]:
         entry["short_title"] = before["title"]
@@ -1644,9 +1922,34 @@ def azure_organizations():
     return found
 
 
-def readiness():
-    """What each source is read with. `connect` marks the ones the Settings page can connect with a button."""
+def jira_row(site):
+    if os.environ.get("JIRA_EMAIL") and os.environ.get("JIRA_API_TOKEN"):
+        return {"ready": True, "how": "a token in JIRA_API_TOKEN, for %s" % site, "site": site}
+    if jira_login(site):
+        return {"ready": True, "how": "an API token saved for %s" % site, "token": "saved", "site": site}
+    return {"ready": False, "token": "offer", "site": site, "email": True,
+            "how": "your Atlassian email and an API token made at id.atlassian.com/manage-profile/security/api-tokens, for %s" % site}
+
+
+def readiness(project=None):
+    """What each source is read with. `connect` marks the ones the Settings page can connect with a button.
+    With a project, only the sources that project reads: its tracker, git, and the pull request hosts it lists."""
     rows = {"git": {"ready": bool(shutil.which("git")), "how": "the repositories on this machine"}}
+    if project:
+        try:
+            described = load_project(project)
+        except (OSError, ValueError, KeyError):
+            described = {}
+        uses = {"git", tracker_of(described)}
+        if described.get("github_owners"):
+            uses.add("github")
+        if described.get("azure_devops"):
+            uses.add("azure")
+        rows = {key: value for key, value in readiness().items() if key in uses}
+        if "jira" in uses:
+            site = jira_site((described.get("jira") or {}).get("site"))
+            rows["jira"] = jira_row(site) if site else {"ready": False, "how": "name the project's Jira site in Sources above"}
+        return rows
     signed_in = bool(shutil.which("gh")) and subprocess.run(["gh", "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
     rows["github"] = {"ready": signed_in, "how": "the gh command" if signed_in else "install gh and run: gh auth login"}
 
@@ -1673,6 +1976,11 @@ def readiness():
     elif trying.get("state") == "failed" and time.time() - trying.get("at", 0) < 120 and not rows["azure"]["ready"]:
         rows["azure"]["how"] = "could not connect: %s" % trying.get("error")
 
+    sites = jira_sites()
+    if sites:
+        # One row for every Jira site a project reads; each signs in on its own.
+        rows["jira"] = jira_row(sites[0]) if len(sites) == 1 else {
+            "ready": all(jira_login(site) for site in sites), "how": "a token for each site below", "sites": [dict(jira_row(site), site=site) for site in sites]}
     if linear_key():
         rows["linear"] = {"ready": True, "how": "an API key on this machine"}
     elif linear_connected():

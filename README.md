@@ -33,13 +33,14 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 | | Supported |
 | --- | --- |
 | Agents | Any agent that can read a file and run a shell command. Skills are installed for Claude Code, Codex, Cursor, Gemini CLI and OpenCode. |
-| Ticket tracker | Linear, through the agent's Linear connector or MCP server |
+| Ticket tracker | Linear, through the agent's Linear connector or MCP server; Jira Cloud, with an API token. Each project picks its own |
 | Pull requests | GitHub (`gh`), Azure DevOps (a personal access token, or its MCP server) |
 | Board's Refresh button | Claude Code and Codex built in; any other agent by giving its command line |
 | System | macOS or Linux, Python 3.8 or newer, git |
 
 The check reads the sources itself: Linear through the same MCP sign-in your agent uses,
-GitHub through `gh`, and Azure DevOps with a token you paste on the board. No key is typed
+Jira with your Atlassian email and an API token, GitHub through `gh`, and Azure DevOps with a
+token you paste on the board. No key is typed
 into a chat. When the board cannot read a source, the agent's own connectors can stand in.
 
 ## Set it up by hand
@@ -129,9 +130,13 @@ That is all the installer's skills do, so this works with any agent.
 - **Dismiss** hides a mismatch on later runs too. **Snooze** takes a ticket off the board
   for a day, a week, or until a date you pick. Both ask first, and both can be undone from the board.
 - **History** lists every stage change the check has seen.
-- **Settings** shows what the Refresh button runs and lets you change the agent (Claude Code or
-  Codex), its model, effort and time limit, and what the New chat menu offers. Everything else in
-  `board.json` is shown there and changed in the file.
+- Settings come in two places. **Settings** on the main page is for every project: the
+  accounts this machine signs in to, the automatic check, what the Refresh button runs (Claude
+  Code or Codex, its model, effort and time limit), and what the New chat menu offers. A
+  project's own **Settings** tab says what that project reads (its tracker, ticket prefixes,
+  Azure DevOps repositories and GitHub owners) and can change any of those defaults for that
+  project alone; a setting it leaves alone follows the one for every project. Everything else
+  in `board.json` is shown there and changed in the file.
 - Keys: `j` `k` move, `Enter` opens, `/` searches, `r` refreshes, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
@@ -243,6 +248,7 @@ Then each ticket is judged one of two ways, set by **Judge with** on the Setting
   only. The rest keep their words. This costs tokens on every change.
 
 Either way, nothing is saved when nothing changed, and a changed ticket is marked new for the day.
+A project can judge its own way, or check on its own timer, from its Settings tab.
 
 "Checked … ago" at the top of the board says when it last looked. The switch, and how
 often it runs, are on the board's Settings page.
@@ -388,8 +394,19 @@ counts.
 of them. Nothing personal is stored in the repository, and its `.gitignore` refuses the
 settings files in case one is copied in.
 
+A project reads Jira with `"tracker": "jira"` and `"jira": {"site": "acme.atlassian.net"}`;
+its ticket prefixes are then its Jira project keys. The sign-in is your Atlassian email and an
+API token made at id.atlassian.com/manage-profile/security/api-tokens, added once per site
+under Accounts in Settings (or `JIRA_EMAIL` and `JIRA_API_TOKEN` in the environment). A done
+status named like Won't Do, Cancelled or Duplicate counts as cancelled. To try Jira without a
+site, `dev/fake_jira.py` stands in for one; its first lines say how.
+
 `examples/projects.json` shows the projects file. It is normally written by the
-`tickets-setup` skill; `deploy_branches` is the one thing to add by hand, for a repository
+`tickets-setup` skill, and a project's sources can also be changed in its Settings tab.
+`"tracker"` names where its tickets come from (`linear`, the default when it is left out), and
+`"settings"` holds the `board.json` values that project sets for itself (`watch`,
+`watch_minutes`, `judge`, `agent`, `model`, `effort`, `refresh_mode`, `refresh_scope`,
+`timeout_minutes`). `deploy_branches` is the one thing to add by hand, for a repository
 that deploys by merging into a branch. Other repositories are read by tag: a merge commit
 inside a `stg-*` tag is on staging, inside a `prd-*` tag on production.
 

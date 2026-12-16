@@ -5,7 +5,7 @@ description: Set up a project for the /tickets morning check and the chat-title 
 
 # Set up a project for /tickets
 
-Projects live in the projects file (`~/.config/tickets-board/projects.json`). Each entry has a root folder (every git repository directly inside it belongs to the project), ticket prefixes, Azure DevOps repositories and GitHub owners. The ticket check reads that file, and so does the optional chat-title hook of the Claude desktop app.
+Projects live in the projects file (`~/.config/tickets-board/projects.json`). Each entry has a root folder (every git repository directly inside it belongs to the project), ticket prefixes, Azure DevOps repositories and GitHub owners. An entry can also name its ticket tracker and keep settings of its own; saving with `--replace` keeps those, and the board's Settings tab for the project changes them. The ticket check reads that file, and so does the optional chat-title hook of the Claude desktop app.
 
 Run every command below from the project's folder. If your shell does not keep its folder between commands, put `cd <folder> &&` in front of each one.
 
@@ -42,7 +42,7 @@ A project with no tracker prefix or no pull-request host is fine: leave that par
 tickets gather --add <name> --root <folder> --prefixes ABC,DEF --azure <project>/<repository> --github <owner>
 ```
 
-Repeat `--azure` and `--github` for each one, and leave a flag out when there is nothing for it. Add `--replace` only when changing a project that exists and the user asked for that. The script prints `"saved": true` with the entry, or `"saved": false` with the reason; on a refusal, tell the user the reason and ask again for that one value.
+Repeat `--azure` and `--github` for each one, and leave a flag out when there is nothing for it. When the project's tickets are in Jira, add `--jira <site>` (such as `acme.atlassian.net`) and give its Jira project keys as `--prefixes`; the user then adds their Atlassian email and an API token under Accounts in the board's Settings, which is theirs to type, never yours. Add `--replace` only when changing a project that exists and the user asked for that. The script prints `"saved": true` with the entry, or `"saved": false` with the reason; on a refusal, tell the user the reason and ask again for that one value.
 
 ## 4. Check it and hand back
 

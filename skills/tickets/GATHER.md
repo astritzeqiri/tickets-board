@@ -8,6 +8,8 @@ Keep the number of calls flat. One list call per source, then detail calls only 
 
 ## 1. Gather, in parallel
 
+**The tracker.** The project's entry (from `gather --which`) names it: `"tracker": "jira"` with a `jira.site` means Jira, anything else Linear. For Jira, use this agent's Jira or Atlassian tool if it has one: one search for the open issues assigned to the user in the project's keys (`assignee = currentUser() AND statusCategory != Done AND project in (<ticket_prefixes>)`), one for what closed in the last three days, then comments only for the tickets that need them, as below. With no such tool, Jira is skipped and named under **Could not check**. Linear is read like this:
+
 **Linear.** With the Linear tool, four `list_issues` calls with assignee `me`, one per open state type: `state: "started"`, `"unstarted"`, `"backlog"`, `"triage"`. Always pass `fields: ["title", "status", "statusType", "priority", "updatedAt", "createdAt", "cycleId", "parentId"]` and `limit: 100`. `parentId` names the ticket a sub-issue belongs to. Never list without a state: the unfiltered list is hundreds of finished tickets. A fifth call with `completedAt: "-P3D"` gives what closed since the last run. Linear's own status names matter here: "In Review" and "Blocked" are states the user sets by hand, so compare them with what git and the pull requests show. Keep only tickets whose id starts with one of the project's `ticket_prefixes`; the rest belong to another project.
 
 **Last run.** The project's memory is its saved run, read and written only through `tickets state`:

@@ -309,6 +309,48 @@ def projects():
     return names
 
 
+def overview():
+    """Every project for the board's main page: the ones in the projects file and the ones with a saved run,
+    each with how its tickets stand in its last run."""
+    try:
+        with open(paths.projects_file()) as handle:
+            configured = json.load(handle).get("projects") or {}
+    except (OSError, ValueError, AttributeError):
+        configured = {}
+    names = sorted(set(name for name in configured if isinstance(name, str) and NAME.match(name)) | set(projects()))
+    today = now()[:10]
+    with JOBS_LOCK:
+        refreshing = set(name for name, job in JOBS.items() if job["status"] == "running")
+    rows = []
+    for name in names:
+        setup = configured.get(name) if isinstance(configured.get(name), dict) else {}
+        state = load(name)
+        tickets = state.get("tickets") or {}
+        asleep = set(key for key, until in state["decisions"]["snoozed"].items() if until > today and key in tickets)
+        counts = {"mine": 0, "theirs": 0, "not_started": 0, "done": 0}
+        for key, ticket in tickets.items():
+            # A sub-issue is counted under its parent on the board, so it is left out here too.
+            if key in asleep or (ticket.get("parent") in tickets):
+                continue
+            if ticket.get("move") in counts:
+                counts[ticket["move"]] += 1
+        dismissed = state["decisions"]["dismissed"]
+        rows.append({
+            "name": name,
+            "configured": name in configured,
+            "prefixes": [one for one in setup.get("ticket_prefixes") or [] if isinstance(one, str)],
+            "tracker": tracker(setup) if name in configured else None,
+            "sources": {"github": len(setup.get("github_owners") or []), "azure": len(setup.get("azure_devops") or [])},
+            "at": state.get("at"),
+            "counts": counts,
+            "snoozed": len(asleep),
+            "mismatches": len([one for one in state.get("mismatches") or [] if one.get("key") not in dismissed]),
+            "could_not_check": len(state.get("could_not_check") or []),
+            "running": name in refreshing or name in WATCHING,
+        })
+    return {"now": now(), "projects": rows}
+
+
 # ---- Refresh: the board's button runs the ticket check with an agent's command line, headless ----
 
 RUNS = paths.CACHE
@@ -342,24 +384,75 @@ DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 
 
-def board_config():
-    """board.json in the settings folder says which agent the Refresh button runs, and how."""
+def board_config(project=None):
+    """board.json in the settings folder says which agent the Refresh button runs, and how. With a project,
+    the values that project sets for itself in the projects file ("settings") are laid over it."""
     config = dict(DEFAULTS)
-    try:
-        with open(os.path.join(paths.HOME, "board.json")) as handle:
-            given = json.load(handle)
-    except (OSError, ValueError):
-        given = {}
+    given = read_settings()
     # Names from before other agents could be used.
     if "claude" in given:
         given.setdefault("binary", given.pop("claude"))
     if "config_dir" in given:
         given.setdefault("profile_dir", given.pop("config_dir"))
     config.update(given)
+    own = project_overrides(project) if project else {}
+    if own.get("agent") and own["agent"] != config["agent"] and not config.get("command"):
+        # A project that runs the other agent takes that agent's program, profile, model and effort as saved globally.
+        kept = (config.get("per_agent") or {}).get(own["agent"]) or {}
+        for key in PER_AGENT:
+            config[key] = kept.get(key)
+        config["agent"] = own["agent"]
+    config.update({key: value for key, value in own.items() if key != "agent"})
     if config.get("command"):
         config["agent"] = given.get("agent") or "custom"
     config["label"] = AGENTS.get(config["agent"], config["agent"])
     return config
+
+
+# ---- The projects file, and what one project sets for itself ----
+
+# What a project may set for itself instead of using what board.json says for every project.
+PROJECT_KEYS = ("watch", "watch_minutes", "judge", "agent", "model", "effort", "refresh_mode", "refresh_scope", "timeout_minutes")
+# The ticket tracker a project reads. A project that names none reads Linear, as every project did before.
+TRACKERS = {"linear": "Linear", "jira": "Jira"}
+
+
+def read_projects():
+    """The whole projects file, or {} when there is none. A file that is not JSON is an error, not an empty file."""
+    try:
+        with open(paths.projects_file(), encoding="utf-8") as handle:
+            document = json.load(handle)
+    except OSError:
+        return {}
+    if not isinstance(document, dict):
+        raise ValueError("%s does not hold an object" % paths.projects_file())
+    return document
+
+
+def project_entry(project):
+    try:
+        entry = (read_projects().get("projects") or {}).get(project)
+    except ValueError:
+        return {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def project_overrides(project):
+    own = project_entry(project).get("settings")
+    if not isinstance(own, dict):
+        return {}
+    clean = {}
+    for key in PROJECT_KEYS:
+        if key in own and own[key] is not None:
+            try:
+                clean[key] = checked(key, own[key])
+            except ValueError:
+                pass        # a value edited by hand that does not pass is left out, so the global one counts
+    return clean
+
+
+def tracker(entry):
+    return entry.get("tracker") if entry.get("tracker") in TRACKERS else "linear"
 
 
 # ---- Settings page: what board.json says, and the few values the page may change ----
@@ -387,7 +480,9 @@ def read_settings():
 
 
 def settings(project):
-    """All the page shows: the refresh agent, the chat sources, the projects and where things are."""
+    """All the page shows: the refresh agent, the chat sources, the projects and where things are.
+    `refresh` is what every project uses. With a project, `project` adds what that project reads,
+    what it sets for itself (`own`) and what it ends up with (`refresh` and `watch` there)."""
     config = board_config()
     binary = os.path.expanduser(config.get("binary") or (config["command"][0] if config.get("command") else config["agent"]))
     mcp = config.get("mcp_config") or "mcp.json"
@@ -419,7 +514,11 @@ def settings(project):
             "claude_app_dirs": config.get("claude_app_dirs") or [],
             "sources": found[1]["sources"] if found else {},
         },
-        "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [],
+        "project": project_settings(project, known) if project else None,
+        "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
+                  "judge": "rules" if judge_by_rules(config) else "agent"},
+        "trackers": [{"id": key, "label": label} for key, label in TRACKERS.items()],
+        "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [], "tracker": tracker(one), "jira_site": (one.get("jira") or {}).get("site") or "", "own": project_overrides(name),
                       "azure_devops": ["%s/%s" % (entry.get("project"), entry.get("repository")) for entry in one.get("azure_devops") or []],
                       "github_owners": one.get("github_owners") or []} for name, one in sorted(known.items())],
         "usage": usage_summary(),
@@ -427,17 +526,83 @@ def settings(project):
     }
 
 
+def project_settings(project, known):
+    check_name(project)
+    entry = known.get(project) if isinstance(known.get(project), dict) else None
+    if entry is None:
+        return {"name": project, "configured": False}
+    config = board_config(project)
+    binary = os.path.expanduser(config.get("binary") or (config["command"][0] if config.get("command") else config["agent"]))
+    return {
+        "name": project, "configured": True, "root": entry.get("root"), "tracker": tracker(entry),
+        "jira_site": (entry.get("jira") or {}).get("site") or "",
+        "ticket_prefixes": entry.get("ticket_prefixes") or [],
+        "azure_devops": [{"project": one.get("project") or "", "repository": one.get("repository") or ""}
+                         for one in entry.get("azure_devops") or [] if isinstance(one, dict)],
+        "github_owners": entry.get("github_owners") or [],
+        "deploy_branches": entry.get("deploy_branches") or {},
+        "own": project_overrides(project),
+        "refresh": {"agent": config["agent"], "label": config["label"], "model": config.get("model") or "",
+                    "effort": config.get("effort") or "", "timeout_minutes": config.get("timeout_minutes") or 25,
+                    "mode": config.get("refresh_mode") if config.get("refresh_mode") in MODES else "lean",
+                    "scope": config.get("refresh_scope") if config.get("refresh_scope") in SCOPES else "all",
+                    "program": shutil.which(binary) or binary, "found": bool(shutil.which(binary))},
+        "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
+                  "judge": "rules" if judge_by_rules(config) else "agent"},
+    }
+
+
+def checked(key, value):
+    """One setting's value, checked. Raises ValueError with what is wrong."""
+    if key == "agent":
+        if value not in AGENTS:
+            raise ValueError("agent must be one of: %s" % ", ".join(AGENTS))
+        return value
+    if key == "model":
+        model = value or ""
+        if not isinstance(model, str) or not re.match(r"^[A-Za-z0-9._:\[\]/-]{0,80}$", model):
+            raise ValueError("the model name has characters a model name does not use")
+        return model or None
+    if key == "effort":
+        if (value or "") not in EFFORTS:
+            raise ValueError("effort must be low, medium, high or empty")
+        return value or None
+    if key == "timeout_minutes":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 120:
+            raise ValueError("the time limit must be 1 to 120 minutes")
+        return int(value)
+    if key == "refresh_mode":
+        if value not in MODES:
+            raise ValueError("refresh_mode is lean or full")
+        return value
+    if key == "refresh_scope":
+        if value not in SCOPES:
+            raise ValueError("refresh_scope is all or changed")
+        return value
+    if key == "judge":
+        if value not in JUDGES:
+            raise ValueError("judge is rules or agent")
+        return value
+    if key == "watch":
+        if not isinstance(value, bool):
+            raise ValueError("watch is on or off")
+        return value
+    if key == "watch_minutes":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 720:
+            raise ValueError("the automatic check runs every 1 to 720 minutes")
+        return int(value)
+    raise ValueError("%s is not a setting" % key)
+
+
 def save_settings(body):
-    """Change the values the page may change. Each one is checked; anything else in the request is ignored."""
+    """Change the values the page may change for every project. Each one is checked; anything else in the request is ignored."""
     given = read_settings()
     if "claude" in given:
         given.setdefault("binary", given.pop("claude"))
     if "config_dir" in given:
         given.setdefault("profile_dir", given.pop("config_dir"))
     if "agent" in body and not given.get("command"):
-        agent = body["agent"]
-        if agent not in AGENTS:
-            raise ValueError("agent must be one of: %s" % ", ".join(AGENTS))
+        agent = checked("agent", body["agent"])
         before = given.get("agent") or "claude"
         if agent != before:
             # A program path, profile and model belong to one agent: keep them aside and bring the other's back.
@@ -445,41 +610,9 @@ def save_settings(body):
             kept[before] = {key: given.pop(key) for key in PER_AGENT if key in given}
             given.update(kept.pop(agent, {}))
             given["agent"] = agent
-    if "model" in body:
-        model = body["model"] or ""
-        if not isinstance(model, str) or not re.match(r"^[A-Za-z0-9._:\[\]/-]{0,80}$", model):
-            raise ValueError("the model name has characters a model name does not use")
-        given["model"] = model or None
-    if "effort" in body:
-        if (body["effort"] or "") not in EFFORTS:
-            raise ValueError("effort must be low, medium, high or empty")
-        given["effort"] = body["effort"] or None
-    if "timeout_minutes" in body:
-        minutes = body["timeout_minutes"]
-        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 120:
-            raise ValueError("the time limit must be 1 to 120 minutes")
-        given["timeout_minutes"] = int(minutes)
-    if "refresh_mode" in body:
-        if body["refresh_mode"] not in MODES:
-            raise ValueError("refresh_mode is lean or full")
-        given["refresh_mode"] = body["refresh_mode"]
-    if "refresh_scope" in body:
-        if body["refresh_scope"] not in SCOPES:
-            raise ValueError("refresh_scope is all or changed")
-        given["refresh_scope"] = body["refresh_scope"]
-    if "judge" in body:
-        if body["judge"] not in JUDGES:
-            raise ValueError("judge is rules or agent")
-        given["judge"] = body["judge"]
-    if "watch" in body:
-        if not isinstance(body["watch"], bool):
-            raise ValueError("watch is on or off")
-        given["watch"] = body["watch"]
-    if "watch_minutes" in body:
-        minutes = body["watch_minutes"]
-        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 720:
-            raise ValueError("the automatic check runs every 1 to 720 minutes")
-        given["watch_minutes"] = int(minutes)
+    for key in ("model", "effort", "timeout_minutes", "refresh_mode", "refresh_scope", "judge", "watch", "watch_minutes"):
+        if key in body:
+            given[key] = checked(key, body[key])
     if "new_chat" in body:
         wanted = body["new_chat"]
         ids = [one["id"] for one in STARTERS]
@@ -495,6 +628,84 @@ def save_settings(body):
         json.dump(given, handle, indent=1, ensure_ascii=False)
         handle.write("\n")
     os.replace(tmp, settings_file())
+    return True
+
+
+PREFIX = re.compile(r"^[A-Z][A-Z0-9]*$")
+AZURE_PART = re.compile(r"^[^/\\?#%\x00-\x1f]{1,100}$")
+OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+
+def save_project(body):
+    """Change what one project reads and the settings it keeps for itself. Every other key in its entry
+    (its folder, deploy branches, anything added by hand) is kept as it is."""
+    name = check_name(body.get("project"))
+    document = read_projects()
+    entry = (document.get("projects") or {}).get(name)
+    if not isinstance(entry, dict):
+        raise ValueError("%s is not in the projects file; set it up with the tickets-setup skill first" % name)
+    import watch
+    if "tracker" in body:
+        if body["tracker"] not in TRACKERS:
+            raise ValueError("the tracker is one of: %s" % ", ".join(TRACKERS))
+        entry["tracker"] = body["tracker"]
+    if "jira_site" in body:
+        if body["jira_site"]:
+            site = watch.jira_site(body["jira_site"]) if isinstance(body["jira_site"], str) else None
+            if not site:
+                raise ValueError("a Jira site is its address, such as acme.atlassian.net")
+            entry["jira"] = dict(entry.get("jira") if isinstance(entry.get("jira"), dict) else {}, site=site)
+        else:
+            entry.pop("jira", None)
+    if entry.get("tracker") == "jira" and not watch.jira_site((entry.get("jira") or {}).get("site")):
+        raise ValueError("a project that reads Jira needs its Jira site, such as acme.atlassian.net")
+    if "ticket_prefixes" in body:
+        prefixes = body["ticket_prefixes"]
+        if not isinstance(prefixes, list) or len(prefixes) > 20 or not all(isinstance(one, str) and PREFIX.match(one.strip().upper()) for one in prefixes):
+            raise ValueError("a ticket prefix is capital letters and digits, starting with a letter, such as ABC")
+        entry["ticket_prefixes"] = list(dict.fromkeys(one.strip().upper() for one in prefixes))
+    if "azure_devops" in body:
+        listed = body["azure_devops"]
+        if not isinstance(listed, list) or len(listed) > 50:
+            raise ValueError("azure_devops is a list of project and repository pairs")
+        clean = []
+        for one in listed:
+            if not isinstance(one, dict) or not all(isinstance(one.get(key), str) and AZURE_PART.match(one[key].strip()) for key in ("project", "repository")):
+                raise ValueError("each Azure DevOps entry names a project and a repository, such as Web/api")
+            pair = {"project": one["project"].strip(), "repository": one["repository"].strip()}
+            # An organization set by hand on an entry is kept; the board does not edit it.
+            before = next((old for old in entry.get("azure_devops") or [] if isinstance(old, dict)
+                           and old.get("project") == pair["project"] and old.get("repository") == pair["repository"]), {})
+            if pair not in clean:
+                clean.append(dict(before, **pair))
+        entry["azure_devops"] = clean
+    if "github_owners" in body:
+        owners = body["github_owners"]
+        if not isinstance(owners, list) or len(owners) > 20 or not all(isinstance(one, str) and OWNER.match(one.strip()) for one in owners):
+            raise ValueError("a GitHub owner is a user or organization name, such as acme-inc")
+        entry["github_owners"] = list(dict.fromkeys(one.strip() for one in owners))
+    if "settings" in body:
+        wanted = body["settings"]
+        if not isinstance(wanted, dict):
+            raise ValueError("settings is an object")
+        own = entry.get("settings") if isinstance(entry.get("settings"), dict) else {}
+        for key, value in wanted.items():
+            if key not in PROJECT_KEYS:
+                raise ValueError("%s cannot be set for one project" % key)
+            if value is None:
+                own.pop(key, None)      # back to what every project uses
+            else:
+                own[key] = checked(key, value)
+        if own:
+            entry["settings"] = own
+        else:
+            entry.pop("settings", None)
+    tmp = paths.projects_file() + ".tmp"
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    os.replace(tmp, paths.projects_file())
     return True
 
 
@@ -609,6 +820,8 @@ def step_for(name, given):
         return "Reading GitHub pull requests"
     if "Linear" in name or "linear" in name:
         return "Reading Linear"
+    if "jira" in name.lower() or "atlassian" in name.lower():
+        return "Reading Jira"
     if "azure-devops" in name:
         return "Reading Azure DevOps pull requests"
     if name in ("Write", "Edit"):
@@ -911,7 +1124,7 @@ def drive(job, config, command, changes, stdin_text, cwd):
 
 
 def work(project, job):
-    config = board_config()
+    config = board_config(project)
     os.makedirs(RUNS, exist_ok=True)
     job["agent"] = config["label"]
     job["model"] = config.get("model") or "default"
@@ -1066,7 +1279,7 @@ def start_refresh(project):
         if job and job["status"] == "running":
             return job
         job = {"project": project, "status": "running", "started": now(), "finished": None,
-               "steps": ["Starting " + board_config()["label"]], "calls": 0, "error": None, "log": []}
+               "steps": ["Starting " + board_config(project)["label"]], "calls": 0, "error": None, "log": []}
         JOBS[project] = job
     threading.Thread(target=run_refresh, args=(project, job), daemon=True).start()
     return job
@@ -1113,7 +1326,7 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
                 json.dump({key: value for key, value in result.items() if key != "about"}, handle, indent=1)
         return result
 
-    config = board_config()
+    config = board_config(project)
     rules_only = judge_by_rules(config) and not (ticket and agent)
     result["judge"] = "rules" if rules_only else "agent"
     try:
@@ -1231,7 +1444,7 @@ def check_now(project, ticket=None, agent=False):
 
 def watch_summary(project):
     import watch
-    config = board_config()
+    config = board_config(project if project and NAME.match(project) else None)
     last = watch.last_status(project) if project and NAME.match(project) else {}
     return {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
             "judge": "rules" if judge_by_rules(config) else "agent",
@@ -1287,10 +1500,11 @@ def watch_loop():
     time.sleep(3)
     while True:
         try:
-            config = board_config()
-            if config.get("watch"):
-                every = max(1, int(config.get("watch_minutes") or 2)) * 60
-                for project in projects():
+            for project in projects():
+                # Each project can keep its own automatic check: on or off, and how often.
+                config = board_config(project)
+                if config.get("watch"):
+                    every = max(1, int(config.get("watch_minutes") or 2)) * 60
                     last = watch.parse_time(watch.last_status(project).get("checked_at"))
                     age = (watch.utc_now() - last).total_seconds() if last else None
                     now_print = local_print(project)
@@ -1310,7 +1524,7 @@ def watch_loop():
 CALLBACK = "http://127.0.0.1:%d/api/connect/callback" % PORT
 PAGE = """<!doctype html><meta charset="utf-8"><title>Tickets board</title>
 <body style="font: 16px system-ui; margin: 15vh auto; max-width: 30em; padding: 0 1em">
-<h1 style="font-size: 20px">%s</h1><p>%s</p><p><a href="/#settings">Back to the board</a></p>"""
+<h1 style="font-size: 20px">%s</h1><p>%s</p><p><a href="/?settings">Back to the board</a></p>"""
 
 
 def page(title, text):
@@ -1323,9 +1537,16 @@ def check_everything():
         threading.Thread(target=watch_once, args=(project,), daemon=True).start()
 
 
-def connect(source, token=None):
+def connect(source, token=None, site=None, email=None):
     import mcp
     import watch
+    if source == "jira":
+        try:
+            watch.jira_save_token(site, email, token)
+        except watch.Unreadable as error:
+            raise ValueError(str(error))
+        threading.Thread(target=check_everything, daemon=True).start()
+        return {"connected": True}
     if source == "azure" and token is not None:
         try:
             watch.azure_save_token(token)
@@ -1351,13 +1572,17 @@ def connect(source, token=None):
         mcp.TRYING["azure"] = {"state": "connecting", "at": time.time()}
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
-    raise ValueError("connect linear or azure")
+    raise ValueError("connect linear, azure or jira")
 
 
-def disconnect(source):
+def disconnect(source, site=None):
     import mcp
     import watch
-    if source == "linear":
+    if source == "jira":
+        if not watch.jira_site(site):
+            raise ValueError("say which Jira site to forget")
+        watch.jira_forget_token(watch.jira_site(site))
+    elif source == "linear":
         mcp.forget("linear")
     elif source == "azure":
         for organization in watch.azure_organizations():
@@ -1365,7 +1590,7 @@ def disconnect(source):
         watch.azure_forget_token()
         mcp.TRYING.pop("azure", None)
     else:
-        raise ValueError("disconnect linear or azure")
+        raise ValueError("disconnect linear, azure or jira")
     return {"disconnected": source}
 
 
@@ -1408,6 +1633,8 @@ class Board(BaseHTTPRequestHandler):
                 return self.send(200, {"tickets_board": True, "refreshing": refreshing})
             if url.path == "/api/projects":
                 return self.send(200, projects())
+            if url.path == "/api/overview":
+                return self.send(200, overview())
             if url.path == "/api/state":
                 project = query.get("project", [""])[0]
                 state = load(project)
@@ -1416,10 +1643,12 @@ class Board(BaseHTTPRequestHandler):
                 state["now"] = now()
                 state["starters"] = starters(board_config())
                 state["watch"] = watch_summary(project)
+                entry = project_entry(project)
+                state["tracker"] = {"kind": tracker(entry), "site": (entry.get("jira") or {}).get("site")}
                 return self.send(200, state)
             if url.path == "/api/refresh":
                 project = check_name(query.get("project", [""])[0])
-                config = board_config()
+                config = board_config(project)
                 answer = {key: value for key, value in last_job(project).items() if key not in ("_usage", "answer")}
                 answer["next"] = {"agent": config["label"], "model": config.get("model") or "default",
                                   "effort": config.get("effort") or "default",
@@ -1429,9 +1658,13 @@ class Board(BaseHTTPRequestHandler):
                 return self.send(200, settings(query.get("project", [""])[0]))
             if url.path == "/api/watch":
                 import watch
-                answer = watch_summary(check_name(query.get("project", [""])[0]))
+                project = query.get("project", [""])[0]
+                if project:
+                    check_name(project)
+                answer = watch_summary(project)
                 if not query.get("quick"):     # the board polls with quick=1 while a check runs: no gh or az calls
-                    answer["ready"] = watch.readiness()
+                    # With a project, only the sources it reads; without one, every account on this machine.
+                    answer["ready"] = watch.readiness(project or None)
                 return self.send(200, answer)
             if url.path == "/api/connect/callback":
                 import mcp
@@ -1453,7 +1686,7 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/connect", "/api/disconnect", "/api/watch/run"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/connect", "/api/disconnect", "/api/watch/run"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -1467,12 +1700,18 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 save_settings(body)
                 return self.send(200, settings(body.get("project") or ""))
+            if path == "/api/project":
+                if not isinstance(body, dict):
+                    raise ValueError("send an object")
+                save_project(body)
+                return self.send(200, settings(body["project"]))
             if path in ("/api/connect", "/api/disconnect"):
                 import mcp
                 try:
                     if path == "/api/connect":
-                        return self.send(200, connect(body.get("source"), body.get("token") if isinstance(body.get("token"), str) else None))
-                    return self.send(200, disconnect(body.get("source")))
+                        text = lambda key: body.get(key) if isinstance(body.get(key), str) else None  # noqa: E731
+                        return self.send(200, connect(body.get("source"), text("token"), text("site"), text("email")))
+                    return self.send(200, disconnect(body.get("source"), body.get("site") if isinstance(body.get("site"), str) else None))
                 except mcp.Failed as error:
                     return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/refresh":

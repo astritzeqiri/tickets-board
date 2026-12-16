@@ -4,7 +4,7 @@
 Usage: gather.py [--project NAME] [--no-fetch] [TICKET ...]
        gather.py --which [--project NAME]
        gather.py --add NAME --root PATH [--prefixes A,B] [--azure PROJECT/REPO ...]
-                 [--github OWNER ...] [--replace]
+                 [--github OWNER ...] [--jira SITE] [--replace]
 
 Works on one project from the projects file (~/.config/tickets-board/projects.json): the one named with --project,
 else the one whose root holds the current folder, else the only one there is. --which
@@ -156,6 +156,7 @@ def add_project(args):
         if project and repository:
             azure.append({"project": project, "repository": repository})
     github = values("--github")
+    jira = values("--jira")
     replace = "--replace" in args
 
     def fail(reason):
@@ -169,6 +170,11 @@ def add_project(args):
     root = os.path.realpath(os.path.expanduser(roots[0]))
     if not os.path.isdir(root):
         return fail("%s is not a folder" % root)
+    site = None
+    if jira:
+        site = re.sub(r"^https?://", "", jira[0].strip().lower()).split("/")[0]
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+", site):
+            return fail("--jira takes the Jira site, such as acme.atlassian.net")
     bad = [p for p in prefixes if not re.fullmatch(r"[A-Z][A-Z0-9]*", p)]
     if bad:
         return fail("not a ticket prefix: %s" % ", ".join(bad))
@@ -190,8 +196,12 @@ def add_project(args):
 
     home = os.path.realpath(os.path.expanduser("~"))
     shown = "~" + root[len(home):] if root.startswith(home + os.sep) else root
-    projects[names[0]] = {"root": shown, "ticket_prefixes": prefixes,
-                          "azure_devops": azure, "github_owners": github}
+    # Replacing keeps what this command does not set: the tracker, deploy branches and the project's own settings.
+    kept = projects.get(names[0]) if replace and isinstance(projects.get(names[0]), dict) else {}
+    projects[names[0]] = dict(kept, root=shown, ticket_prefixes=prefixes, azure_devops=azure, github_owners=github)
+    if site:
+        # Jira's project keys are the ticket prefixes; the site is where they are read.
+        projects[names[0]].update(tracker="jira", jira=dict(kept.get("jira") or {}, site=site))
     os.makedirs(os.path.dirname(hook.PROJECTS_FILE), exist_ok=True)
     with open(hook.PROJECTS_FILE, "w", encoding="utf-8") as handle:
         json.dump(document, handle, ensure_ascii=False, indent=2)

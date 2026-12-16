@@ -19,7 +19,7 @@ flowchart TD
 
     C[The check] --> G
     R[Refresh] --> G
-    G["Read the sources (code)<br/>chats · Linear · git · Azure DevOps · GitHub"] --> B
+    G["Read the sources (code)<br/>chats · Linear or Jira · git · Azure DevOps · GitHub"] --> B
     B["Judge every ticket by rule (code)<br/>stage · move · reason · words · mismatches · focus"] --> D{Who judges?}
     D -- "rules (default)" --> S
     D -- "agent setting, Recheck with the agent, Refresh" --> A["The agent judges and words<br/>the changed tickets (AI)"]
@@ -59,6 +59,7 @@ their webhooks need a public address, and the board runs on your machine.
 |---|---|---|
 | Chats | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your chats are about, by the id in a chat's title, so a ticket assigned to someone else still shows when you have a chat about it |
 | Linear | Its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block |
+| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token, saved per site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
 | Azure DevOps | A personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
 | GitHub | The `gh` command | The same, plus failing checks |
@@ -235,7 +236,10 @@ the new chat menu with its prompt, its links, and snooze.
 
 ## 7. Settings that change the flow
 
-In `~/.config/tickets-board/board.json`, or on the Settings page:
+In `~/.config/tickets-board/board.json`, or on the main page's Settings. A project can set any
+of these for itself in its own Settings tab, kept under `"settings"` in its entry in
+`projects.json`; what it leaves out follows `board.json`. The New chat menu, the program
+paths and a custom command line are the same for every project.
 
 | Key | Default | Effect |
 |---|---|---|
