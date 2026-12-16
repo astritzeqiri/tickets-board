@@ -137,6 +137,8 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
    with a link to where the wait happens: the pull request, the ticket or the Slack conversation. */
 .waitfor { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--dim); }
 .waitfor .ico { flex: none; }
+.waitfor .sub-of { flex: none; font-size: 12px; }
+.waitfor .more-subs { flex: none; color: var(--dim); }
 .waitfor .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .waitfor .what b { font-weight: 500; color: var(--text); }
 .waitfor.stale .ico, .waitfor.stale .what b { color: var(--warn); }
@@ -931,7 +933,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
           title=${"Waiting since " + when(ticket.waiting_since) + (stale ? ", more than two working days" : "")}>${shortAgo(ticket.waiting_since, now)}</span>`}</div>`}
         ${compact && compactFacts}
         ${compact && wait && html`<div class=${"waitfor" + (stale ? " stale" : "")} title=${"Waiting since " + when(ticket.waiting_since)}>
-          <${Icon} name="clock" /><span class="what" title=${wait.verb + " " + wait.on}><b>${wait.verb}</b> ${wait.on}</span>
+          <${Icon} name="clock" />${wait.sub && html`<${Link} url=${wait.subUrl} cls="id sub-of">${wait.sub}<//>`}<span class="what" title=${(wait.sub ? wait.sub + ": " : "") + wait.verb + " " + wait.on + (wait.more ? " (and " + wait.more + " more sub-issue" + (wait.more > 1 ? "s" : "") + " of yours)" : "")}><b>${wait.verb}</b> ${wait.on}</span>${wait.more > 0 && html`<span class="more-subs">+${wait.more}</span>`}
           ${wait.links.length > 0 && html`<span class="go-to">${wait.links.map((link) => html`<a key=${link.url} href=${link.url}
             target="_blank" rel="noreferrer" onClick=${stop} data-tip=${link.hint} aria-label=${link.hint}><${Mark} url=${link.url} plain /></a>`)}</span>`}
         </div>`}
@@ -1144,7 +1146,15 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
   const REF = /\b([A-Z][A-Z0-9]*-\d+)\b|\bPR\s*#?(\d+)\b/g;
   const waitOf = (id) => {
     const ticket = tickets[id], key = reasonOf(ticket), on = ticket.waiting_on || "";
-    if (ticket.move !== "theirs" || !on || key === "subissues") return null;
+    if (ticket.move !== "theirs" || !on) return null;
+    // A parent that waits on its sub-issues says what the one of yours that waits longest waits for, named by its id;
+    // the others' sub-issues are in its details.
+    if (key === "subissues") {
+      const mine = (kids[id] || []).filter((kid) => tickets[kid].mine !== false && tickets[kid].move === "theirs" && reasonOf(tickets[kid]) !== "subissues")
+        .sort((a, b) => (tickets[a].waiting_since || "").localeCompare(tickets[b].waiting_since || ""));
+      const first = mine.length > 0 && waitOf(mine[0]);
+      return first ? { ...first, sub: mine[0], subUrl: safe(tickets[mine[0]].url), more: mine.length - 1 } : null;
+    }
     const prs = (ticket.links || []).filter((link) => /^PR\b/i.test(link.label || "") && safe(link.url));
     // The tooltip names what opens, and where: "Open PR 9958 in Azure DevOps".
     const inApp = (url) => (MARK_NAMES[markOf(url)] ? " in " + MARK_NAMES[markOf(url)] : "");
@@ -1156,15 +1166,18 @@ function Board({ project, state, decide, showAlerts, query, clear, checking, che
       const url = other ? other !== id && safe(urlOf(other)) : pr && pr.url;
       if (url && !named.some((link) => link.url === url)) named.push({ url, label: other || pr.label, hint: "Open " + (other || pr.label) + inApp(url) });
     }
-    const verb = { review: "Review from", deploy: "Deploy by", blocked: "Blocked by", reply: "Reply from", owner: "Assigned to" }[key] || "Waiting on";
+    // Every line starts "Waiting on" and says what for, then from whom: "Waiting on a reply from Dana Lee".
+    const [verb, by] = { review: ["Waiting on a review", "from "], deploy: ["Waiting on a deploy", "by "], reply: ["Waiting on a reply", "from "] }[key] || ["Waiting on", ""];
+    const whose = key === "owner" && !/owner|nobody|unassigned/i.test(on) ? ", who has it" : "";
+    const what = by + on + whose;
     if (key === "reply") {
       // A reply asked for in Slack: the newest message from that person, or in a DM with them.
       const name = on.split(" ")[0].toLowerCase();
       const said = (ticket.slack || []).find((one) => safe(one.url) && ((one.by || "").toLowerCase().startsWith(name) || (one.where || "").toLowerCase().includes("dm with " + name)));
-      return { verb, on, links: said ? [{ url: safe(said.url), label: "Slack", hint: "Open the conversation in Slack" }] : own };
+      return { verb, on: what, links: said ? [{ url: safe(said.url), label: "Slack", hint: "Open the conversation in Slack" }] : own };
     }
-    if (key === "owner") return { verb, on, links: own };
-    return { verb, on, links: named.length ? named : byPr.length ? byPr : own };
+    if (key === "owner") return { verb, on: what, links: own };
+    return { verb, on: what, links: named.length ? named : byPr.length ? byPr : own };
   };
   const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
