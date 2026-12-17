@@ -11,7 +11,7 @@ Do not improvise an install from the README.
 - Python standard library only, 3.8 or newer. No packages, no build step. The board is one
   file, `tickets/board/index.html`.
 - This repository is public. Never commit a person's settings or saved runs
-  (`projects.json`, `board.json`, `mcp.json`, `state-*.json`, `history-*.jsonl`), and keep
+  (`projects.json`, `board.json`, `mcp.json`, `state-*.json`, `history-*.jsonl`, `asks-*.json`), and keep
   real project names, organizations, tenant ids and ticket ids out of code, examples and
   docs. Examples use `acme` and `ABC-1`.
 - The skills in `skills/` are the source. The copies in an agent's skills folder are

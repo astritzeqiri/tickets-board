@@ -9,7 +9,7 @@
       "deploy_branches": {
         "website": {"staging": "dev", "production": "main"}
       },
-      "settings": {"watch": true, "judge": "agent"}
+      "settings": {"watch": true, "watch_minutes": 5}
     }
   }
 }

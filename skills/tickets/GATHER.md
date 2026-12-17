@@ -126,7 +126,7 @@ tickets state save --project <project> --file run.json
 - Give every ticket `created`, Linear's `createdAt` from the list call. The board shows it as the ticket's age.
 - `new` is true only where something happened since the last run.
 - Give every ticket its `repo` when it is known, from its branch, pull request or plan file, or from what the ticket says it changes. Leave it out when the ticket has no home yet.
-- `prompt` and `repo` feed the board's **New chat** button. Write the prompt so a fresh chat can act on it alone: the ticket id, what to do, and the pull request or comment it refers to. A ticket with no `repo` starts in `folder`.
+- `prompt` and `repo` feed the board's **New session** button. Write the prompt so a fresh session can act on it alone: the ticket id, what to do, and the pull request or comment it refers to. A ticket with no `repo` starts in `folder`.
 - Focus: at most three tickets, in the order to do them, only where the move is `mine` and the ticket is not snoozed. Rank by: someone is blocked on the user, then review feedback to address, then approved work to build, then priority and cycle.
 - A sub-issue names its `parent`. A sub-issue that belongs to someone else still goes in, with `"mine": false`, so the parent's card shows what it waits on.
 - A mismatch `key` is `<TICKET>:<kind>` and must stay the same from run to run (`unpushed`, `no-reviewer`, `stale-pr`, `approved-unmerged`, `plan-only`), because a dismissal is stored against it. Save every mismatch, dismissed ones too: the board hides those itself.

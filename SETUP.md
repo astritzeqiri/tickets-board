@@ -176,8 +176,8 @@ person asked for:
 - **Codex**: `examples/board.codex.json`.
 - **Anything else**: `examples/board.custom.json`. Put the agent's own non-interactive
   command line in `command`, with `{prompt}` where the instructions go, and choose the
-  narrowest permission mode that still lets it run shell commands and write to
-  `~/.cache/tickets-board`. If you do not know that agent's non-interactive flags, read its
+  narrowest permission mode it has: the agent check only answers a page of facts, and needs
+  no tools. If you do not know that agent's non-interactive flags, read its
   help output; do not invent flags. If it has no non-interactive mode, leave the default
   and say in the report that the Check with agent button will not work, while everything else does.
 
@@ -185,26 +185,10 @@ The README's table explains every key. Leave a key out to get its default.
 
 If the person starts the Claude desktop app with its own data folder (a `--user-data-dir`
 option in their shortcut or alias), add that folder as `"claude_app_dirs": ["<folder>"]`
-so the board can find that app's chats. Ask; do not search their disk for it.
+so the board can find that app's sessions. Ask; do not search their disk for it.
 
-**The headless run is a separate process.** It has only the sources saved in that agent's
-own configuration, not the ones of your current session. Check what it will see:
-
-| Agent | Command | What to look for |
-| --- | --- | --- |
-| Claude Code | `claude mcp list` | `linear`, and `azure-devops` if used, shown as connected |
-| Codex | `codex mcp list` | the same two names, enabled |
-
-- A source that is missing there is added as in step 5 (a yes first), or left out and
-  reported.
-- Claude Code only: the run may use the tracker and pull-request tools of servers named
-  `linear`, `claude.ai Linear` (the built-in connector) and `azure-devops`. A server under
-  any other name needs its tool names in `allowed_tools`, for example
-  `"mcp__mytracker__list_issues"`; otherwise its calls are refused and the board's log
-  says so.
-- Claude Code only: to give the run an Azure DevOps server without adding it to the
-  agent, copy `examples/mcp.json` to `~/.config/tickets-board/mcp.json` and fill in the
-  organization. When that file does not exist, nothing is passed; that is normal.
+The agent check needs no sources of the agent's own: the board reads the tracker, the pull
+requests and git itself and hands the agent one page of facts.
 
 Check:
 
@@ -256,9 +240,8 @@ Tell the person, briefly:
 - each source: working, needs a sign-in or restart, or left out;
 - what the Check with agent button runs, or that it is not set up;
 - that the board can check by itself (`tickets watch on`): code looks every two minutes and
-  judges each ticket by rule, for free. Asking the agent about changed tickets instead is
-  a setting (**Judge with**, on the Settings page), and spends tokens only when a ticket
-  gets a new comment or review thread. Turn the
+  judges each ticket by rule, for free. An agent is asked only by hand, with Check with agent
+  or Check again on a card. Turn the
   check on only if the person says yes. Also that Linear needs one press of **Connect** under
   Accounts in the board's Settings, on its main page (or `tickets connect linear`), and Azure DevOps a personal
   access token with the Code (Read) scope, pasted in Settings (or
@@ -272,8 +255,8 @@ Tell the person, briefly:
 - anything that failed, with the output.
 
 Then, only if they use the Claude desktop app, mention the optional extras in
-[integrations/claude/README.md](integrations/claude/README.md) (chat titles that follow
-the ticket, buttons that open a chat). Changing `~/.claude/settings.json` for the title
+[integrations/claude/README.md](integrations/claude/README.md) (session titles that follow
+the ticket, buttons that open a session). Changing `~/.claude/settings.json` for the title
 hook needs their yes.
 
 ## If something goes wrong
@@ -284,7 +267,7 @@ hook needs their yes.
 | `the board did not start; is port 4777 taken?` | Another program uses the port. Set `TICKETS_BOARD_PORT` to a free port for the `tickets board` command, and give the address it prints. |
 | `/tickets` is unknown to the agent | Restart the agent. If it has no skills folder, tell it to read `skills/tickets/SKILL.md` and follow it. |
 | The board is empty | No check has been saved for that project yet. Run step 8. |
-| Check with agent fails | Open **Log** on the board; the last lines say why. Most often the headless agent lacks a source (see step 6) or the program in `board.json` is not found. |
+| Check with agent fails | Open **Log** on the board; the last lines say why. Most often the board could not read a source, which it names, or the program in `board.json` is not found. |
 | A repository's stage is wrong | The check reads deploys from `stg-*` and `prd-*` tags. A repository that deploys by branch needs a `deploy_branches` entry in `projects.json` (see `examples/projects.json`). |
 
 ## Updating later

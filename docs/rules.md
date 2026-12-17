@@ -2,8 +2,8 @@
 
 For the whole flow around these rules, see [how-it-works.md](how-it-works.md).
 
-The automatic check judges every ticket by rule unless `"judge": "agent"` is set (Settings,
-**Judge with**). This page is what the rules do, and why. The code is `judge()`,
+Every check judges every ticket by rule; an agent judges only when asked by hand (see
+**What stays with the agent**). This page is what the rules do, and why. The code is `judge()`,
 `cross_check()` and `focus()` in `tickets/watch.py`.
 
 ## How the check used to work
@@ -19,7 +19,8 @@ The automatic check ran in two halves:
 
 The rules existed already. Taking the agent out meant closing the gaps where its answer
 differed from the rules' in a way that matters (most were about reading comments), writing
-`last` and `next` from templates, and a setting that never starts the agent.
+`last` and `next` from templates. The setting that brought the agent back for every changed
+ticket (`"judge": "agent"`) is gone since: the rules judge every check.
 
 ## What the agent added
 
@@ -119,14 +120,15 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 
 | # | Rule |
 |---|---|
-| O1 | **"Asks me"**, **changed:** the comment is not mine and either @-mentions me, or has a `?` (outside links and code) and mentions nobody else. A mention is a handle built from a display name (`First Last` → `first.last`, `firstlast`, `first_last`) or the full name (`@First Last`). On a ticket not started yet, a mention without a `?` is a heads-up, not a question. **New:** a comment with no `?` that replies to an earlier comment of mine that @-mentioned its author answers me, it does not ask: on a ticket with no pull request, `mine` / `answer`, "Dana answered you on the ticket: “…”", next "Tell your chat that Dana answered, and go on", and `answered` set as in O7. |
+| O1 | **"Asks me"**, **changed:** the comment is not mine and either @-mentions me, or has a `?` (outside links and code) and mentions nobody else. A mention is a handle built from a display name (`First Last` → `first.last`, `firstlast`, `first_last`) or the full name (`@First Last`). On a ticket not started yet, a mention without a `?` is a heads-up, not a question. **New:** a comment with no `?` that replies to an earlier comment of mine that @-mentioned its author answers me, it does not ask: on a ticket with no pull request, `mine` / `answer`, "Dana answered you on the ticket: “…”", next "Tell your session that Dana answered, and go on", and `answered` set as in O7. |
 | O8 | **"Whom I asked"**, **new:** read from my own comments, not from the newest one alone. A question (an @-mention and a `?` that ends a word: one inside an address or code, `/posts?page=1`, asks nothing) stays open until everyone it asks has commented after it: a comment by someone else does not answer for them, and only those who have not replied are waited on. With no open question, a comment that only @-mentions someone counts while no one wrote after it. The latest wins. People in a sentence that opens with `CC` are copied in, not asked, so "CC: @dana.lee" after a question to Sam leaves the wait on Sam. "Ignore my last comment" (or disregard, scratch, never mind) takes my comment before it out. A mention written as a full name (`@Sam Park`) counts even when no fact names Sam Park. The quote runs from the sentence that mentions them to the one with the `?`, or is the question alone when that is long. B8, D1 and E6 use it. In a plan (E), when someone else commented last without asking me or approving, and whom I asked has not replied: `theirs` / `reply`, "Kim commented on the ticket: “…”; no answer from Sam yet". |
 | O2 | **"Approves"**, **new:** the comment matches `lgtm`, `looks good`, `approved`, `go ahead`, `ship it`, or is only 👍. |
 | O6 | **"Promises a deploy"**, **new:** someone else's comment with no `?` that says *I'll / we will / I can / I have to / we're going to …* within a few words of *deploy*, *release*, *roll it out* or *ship it*. Linear's own tags (`<user id="…" notify />`, images) are stripped before any comment is read or quoted. |
 | O3 | Blocks another open ticket and the move is mine → rank 0. |
-| O4 | Not assigned to me and not listed by a chat → `theirs` / `owner`, waiting on the owner. A ticket listed by a chat is judged as mine and keeps its "Not assigned to you" pill. |
-| O7 | **Mentioned, new:** a ticket assigned to someone else or to nobody, open, where someone mentioned me (in a comment or the description) in the last 14 days and I have not commented since (`by_mention`). With no branch or pull request of mine on it: `not_started` / `mine` / `answer`, rank 4, "Dana mentioned you on the ticket: “…”", next "Answer Dana", and a "Mentioned you" pill. The quote starts at the sentence that mentions me, since in a long comment that is the part said to me. With a branch or pull request of mine on it, its card stands and says the mention too: `last` opens with it and `next` adds "and answer Dana"; a move that was theirs becomes mine / `answer`. A mention that replies to an earlier comment of mine that @-mentioned its author, and asks nothing back (no `?`), is an answer (`answered`): "Dana answered you on the ticket: “…”", next "Tell your chat that Dana answered, and go on", an "Answered you" bar, and its button, "Tell the chat", copies a line asking the chat to read that comment (with its link) and opens the ticket's chat; with no chat to open it reads "Read in Linear". On a ticket of mine with no chat at all, the bar says "Dana answered: work on it in a new chat", and the card's own New chat button starts it. When a chat of the ticket is at work, or was active after the answer came (`answered_at`), it already has the answer: the bar reads "Working on it", "Dana answered, and your chat is on it", and the card's Open chat button opens that chat. It leaves the board at the first check after I reply. Linear's mentions come from my inbox (read or archived ones too); Jira's from a search for comments and descriptions that mention me, each checked for a real mention of my account. |
-| O5 | A ticket on a chat whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). Not when the chat's title leads with ⏳: that chat is parked on someone else, whatever its last turn asked ("tell me when they reply"), so it does not move the ticket to "Your move". |
+| O4 | Not assigned to me and not listed by a session → `theirs` / `owner`, waiting on the owner. A ticket listed by a session is judged as mine and keeps its "Not assigned to you" pill. |
+| O7 | **Mentioned, new:** a ticket assigned to someone else or to nobody, open, where someone mentioned me (in a comment or the description) in the last 14 days and I have not commented since (`by_mention`). With no branch or pull request of mine on it: `not_started` / `mine` / `answer`, rank 4, "Dana mentioned you on the ticket: “…”", next "Answer Dana", and a "Mentioned you" pill. The quote starts at the sentence that mentions me, since in a long comment that is the part said to me. With a branch or pull request of mine on it, its card stands and says the mention too: `last` opens with it and `next` adds "and answer Dana"; a move that was theirs becomes mine / `answer`. A mention that replies to an earlier comment of mine that @-mentioned its author, and asks nothing back (no `?`), is an answer (`answered`): "Dana answered you on the ticket: “…”", next "Tell your session that Dana answered, and go on", an "Answered you" bar, and its button, "Tell the session", copies a line asking the session to read that comment (with its link) and opens the ticket's session; with no session to open it reads "Read in Linear". On a ticket of mine with no session at all, the bar says "Dana answered: work on it in a new session", and the card's own New session button starts it. When a session of the ticket is at work, or was active after the answer came (`answered_at`), it already has the answer: the bar reads "Working on it", "Dana answered, and your session is on it", and the card's Open session button opens that session. It leaves the board at the first check after I reply. Linear's mentions come from my inbox (read or archived ones too); Jira's from a search for comments and descriptions that mention me, each checked for a real mention of my account. |
+| O9 | **"Answered in Slack", new:** someone else's comment on the ticket is answered when that person wrote to me about the ticket in Slack (a DM, or a message naming me with @) and I wrote back there after the comment. B7, E5 and the question overlay (O1) then do not ask me to answer: with an open pull request the wait is the review, and `last` reads "Dana commented on the ticket: “…”, and you answered in Slack; PR 7 is waiting for a review"; in a plan it is `theirs` / `reply`, waiting on Dana. My reply names no ticket, so the first thing I wrote in that DM after their message, or in its thread anywhere else, is taken as it. |
+| O5 | A ticket on a session whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). Not when the session's title leads with ⏳: that session is parked on someone else, whatever its last turn asked ("tell me when they reply"), so it does not move the ticket to "Your move". |
 
 ### Mismatches to add
 
@@ -134,6 +136,12 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 |---|---|
 | `pr-not-found` | **new** My latest comment says `PR`, `pull request` or links one, but no open PR is found for the ticket |
 | `plan-approved-no-branch` | **new** O2 matched more than 2 working days ago and there is no branch yet |
+
+A mismatch is not listed when the card already says it. What is wrong with an open pull
+request (failing checks, conflicts, far behind main, unpushed commits, no reviewer) is worked
+out once, in `pr_troubles()`: the card's reason names the first, and only the others are
+mismatches. A review that has waited more than two working days is a mismatch only when the
+card waits for something else; otherwise its next step already says "Nudge Dana for a review".
 
 ## Wording without a model
 
@@ -150,7 +158,6 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 - **Check with agent** asks the agent for a written check of every ticket.
 - **Check again with the agent** on one ticket runs the agent for that ticket. **Check again by rule**
   judges it again by rule, even when nothing about it changed, and its words replace an agent's.
-- `"judge": "agent"` brings back the agent for every changed ticket.
 - A ticket nothing changed on keeps its words, an agent's too, unless the rules now give the
   same facts a different stage, move, reason or `waiting_on` than when the words were written
   (the rules were fixed since): then it is judged again, so an old mistake does not stay.
@@ -186,7 +193,7 @@ how long each source took, under `timings`. What keeps it short:
   open pull request's details and threads. A call that fails for one pull request uses what
   was last read for it, so one hiccup does not stop the check.
 - Linear's MCP server gets its calls side by side too, at most 8 at a time, where they used to
-  go one after another: on a project with 28 tickets and 30 chats, 2 seconds where it took 10.
+  go one after another: on a project with 28 tickets and 30 sessions, 2 seconds where it took 10.
 - The check runs every 2 minutes by default.
 - A change on this machine starts one sooner: every 5 seconds the board looks at branch
   tips, remote-tracking branches (a push moves them), `HEAD`, `packed-refs` and the active
@@ -196,5 +203,5 @@ how long each source took, under `timings`. What keeps it short:
   while a check is running is left to the next one. The index is left out, since
   `git status` touches it.
 
-A chat's state (running, waiting on your reply) is read when the board loads, not by the
+A session's state (running, waiting on your reply) is read when the board loads, not by the
 check, so it is already live.

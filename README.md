@@ -44,7 +44,7 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 The check reads the sources itself: Linear through the same MCP sign-in your agent uses,
 Jira with your Atlassian email and an API token, GitHub through `gh`, and Azure DevOps with a
 token you paste on the board. No key is typed
-into a chat. When the board cannot read a source, the agent's own connectors can stand in.
+into a session. When the board cannot read a source, the agent's own connectors can stand in.
 
 ## Set it up by hand
 
@@ -84,7 +84,7 @@ into a chat. When the board cannot read a source, the agent's own connectors can
 4. Open your agent in one of your project's repositories and ask for a ticket check:
    `/tickets` where the agent has slash commands, otherwise "run the tickets skill".
 
-   To recheck only the ticket a chat is about, ask for `/ticket-check` in that chat, or
+   To recheck only the ticket a session is about, ask for `/ticket-check` in that session, or
    `/ticket-check ABC-1` to name one. It reads git, the tracker and the pull request for
    that ticket and says where it stands and what changed.
 
@@ -114,7 +114,7 @@ That is all the installer's skills do, so this works with any agent.
 ## The board
 
 - Click a card for what happened last, the next step and the pull request links.
-- **New chat** is a button in two parts. The left part starts the chat in the project's
+- **New session** is a button in two parts. The left part starts the session in the project's
   default agent (the first one found on the machine, the Claude app where it is installed,
   unless the project's Settings tab names another); the chevron on its right is a menu of
   the other agents. Claude and Codex open their app
@@ -125,23 +125,23 @@ That is all the installer's skills do, so this works with any agent.
   ones that agent already works in first (read from the agent's own records, Codex's
   with the names it gave them), then the project's other repositories, then the
   project's own folder. **Open in another folder** asks the same of any other ticket.
-  The choice is for that one chat and is not kept.
-- Each card lists the chats about its ticket, from every agent (see below).
-- A ticket stays in its column while a chat works on it: a blue **Running** pill, with how
-  long, takes the place of its chat button and opens the chat. A chat that asks you something
+  The choice is for that one session and is not kept.
+- Each card lists the sessions about its ticket, from every agent (see below).
+- A ticket stays in its column while a session works on it: a blue **Running** pill, with how
+  long, takes the place of its session button and opens the session. A session that asks you something
   (**Needs your input**, **Waiting on your reply**) puts what it asks in the bar across the
   card's top and moves the ticket to **Your move**. Beside the search, "2 need you · 3 running"
-  counts them, and a click shows the next one. A chat whose title leads with ⏳ is parked on
+  counts them, and a click shows the next one. A session whose title leads with ⏳ is parked on
   someone else and moves nothing.
-- Each column leads with the tickets being worked on: a chat waiting on you, then one at work,
-  then one that was live in the last 12 hours, so a ticket keeps its place when its chat stops
-  and you carry on there (one a chat asked something stays in **Your move** as long). This is
+- Each column leads with the tickets being worked on: a session waiting on you, then one at work,
+  then one that was live in the last 12 hours, so a ticket keeps its place when its session stops
+  and you carry on there (one a session asked something stays in **Your move** as long). This is
   kept in the browser. In **Your move** the tickets you can act on come next, in focus order,
   and last the ones that only wait to reach production (**Follow to production**, **On
   production**).
 - Click a repository label to show only that repository. `/` searches by id, title, person,
   repository, reason, status or priority (every word must match, in any order), and `?` lists the
-  keys: `j` and `k` move between tickets, `c` opens a ticket's chat, `s` snoozes it for a day.
+  keys: `j` and `k` move between tickets, `c` opens a ticket's session, `s` snoozes it for a day.
   The single-letter keys can be turned off in that list; the choice is kept in the browser.
 - **Hide** puts a mismatch away on later runs too; **Hide all** in the mismatches list does
   every one. **Snooze**, under **More** in a ticket's details, takes a ticket off the board for
@@ -153,7 +153,7 @@ That is all the installer's skills do, so this works with any agent.
   its changes.
 - Settings come in two places. **Settings** on the main page is for every project: the
   accounts this machine signs in to, the automatic check, what the Check with agent button runs (Claude
-  Code or Codex, its model, effort and time limit), and what the New chat menu offers. A
+  Code or Codex, its model, effort and time limit), and what the New session menu offers. A
   project's own **Settings** tab says what that project reads (its tracker, ticket prefixes,
   Azure DevOps repositories and GitHub owners) and can change any of those defaults for that
   project alone; a setting it leaves alone follows the one for every project. Everything else
@@ -202,45 +202,45 @@ A login item does not see your shell's settings, so `autostart on` saves the `PA
 the terminal it ran in, for the Check with agent button to find your agent, `gh` and `npx`. Run it
 again after you install one of those somewhere new.
 
-## Chats about a ticket
+## Sessions about a ticket
 
-The board finds the chats itself, by reading what each agent saves on this machine. No
-agent is asked, nothing leaves the computer, and it works for a chat you had last week in
-another agent. A chat belongs to a ticket when it was started inside the project's folder
-and the ticket's id is in its title (or in its folder's name, or, for a titled chat, in its
-branch). So name a chat after its ticket and it shows up.
+The board finds the sessions itself, by reading what each agent saves on this machine. No
+agent is asked, nothing leaves the computer, and it works for a session you had last week in
+another agent. A session belongs to a ticket when it was started inside the project's folder
+and the ticket's id is in its title (or in its folder's name, or, for a titled session, in its
+branch). So name a session after its ticket and it shows up.
 
-A ticket named in the title of a chat you used in the last 30 days, and have not archived,
+A ticket named in the title of a session you used in the last 30 days, and have not archived,
 is on the board even when Linear assigns it to someone else or to nobody. Its card says
 whose it is, and the board notes that it is not assigned to you. Once it is closed it stays
 for three days, as yours do.
 
 | Agent | Read from | On the board |
 | --- | --- | --- |
-| Claude desktop app | its `claude-code-sessions` records | **Open chat** opens it in the app |
+| Claude desktop app | its `claude-code-sessions` records | **Open session** opens it in the app |
 | Claude Code in a terminal | `~/.claude/projects` | copies `claude --resume <id>` |
-| Codex app | `~/.codex/session_index.jsonl` and `sessions/` | **Open chat** opens it in the app |
+| Codex app | `~/.codex/session_index.jsonl` and `sessions/` | **Open session** opens it in the app |
 | Codex in a terminal | the same | copies `codex resume <id>` |
 | Cursor | `~/.cursor/chats` | copies `cursor-agent --resume <id>`; matched by folder name only, as its records carry no title |
 
-The Claude and Codex desktop apps each have a link that opens one chat. For a terminal
+The Claude and Codex desktop apps each have a link that opens one session. For a terminal
 session the button copies the command, with the folder, to paste into a terminal.
 
-The board also shows what a chat is doing now, where the agent records it:
+The board also shows what a session is doing now, where the agent records it:
 
 | Agent | Read from | What it can say |
 | --- | --- | --- |
-| Claude (app and terminal) | the status file Claude Code keeps per open chat, `~/.claude/sessions/<pid>.json`, and the app's note on how the last turn ended | running; needs your input (a question in the middle of a turn); waiting on your reply (the turn ended with something it needs from you); parked (open, between turns, and its title leads with ⏳); idle |
-| Codex | the end of the chat's session file, where a turn starts and ends | running, or nothing |
+| Claude (app and terminal) | the status file Claude Code keeps per open session, `~/.claude/sessions/<pid>.json`, and the app's note on how the last turn ended | running; needs your input (a question in the middle of a turn); waiting on your reply (the turn ended with something it needs from you); parked (open, between turns, and its title leads with ⏳); idle |
+| Codex | the end of the session's session file, where a turn starts and ends | running, or nothing |
 | Cursor | nothing | nothing |
 
-Only a Claude chat that is open has a status: one whose process has ended says nothing,
-whatever its last turn asked. A chat matched to a ticket by its branch alone shows its
+Only a Claude session that is open has a status: one whose process has ended says nothing,
+whatever its last turn asked. A session matched to a ticket by its branch alone shows its
 status on the card, and does not move the ticket to **Your move**. The page reads
 this again every half minute.
 
 These are the agents' private formats, not a published interface, so an update to an agent
-can break its reader. Each reader fails on its own: the board then shows no chats for that
+can break its reader. Each reader fails on its own: the board then shows no sessions for that
 agent and carries on. `tickets chats` prints what was found and what each reader said.
 
 A Claude desktop app started with its own data folder (`--user-data-dir`) is found when
@@ -263,16 +263,13 @@ A commit, a push, a new branch, a checkout or a plan written on this machine sta
 within seconds. Changes in Linear or a pull request wait for the next check, or **Check now**.
 Each ticket gets a print of the facts it rests on, and the print says whether it changed.
 
-Then each ticket is judged one of two ways, set by **Judge with** on the Settings page
-(`"judge"` in `board.json`):
-
-- **Rules** (the default): code works out each ticket's stage, whose move it is, the
-  reason chip and its two lines, from the facts alone. It reads who a comment mentions,
-  whether it asks something, and quotes its first sentence. A check takes seconds. The
-  rules are `judge()` and `cross_check()` in `tickets/watch.py`; what they cover is in
-  `docs/rules.md`.
-- **Agent:** when a ticket changed, the check agent judges and words the changed tickets
-  only. The rest keep their words. This costs tokens on every change.
+Then every ticket is judged by rule: code works out its stage, whose move it is, the
+reason chip and its two lines, from the facts alone. It reads who a comment mentions,
+whether it asks something, and quotes its first sentence. A check takes seconds and costs
+nothing. The rules are `judge()` and `cross_check()` in `tickets/watch.py`; what they cover
+is in `docs/rules.md`. An agent judges only when you ask for one: **Check with agent** for
+every ticket, or **Check again**, **With the agent**, on one card. Its words stay on a ticket
+until the ticket changes.
 
 Either way, nothing is saved when nothing changed, and a changed ticket is marked new for the day.
 A project can judge its own way, or check on its own timer, from its Settings tab.
@@ -348,8 +345,11 @@ so its own sign-in is made on the board.
 every open ticket on the board, and a ticket's details show the newest messages and meetings that
 name it: who wrote it and where, the line that names the ticket, and a link to the message or the
 meeting's notes. Check with agent and Check again with the agent give them to the agent too, who reads a
-question or decision there as it reads a comment. The rules do not use them, so they never move a
-ticket by themselves, and a check that cannot read them goes on without them and says so.
+question or decision there as it reads a comment. The rules read one thing from Slack: your
+reply. When someone writes to you there about one of your tickets and you write back in that DM
+or thread, the message shows **You replied** with your words, and a question that person left on
+the ticket before it counts as answered, so the card stops asking you to answer. A check that
+cannot read Slack or Wispr Flow goes on without them and says so.
 
 Slack does one thing more: **a Slack message that asks you about a ticket brings it onto the
 board**, as a mention of you on a Linear or Jira ticket does. A message counts when someone
@@ -419,17 +419,21 @@ It only reads. It never changes a ticket or a pull request.
 Three quick actions need no agent. The **Status** menu in a card's details lists the statuses
 the tracker lets the ticket move to, and picking one sets it at once. The **Assignee** menu
 lists the people who can take it, with Assign to me and Unassign first. Both menus search as
-you type, and Enter picks the first match only once something is typed. The box under the
-details starts on **Comment**: **Post** (or Enter) posts what you wrote to the ticket
+you type, and Enter picks the first match only once something is typed. The **Comment**
+button under the details opens a box to write one. Above the box it shows what the comment
+would answer: who is waiting on your reply, the ticket's newest comments, and a Slack
+message still waiting for you. **Post** (or Cmd+Enter) posts what you wrote to the ticket
 exactly as written.
 
 For anything else, the agent does it:
-open a card's details and switch the box to **Agent** (or press `a` on its row), type
-what to do, and press **Do it**:
+open a card's details (or press `a` on its row), type what to do in the **Ask** box, and
+press **Ask**:
 "mark it done", "assign it to Marko", "high priority and tell them it blocks the release",
-"ignore it", "snooze it until Monday". The board's agent does it in the background with the
-`ticket-take-action` skill. The card says *Doing…* while it runs, then what changed, or
-why nothing did. You never open a chat.
+"ignore it", "snooze it until Monday". The chat about the ticket opens, and the agent says
+what it understood as a question: "Move ABC-1 to Done and tell Marko it shipped?" Nothing
+changes until you press **Do it** there, or answer yes. Then the board's agent does it in
+the background with the `ticket-take-action` skill, and the chat and the card say what
+changed, or why nothing did.
 
 It can set the status, the assignee and the priority, comment, and, on the board only,
 ignore the ticket (it moves under **Dismissed**, where **Bring back** returns it) or snooze it.
@@ -437,14 +441,38 @@ It does nothing else: no descriptions, labels, links, deletions, pull requests o
 
 **What the run may do.** With Claude Code the agent may read the skill and run
 `tickets act` on that one ticket, and nothing more: no MCP servers, no other commands,
-no saved chat. `tickets act` refuses every other ticket. It writes with the project's Linear API key,
+no saved session. `tickets act` refuses every other ticket. It writes with the project's Linear API key,
 or the Jira token, when there is one. Otherwise Linear needs a sign-in of its own that may
 change tickets, as the check's own only reads: the card offers **Connect Linear for Take
 action** until it is made. The card says **Done** only when `tickets act` changed something,
 and **Nothing changed** with the reason when it did not. A name that fits more than one person or status, or none, changes nothing:
-the card lists the choices. With Codex it runs in the `workspace-write` sandbox, as Check with agent does.
+the card lists the choices. With Codex it runs in the `workspace-write` sandbox.
 
-In any chat, `/ticket-take-action ABC-1 mark it done` does the same.
+In any session, `/ticket-take-action ABC-1 mark it done` does the same.
+
+## Ask about a ticket
+
+The same box takes questions: "where are we with this ticket", "who is it waiting on?",
+"what did Dana ask for in the review". The chat about that ticket opens, the board's agent
+answers, and you can ask follow-ups or tell it what to do.
+
+The agent answers from what the board reads about the ticket: its status and comments in the
+tracker, its pull requests with their reviewers and unresolved threads, git, what was said in
+Slack and in meetings, the card, and the ticket's history on the board. The first question
+reads the sources again, which takes a few seconds; the next ones within five minutes do not.
+It does not read the ticket's description or a pull request's diff, and says so when a
+question needs them. An answer links what it names: the pull request, a comment, a Slack
+message, a meeting, and any ticket id.
+
+The agent that answers has no tools, as in a check, and changes nothing itself. When what
+you wrote is a change, it only asks you to confirm it; Take action makes the change after
+your yes. Each answer uses tokens.
+
+The conversation is saved per ticket (`asks-<project>.json` in the settings folder). A card's
+details then have an **Asked** row with your last message: a click opens the chat again with
+everything asked and answered so far. **Clear** in the chat forgets it. A long conversation
+drops its oldest messages by itself: the newest 40 are kept, and the agent is given the
+newest 12 with each question, along with all the facts.
 
 ## The Check with agent button
 
@@ -478,32 +506,23 @@ about 750,000 tokens read to one call and about 10,000.
 | `binary` | Path to the agent's program, when it is not on the `PATH` |
 | `model`, `effort` | Passed to the agent. A small model at medium effort is enough for this job. |
 | `profile_dir` | A second profile to run as: sets `CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex |
-| `mcp_config` | Claude Code only: an MCP config file for the run. Default: `mcp.json` in the settings folder, when that file exists |
-| `allowed_tools` | Claude Code only: more tool names the run may use. Needed when the tracker's server is not named `linear` or `azure-devops`, for example `"mcp__mytracker__list_issues"` |
 | `command` | Any other agent: its command line as a list. `{prompt}` is replaced by the instructions; without it they are sent on standard input. `{project}` and `{cwd}` are also replaced. |
-| `claude_app_dirs` | Extra Claude desktop app data folders to look for chats in |
-| `new_chat` | What the **New chat** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
-| `default_chat` | The one of those that the **New chat** button starts by itself; the others are in the menu on its chevron. Default: the first one the menu offers. A project can name its own in its Settings tab. |
+| `claude_app_dirs` | Extra Claude desktop app data folders to look for sessions in |
+| `new_chat` | What the **New session** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
+| `default_chat` | The one of those that the **New session** button starts by itself; the others are in the menu on its chevron. Default: the first one the menu offers. A project can name its own in its Settings tab. |
 | `timeout_minutes` | The run is stopped after this long |
-| `refresh_mode` | `lean` (default): code gathers and the agent judges. `full`: the agent runs the whole `/tickets` check with its own tools, which costs many times more |
-| `judge` | How the automatic check judges: `rules` (default), with no agent, or `agent`, which asks the agent about the tickets that changed. Check with agent and Check again with the agent use the agent either way |
 | `watch`, `watch_minutes` | The automatic check on or off, and how often it runs (default every 2 minutes) |
-| `refresh_scope` | `changed` (default): Check with agent sends the agent only the tickets with a new comment or review thread to read; the rest are judged by rule, and with nothing to read the agent is not run. `all`: the agent words every ticket again. The automatic check always uses `changed` |
 
 `examples/` has a starting file for Claude Code, Codex and a custom command.
 
-**What the run may do.** A lean run has no tools at all: it can only answer. When code
-cannot read a source, Check with agent stops and names it, rather than run the agent on half the
-facts; a full run happens only with `refresh_mode: full`. In a full run with Claude
-Code the agent gets an allowlist: read files, run `tickets`
-and read-only `gh`, read Linear and Azure DevOps, and write only its own run file. Anything
-else is refused, and the log shows what was refused. With Codex it runs in the
-`workspace-write` sandbox with the network on. With a custom command, what the agent may do
-is whatever that command line allows: give it the narrowest mode the agent has. In every
-case the instructions tell it to only read.
+**What the run may do.** Nothing but answer: Claude Code and Codex are started with no tools,
+no servers, no skills and no project instructions, and Codex in its read-only sandbox. When
+code cannot read a source, Check with agent stops and names it, rather than run the agent on
+half the facts. With a custom command, what the agent may do is whatever that command line
+allows: give it the narrowest mode the agent has.
 
-**What has been tested.** Claude Code runs both kinds of agent check end to end. The Codex command
-lines start and their output is parsed, but a check with Codex has not been run yet. Other
+**What has been tested.** Claude Code runs the agent check end to end. The Codex command
+line starts and its output is parsed, but a check with Codex has not been run yet. Other
 agents go through `command`; their output is shown in the log line by line, without token
 counts.
 
@@ -512,7 +531,7 @@ counts.
 | | |
 | --- | --- |
 | Code | this repository |
-| Settings and saved runs | `~/.config/tickets-board` (`projects.json`, `board.json`, `state-<project>.json`, `history-<project>.jsonl`) |
+| Settings and saved runs | `~/.config/tickets-board` (`projects.json`, `board.json`, `state-<project>.json`, `history-<project>.jsonl`, `asks-<project>.json`) |
 | Run files and agent check logs | `~/.cache/tickets-board` |
 
 `TICKETS_HOME`, `TICKETS_CACHE`, `TICKET_PROJECTS_FILE` and `TICKETS_BOARD_PORT` move any
@@ -530,8 +549,7 @@ site, `dev/fake_jira.py` stands in for one; its first lines say how.
 `tickets-setup` skill, and a project's sources can also be changed in its Settings tab.
 `"tracker"` names where its tickets come from (`linear`, the default when it is left out), and
 `"settings"` holds the `board.json` values that project sets for itself (`watch`,
-`watch_minutes`, `judge`, `agent`, `model`, `effort`, `refresh_mode`, `refresh_scope`,
-`timeout_minutes`, `default_chat`). `deploy_branches` is the one thing to add by hand, for a repository
+`watch_minutes`, `agent`, `model`, `effort`, `timeout_minutes`, `default_chat`). `deploy_branches` is the one thing to add by hand, for a repository
 that deploys by merging into a branch. Other repositories are read by tag: a merge commit
 inside a `stg-*` tag is on staging, inside a `prd-*` tag on production.
 
@@ -565,7 +583,7 @@ This removes the skills, the `tickets` link and, on a Mac, the login items. Your
 
 ## Claude desktop app extras
 
-Optional: chat titles that follow the ticket's stage, and buttons that open a chat from
+Optional: session titles that follow the ticket's stage, and buttons that open a session from
 the board. See [integrations/claude/README.md](integrations/claude/README.md).
 
 ## Layout
@@ -575,7 +593,7 @@ bin/tickets          the one command the skills call
 tickets/gather.py    git facts per ticket, and project setup
 tickets/stage.py     where a ticket stands in git
 tickets/state.py     saved runs, the board's server, the headless agent check
-tickets/chats.py     finds the chats about each ticket in the agents' saved sessions
+tickets/chats.py     finds the sessions about each ticket in what the agents save
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
 tickets/watch.py     the automatic check: reads the sources and sees what changed
