@@ -172,6 +172,13 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .kidhead { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 13px; }
 .kidhead .id { flex: none; }
 .kidtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+/* A sub-issue of yours has a card of its own: its line on the parent, and "Part of" on its card, each show the other on the board. */
+button.kidtitle { flex: 0 1 auto; border: 0; border-radius: 0; padding: 0; text-align: left; font-size: inherit; }
+button.kidtitle:hover, .meta button.partof:hover { text-decoration: underline; }
+.kidhead .dim { flex: none; margin-left: auto; white-space: nowrap; font-size: 12px; }
+.kidhead .dim.stale { color: var(--warn); }
+.meta button.partof { border: 0; border-radius: 0; padding: 0; color: inherit; font-size: inherit; }
+.item.found { animation: arrive 1.6s ease-out 1; }
 .waitline .go-to { flex: none; display: inline-flex; gap: 5px; }
 .waitline .go-to a { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 26px; padding: 0 8px;
   border: 1px solid var(--line); border-radius: 7px; color: var(--text); transition: border-color .15s, background-color .15s; }
@@ -1214,7 +1221,7 @@ const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.t
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, actError, closeError, onAct, closeAct, actReady, onDirect, loadOptions }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, apart = [], jump, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, actError, closeError, onAct, closeAct, actReady, onDirect, loadOptions }) {
   const [open, setOpenNow] = useState(() => OPEN.has(id));
   const setOpen = (next) => { if (next) OPEN.add(id); else OPEN.delete(id); setOpenNow(next); };
   // The Status and Assignee menus could not be read: the card says the tracker's status itself again.
@@ -1243,12 +1250,22 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const from = moved && html`<span class="reason accent from" title=${"Was in " + PLACES[moved.from] + " when you last looked. Rest the pointer on it to clear this."}>Moved from ${PLACES[moved.from]}</span>`;
   const dot = changed && !moved && html`<span class="dot" role="img" aria-label="Changed since you last looked" title="Changed since you last looked"></span>`;
   const familyFlags = [...flags, ...family.flatMap(([, , kidFlags]) => kidFlags)];
-  // A parent's waiting sub-issues are listed on the card; its details list only the others.
-  const listed = new Set(wait && wait.subs ? wait.subs.map((kid) => kid.id) : []);
-  // The closed ones come last, struck through.
+  // Your own open sub-issues (`apart`) have cards of their own and a line each on this one; the details list only the
+  // others (`family`), the closed ones last, struck through.
   const closedKid = ([, kidTicket]) => kidTicket.move === "done";
-  const otherKids = family.filter(([kid]) => !listed.has(kid)).sort((one, other) => closedKid(one) - closedKid(other));
-  const bySubs = reasonOf(ticket) === "subissues" && family.length > 0;
+  const otherKids = [...family].sort((one, other) => closedKid(one) - closedKid(other));
+  const kidCount = family.length + apart.length;
+  const bySubs = reasonOf(ticket) === "subissues" && kidCount > 0;
+  // The parent's card, shown on the board; where it is not on the board now, its ticket opens instead.
+  const partOf = !sub && parent && html`<button class="partof" title=${"A sub-issue of " + parent.id + (parent.title ? ": " + parent.title : "") + ". Show it on the board."}
+    onClick=${(event) => { event.stopPropagation(); if (!(jump && jump(parent.id)) && safe(parent.url)) window.open(safe(parent.url), "_blank", "noopener"); }}>Part of ${parent.id}</button>`;
+  const ownKids = !sub && apart.length > 0 && html`<div class="waitfor subs">${apart.map(([kid, kidTicket]) => {
+    const late = kidTicket.move === "theirs" && workdays(kidTicket.waiting_since, now) > 2;
+    return html`<div class="kidwait" key=${kid}><div class="kidhead">
+      <${Link} url=${kidTicket.url} cls="id">${kid}<//>
+      <button class="kidtitle" title=${kidTicket.title + "\nIt has its own card. Show it on the board."} onClick=${(event) => { event.stopPropagation(); if (jump) jump(kid); }}>${kidTicket.title}</button>
+      <span class=${"dim" + (late ? " stale" : "")}>${[kidStatus(kidTicket), kidTicket.move === "theirs" && kidTicket.waiting_since && shortAgo(kidTicket.waiting_since, now)].filter(Boolean).join(" · ")}</span>
+    </div></div>`; })}</div>`;
   // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
   const tracker = React.useContext(Tracker);
   const assigned = ticket.owner && ticket.owner !== "unassigned" ? tracker + " assigns it to " + ticket.owner + "." : "Nobody is assigned in " + tracker + ".";
@@ -1261,6 +1278,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     : null;
   const facts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
+    ${partOf}
     ${!sub && from}
     ${!sub && notMine}
     ${!sub && alert && alert.key !== reasonOf(ticket) && !ticket.by_mention && html`<${Reason} ticket=${ticket} />`}
@@ -1272,10 +1290,11 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   // A compact row's line of facts: the id, who it waits on, its sub-issues, and a priority worth seeing.
   const compactFacts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
+    ${partOf}
     ${from}
     ${notMine}
     ${waiting && !bySubs && !working && !wait && html`<span class="on" title=${"Waiting on " + ticket.waiting_on}>on ${ticket.waiting_on}</span>`}
-    ${family.length > 0 && html`<span>${family.length === 1 ? "1 sub-issue" : family.length + " sub-issues"}</span>`}
+    ${kidCount > 0 && html`<span>${kidCount === 1 ? "1 sub-issue" : kidCount + " sub-issues"}</span>`}
     ${(priority === "urgent" || priority === "high") && html`<span class=${priority}>${ticket.priority}</span>`}
   </div><${FlagLine} flags=${familyFlags} />`;
   // What the tracker says, for the details: its status (and the board's stage where the card does not show it and it
@@ -1310,8 +1329,8 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const waitRow = (sub || (compact && !wait)) && waiting;
   const nextRow = ticket.next && (!action || focus) && ticket.next !== next && !(alert && alert.text === ticket.next);
   const kidsRow = compact && otherKids.length > 0;
-  const hasRows = (focus && (whyOf(focus.why) || parent)) || (live && live.state === "reply" && live.wants) || waitRow || nextRow || kidsRow;
-  const shownAbove = new Set((wait ? (wait.subs ? wait.subs.flatMap((kid) => kid.wait.links) : wait.links) : []).map((link) => link.url));
+  const hasRows = (focus && whyOf(focus.why)) || (live && live.state === "reply" && live.wants) || waitRow || nextRow || kidsRow;
+  const shownAbove = new Set((wait ? wait.links : []).map((link) => link.url));
   const moreLinks = (ticket.links || []).filter((link) => !shownAbove.has(link.url));
   const factWords = [...trackerFacts, compact && ticket.repo, ticket.branch].filter(Boolean);
   // Recheck, snooze and dismissing a mention change only this board, so they share one menu behind the actions
@@ -1343,16 +1362,13 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${compact && html`<div class="line"><div class="title">${ticket.title}${dot}</div>${waiting && ticket.waiting_since && !working && html`<span class=${"age" + (stale ? " stale" : "")}
           title=${"Waiting since " + when(ticket.waiting_since) + (stale ? ", more than two working days" : "")}>${shortAgo(ticket.waiting_since, now)}</span>`}</div>`}
         ${compact && compactFacts}
-        ${compact && wait && (wait.subs
-          ? html`<div class="waitfor subs">${wait.subs.map((kid) => html`<div class="kidwait" key=${kid.id}>
-              <div class="kidhead"><${Link} url=${kid.url} cls="id">${kid.id}<//><span class="kidtitle" title=${kid.title}>${kid.title}</span></div>
-              <${WaitLine} wait=${kid.wait} stale=${kid.stale} since=${kid.since} />
-            </div>`)}</div>`
-          : html`<div class="waitfor"><${WaitLine} wait=${wait} stale=${stale} since=${ticket.waiting_since} /></div>`)}
+        ${compact && wait && html`<div class="waitfor"><${WaitLine} wait=${wait} stale=${stale} since=${ticket.waiting_since} /></div>`}
+        ${compact && ownKids}
         ${!sub && !compact && html`<div class="title">${ticket.title}${dot}</div>`}
         ${!sub && !compact && action && next && !alert && html`<div class="next"><${Reason} ticket=${ticket} />${next}</div>`}
         ${!sub && !compact && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && !compact && facts}
+        ${!compact && ownKids}
         <${ActLine} run=${actRun} onClose=${closeAct && (() => closeAct(id))} />
         ${actError && html`<div class="actline is-error" role="alert" onClick=${stop}><span class="pip"></span>
           <span class="grow"><b>Not done:</b> <span class="asked">${actError}</span></span>
@@ -1378,11 +1394,11 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${(because.by || because.at) && html`<div class="src">${because.by || "The last change the board saw"}${because.at && html` · <span title=${when(because.at)}>${saidWhen(because.at, now)}</span>`}${because.url && saidOpen(because.url, "Open")}</div>`}
       </div>`}
       ${hasRows && html`<div class="rows">
-        ${focus && (whyOf(focus.why) || parent) && html`<${Row} label="Why first">${[whyOf(focus.why), parent && "Part of " + parent + "."].filter(Boolean).join(" ")}<//>`}
+        ${focus && whyOf(focus.why) && html`<${Row} label="Why first">${whyOf(focus.why)}<//>`}
         ${live && live.state === "reply" && live.wants && html`<${Row} label="The chat asks">${live.wants}<//>`}
         ${waitRow && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
         ${nextRow && html`<${Row} label="Next" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.next}<//>`}
-        ${kidsRow && html`<${Row} label=${listed.size ? "Other sub-issues" : "Sub-issues"}><div class="kids">
+        ${kidsRow && html`<${Row} label=${apart.length ? "Other sub-issues" : "Sub-issues"}><div class="kids">
           ${otherKids.map(([kid, kidTicket, kidFlags]) => html`<div class=${"kid" + (kidTicket.move === "done" ? " closed" : "")} key=${kid}>
             <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
           </div>`)}
@@ -1489,18 +1505,23 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   // ticket's branch may be about something else, so it does not count.
   const about = (id) => (tickets[id].move === "done" ? [] : (tickets[id].chats || []).filter((chat) => chat.by !== "branch" && !chat.archived));
   const atWork = (id) => about(id).some((chat) => chat.state in PRESSING);
-  // Today's focus tickets lead "Your move", numbered. One that is a sub-issue gets its own card there
-  // and leaves its parent's list, so no ticket is on the board twice. One that is being worked on right
-  // now is in "Working on now" instead, and comes back when its chat is done.
+  // Today's focus tickets lead "Your move", numbered. One that is being worked on right now is in
+  // "Working on now" instead, and comes back when its chat is done.
   const focus = {};
   (state.focus || []).forEach((item) => {
     const ticket = tickets[item.ticket];
     if (ticket && ticket.move !== "done" && !asleep.has(item.ticket) && !focus[item.ticket] && !atWork(item.ticket)) focus[item.ticket] = { ...item, n: Object.keys(focus).length + 1 };
   });
-  const isChild = (id) => !focus[id] && tickets[id].parent && tickets[tickets[id].parent];
-  const kids = {};
+  // A sub-issue of yours that is still open is the work itself, so it has a card of its own, in its own column, that
+  // opens like any other; it says which ticket it is part of, and its parent's card has a line for it. The others'
+  // sub-issues, and the closed ones, stay inside their parent's card.
+  const hasParent = (id) => !!(tickets[id].parent && tickets[tickets[id].parent]);
+  const isChild = (id) => hasParent(id) && !focus[id] && !(tickets[id].mine !== false && tickets[id].move !== "done");
+  const kids = {}, own = {};
   for (const id of Object.keys(tickets)) {
-    if (isChild(id)) (kids[tickets[id].parent] = kids[tickets[id].parent] || []).push(id);
+    if (!hasParent(id)) continue;
+    const into = isChild(id) ? kids : own;
+    (into[tickets[id].parent] = into[tickets[id].parent] || []).push(id);
   }
   const words = (query || "").trim().toLowerCase();
   // The search reads what a card says, not only its id and title: who it waits on and whose it is, its repository and
@@ -1541,6 +1562,11 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   const rank = (id) => PRIORITY[(tickets[id].priority || "").toLowerCase()] ?? 4;
   groups.not_started.sort((a, b) => rank(a) - rank(b));
   groups.mine.sort((a, b) => ((focus[a] || {}).n || 99) - ((focus[b] || {}).n || 99));
+  // In the two quiet columns a sub-issue's card comes right after its parent's, when both are there.
+  for (const key of ["theirs", "not_started"]) {
+    const here = new Set(groups[key]), after = (id) => (own[id] || []).filter((kid) => here.has(kid)).flatMap((kid) => [kid, ...after(kid)]);
+    groups[key] = groups[key].filter((id) => !(hasParent(id) && !isChild(id) && here.has(tickets[id].parent))).flatMap((id) => [id, ...after(id)]);
+  }
   // Where every ticket on the board sits now, filter or not, to mark the ones that changed column.
   const [moved, seen, noticed] = useMoved(project, Object.fromEntries(every.map((id) => [id, column(id)])));
   const dismissed = state.decisions.dismissed || {};
@@ -1588,15 +1614,9 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   const waitOf = (id) => {
     const ticket = tickets[id], key = reasonOf(ticket), on = ticket.waiting_on || "";
     if (ticket.move !== "theirs" || !on) return null;
-    // A parent that waits on its sub-issues lists each of yours that waits, longest first, with what it waits for;
-    // the others' sub-issues are in its details.
-    if (key === "subissues") {
-      const mine = (kids[id] || []).filter((kid) => tickets[kid].mine !== false && tickets[kid].move === "theirs" && reasonOf(tickets[kid]) !== "subissues")
-        .sort((a, b) => (tickets[a].waiting_since || "").localeCompare(tickets[b].waiting_since || ""));
-      const subs = mine.map((kid) => ({ id: kid, url: tickets[kid].url, title: tickets[kid].title, wait: waitOf(kid), since: tickets[kid].waiting_since,
-        stale: workdays(tickets[kid].waiting_since, state.now) > 2 })).filter((one) => one.wait);
-      return subs.length ? { subs } : null;
-    }
+    // A parent that waits on its sub-issues has a line for each of yours, which has its own card and says there what
+    // it waits for; the others' sub-issues are in its details.
+    if (key === "subissues") return null;
     const prs = (ticket.links || []).filter((link) => /^PR\b/i.test(link.label || "") && safe(link.url));
     // The tooltip names what opens, and where: "Open PR 9958 in Azure DevOps".
     const inApp = (url) => (MARK_NAMES[markOf(url)] ? " in " + MARK_NAMES[markOf(url)] : "");
@@ -1621,7 +1641,19 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (key === "owner") return { verb, on: what, links: own };
     return { verb, on: what, links: named.length ? named : byPr.length ? byPr : own };
   };
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} actError=${(actErrors || {})[id]} closeError=${closeError} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} ...${extra} />`;
+  // Shows another ticket's card: scrolled to, focused and lit for a moment. False when it has no card on the board now.
+  const jump = (id) => {
+    const row = [...document.querySelectorAll(".item[data-id]")].find((one) => one.dataset.id === id);
+    if (!row) return false;
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.focus({ preventScroll: true });
+    row.classList.remove("found"); void row.offsetWidth; row.classList.add("found");
+    setTimeout(() => row.classList.remove("found"), 1700);
+    return true;
+  };
+  const parentOf = (id) => (hasParent(id) ? { id: tickets[id].parent, title: tickets[tickets[id].parent].title, url: tickets[tickets[id].parent].url } : null);
+  const apartOf = (id) => (own[id] || []).filter((kid) => !asleep.has(kid)).map((kid) => [kid, tickets[kid]]);
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} parent=${parentOf(id)} apart=${apartOf(id)} jump=${jump} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} actError=${(actErrors || {})[id]} closeError=${closeError} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   // Mentions and Slack asks you dismissed in the last 30 days, newest first, to bring one back after a mistake. One
   // that a newer mention or ask has brought back since is left out: its card is on the board again.
@@ -1674,7 +1706,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
         <h2><span>${label}</span><span>${groups[key].length}</span></h2>
         ${groups[key].length === 0 && html`<div class="empty">${repo || words ? "No tickets match here." : key === "mine" ? "Nothing needs you right now." : "Nothing here."}</div>`}
         ${key === "mine" ? groups[key].map((id) => html`<div class="card" key=${id}>
-          ${item(id, { focus: focus[id], action: true, alert: alertOf(id, "mine"), parent: focus[id] && tickets[id].parent && tickets[tickets[id].parent] ? tickets[id].parent : null })}
+          ${item(id, { focus: focus[id], action: true, alert: alertOf(id, "mine") })}
           ${(kids[id] || []).map((child) => item(child, { sub: true }))}
         </div>`) : groups[key].length > 0 && html`<div class="list">
           ${groups[key].map((id) => item(id, { compact: true, family: family(id), alert: alertOf(id, key), wait: key === "theirs" ? waitOf(id) : null }))}

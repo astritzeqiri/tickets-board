@@ -371,10 +371,13 @@ def overview():
                 for chat in ticket.get("chats") or [])
         working = 0
         for key, ticket in tickets.items():
-            # A sub-issue is counted under its parent on the board, so it is left out here too.
-            if key in asleep or (ticket.get("parent") in tickets):
+            # A sub-issue of someone else's, or a closed one, is counted under its parent on the board, so it is left
+            # out here too. An open one of yours has its own card there, so it is counted as itself.
+            def nested(one):
+                return one.get("parent") in tickets and (one.get("mine") is False or one.get("move") == "done")
+            if key in asleep or nested(ticket):
                 continue
-            family = [ticket] + [one for one in tickets.values() if one.get("parent") == key]
+            family = [ticket] + [one for one in tickets.values() if one.get("parent") == key and nested(one)]
             if any(at_work(one) for one in family):
                 working += 1
             elif ticket.get("move") in counts:
