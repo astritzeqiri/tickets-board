@@ -440,7 +440,7 @@ def start_sign_in(name, url, redirect, scope="read"):
     if not client:
         try:
             with post(where["registration_endpoint"], {
-                    "client_name": "Tickets board", "redirect_uris": [redirect], "grant_types": ["authorization_code", "refresh_token"],
+                    "client_name": "Ticket board", "redirect_uris": [redirect], "grant_types": ["authorization_code", "refresh_token"],
                     "response_types": ["code"], "token_endpoint_auth_method": "none"}) as response:
                 client = json.load(response).get("client_id")
         except (urllib.error.URLError, OSError, ValueError) as error:

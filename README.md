@@ -1,4 +1,4 @@
-# Tickets board
+# Ticket board
 
 A morning check of every ticket you have in flight, on a small local board.
 

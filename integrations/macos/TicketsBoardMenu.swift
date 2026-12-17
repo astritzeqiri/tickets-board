@@ -1,4 +1,4 @@
-// The menu bar icon for the tickets board: a green dot while the board answers, orange while
+// The menu bar icon for the ticket board: a green dot while the board answers, orange while
 // a refresh runs, red when it does not answer. Built and started by `tickets autostart on`.
 //
 //   TicketsBoardMenu <address to ask> <address to open> <python> <tickets command> <launchd job>
@@ -59,15 +59,15 @@ final class Menu: NSObject, NSApplicationDelegate {
         let state = up == nil ? "Checking the board" : !running ? "The board is not running"
             : refreshing.isEmpty ? "The board is running" : "Checking with the agent: " + refreshing.joined(separator: ", ")
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "ticket.fill", accessibilityDescription: "Tickets board")
+            let image = NSImage(systemSymbolName: "ticket.fill", accessibilityDescription: "Ticket board")
             image?.isTemplate = true
             button.image = image
             button.imagePosition = .imageLeading
             button.attributedTitle = NSAttributedString(string: " ●", attributes: [
                 .foregroundColor: color, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1,
             ])
-            button.toolTip = "Tickets board: " + state
-            button.setAccessibilityLabel("Tickets board: " + state)
+            button.toolTip = "Ticket board: " + state
+            button.setAccessibilityLabel("Ticket board: " + state)
         }
         let menu = NSMenu()
         menu.autoenablesItems = false

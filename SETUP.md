@@ -1,6 +1,6 @@
 # Setup guide for an AI agent
 
-You are an AI agent, and a person has asked you to set up Tickets board on their computer.
+You are an AI agent, and a person has asked you to set up Ticket board on their computer.
 Follow these steps in order. Each step says how to check that it worked. Finish with the
 report in step 9.
 

@@ -409,7 +409,7 @@ JOBS_LOCK = threading.Lock()
 SKILL = os.path.join(paths.REPO, "skills", "tickets", "SKILL.md")
 PROMPT = """Read {skill} and run that ticket check for the project "{project}". Wherever it says `tickets`, run {bin} (pass --project {project} to `gather`).
 
-You were started by the Check with agent button of the tickets board and run headless. Nobody can answer you, so never ask a question: decide and go on. Differences from the skill as written:
+You were started by the Check with agent button of the ticket board and run headless. Nobody can answer you, so never ask a question: decide and go on. Differences from the skill as written:
 - Skip the chat-titles step. For the Chats source use only `{bin} chats --project {project}`.
 - Use whichever tools this agent has for the ticket tracker and the pull requests; their names may carry a prefix here.
 - Remember this run: write the run JSON to {run_file}, then save it with: {bin} state save --project {project} --file {run_file}
@@ -1354,7 +1354,7 @@ ACTS_LOCK = threading.Lock()
 ACT_SKILL = os.path.join(paths.REPO, "skills", "ticket-take-action", "SKILL.md")
 ACT_PROMPT = """Read {skill} and follow it for ticket {ticket} of the project "{project}". Wherever it says `tickets`, run {bin}.
 
-What the person typed on the ticket's card on the tickets board:
+What the person typed on the ticket's card on the ticket board:
 <request>
 {text}
 </request>
@@ -1827,7 +1827,7 @@ def watch_loop():
 # ---- Connect: sign the automatic check in to the MCP servers the agents use (mcp.py) ----
 
 CALLBACK = "http://127.0.0.1:%d/api/connect/callback" % PORT
-PAGE = """<!doctype html><meta charset="utf-8"><title>Tickets board</title>
+PAGE = """<!doctype html><meta charset="utf-8"><title>Ticket board</title>
 <body style="font: 16px system-ui; margin: 15vh auto; max-width: 30em; padding: 0 1em">
 <h1 style="font-size: 20px">%s</h1><p>%s</p><p><a href="/?settings">Back to the board</a></p>"""
 

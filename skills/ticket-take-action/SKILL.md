@@ -1,6 +1,6 @@
 ---
 name: ticket-take-action
-description: Do what the user says with one ticket, such as mark it done, move it to another status, assign it to someone, change its priority, leave a comment, or ignore or snooze it on the tickets board. Use when asked to take an action on a named ticket, or /ticket-take-action ABC-1 what to do.
+description: Do what the user says with one ticket, such as mark it done, move it to another status, assign it to someone, change its priority, leave a comment, or ignore or snooze it on the ticket board. Use when asked to take an action on a named ticket, or /ticket-take-action ABC-1 what to do.
 ---
 
 # Take action on one ticket
@@ -25,7 +25,7 @@ What to do is the rest of what the user wrote.
 tickets act show ABC-1
 ```
 
-It answers with the ticket's title, status, assignee and priority, and what each can be set to: `statuses`, `people` and `priorities`. When it answers `refused`, say why in one line and stop. When the answer also has `connect`, the tracker lets this machine read but not change tickets: say so, and that the card on the tickets board has a button to connect it. When it says several projects use the prefix, run it again with `--project NAME`.
+It answers with the ticket's title, status, assignee and priority, and what each can be set to: `statuses`, `people` and `priorities`. When it answers `refused`, say why in one line and stop. When the answer also has `connect`, the tracker lets this machine read but not change tickets: say so, and that the card on the ticket board has a button to connect it. When it says several projects use the prefix, run it again with `--project NAME`.
 
 ## 3. Turn the request into changes
 
@@ -41,7 +41,7 @@ Match what the user asked for with one or more of these:
 | unassign it, nobody's | `--assignee none` |
 | urgent, high, medium, low, no priority | `--priority` with that level |
 | tell them, ask them, reply, note that | `--comment TEXT` |
-| ignore it, hide it, not my business | `--ignore`: the ticket leaves the tickets board. The tracker is not touched |
+| ignore it, hide it, not my business | `--ignore`: the ticket leaves the ticket board. The tracker is not touched |
 | snooze it, later, next week | `--snooze YYYY-MM-DD`: the day it comes back on the board |
 
 Several of these can go in one command.
