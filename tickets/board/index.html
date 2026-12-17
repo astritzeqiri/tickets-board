@@ -58,7 +58,8 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .menu { overflow-y: auto; max-width: calc(100vw - 16px); }
 .menu { overscroll-behavior: contain; }
-.dropsearch { font: inherit; font-size: 13px; color: var(--text); background: var(--card); border: 1px solid var(--accent); border-radius: 7px; padding: 4px 10px; caret-color: var(--accent); }
+/* The field takes exactly the button's place, so nothing beside it moves. */
+.dropsearch { box-sizing: border-box; min-width: 0; margin: 0; font: inherit; font-size: 13px; color: var(--text); background: var(--card); border: 1px solid var(--accent); border-radius: 7px; padding: 4px 10px; caret-color: var(--accent); }
 .dropsearch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .menu .head { padding: 8px 10px 3px; color: var(--dim); font-size: 11px; }
 .menu .back { color: var(--dim); }
@@ -782,13 +783,13 @@ function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
     const below = window.innerHeight - box.bottom - 12;
     const above = box.top - 12;
     const up = below < 240 && above > below;
-    setAt({ width: box.width, style: { ...(up ? { bottom: window.innerHeight - box.top + 4 + "px" } : { top: box.bottom + 4 + "px" }),
+    setAt({ width: box.width, height: box.height, style: { ...(up ? { bottom: window.innerHeight - box.top + 4 + "px" } : { top: box.bottom + 4 + "px" }),
       left: Math.max(8, Math.min(box.left, window.innerWidth - 200)) + "px", maxHeight: Math.min(400, Math.max(60, up ? above : below)) + "px" } });
   };
   const pick = (item) => { close(true); item.onPick(); };
   return html`<span class=${"drop" + (cls ? " " + cls : "")} ref=${root}>
     ${at && search
-      ? html`<input class="dropsearch" ref=${field} value=${query} placeholder=${search} aria-label=${menuLabel} style=${{ width: Math.max(at.width, 180) + "px" }}
+      ? html`<input class="dropsearch" ref=${field} value=${query} placeholder=${search} aria-label=${menuLabel} style=${{ width: at.width + "px", height: at.height + "px" }}
           onInput=${(event) => setQuery(event.target.value)} onKeyDown=${fieldKeys} onClick=${stop} />`
       : html`<button class="small plain" ref=${trigger} disabled=${disabled} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}><${Icon} name=${icon} />${label}<${Icon} name="chevron" cls="down" /></button>`}
     ${at && html`<div class="menu" role="menu" aria-label=${menuLabel} ref=${menu} style=${at.style} onClick=${stop} onKeyDown=${keys}>
@@ -1065,9 +1066,9 @@ function QuickMenus({ id, run, loadOptions, onDirect }) {
     ...people.map((name) => ({ label: name, how: name === now ? "now" : "", onPick: () => { if (name !== now) onDirect(id, { assignee: name }); } }))];
   return html`<${React.Fragment}>
     <${Dropdown} label=${options ? html`<span class="dim">Status:</span> ${options.status || "none"}` : "Status…"} icon="status"
-      menuLabel=${"Change the status of " + id} search="Change status to…" disabled=${busy} items=${statuses} />
+      menuLabel=${"Change the status of " + id} search="Search…" disabled=${busy} items=${statuses} />
     <${Dropdown} label=${options ? html`<span class="dim">Assignee:</span> ${now || "nobody"}` : "Assignee…"} icon="person" cls="who"
-      menuLabel=${"Assign " + id + " to"} search="Assign to…" disabled=${busy} items=${assignees} />
+      menuLabel=${"Assign " + id + " to"} search="Search people…" disabled=${busy} items=${assignees} />
   <//>`;
 }
 
