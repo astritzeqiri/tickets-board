@@ -727,19 +727,23 @@ function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
   const menu = React.useRef(null);
   const trigger = React.useRef(null);
   const field = React.useRef(null);
+  const root = React.useRef(null);
   const close = (back) => { setAt(null); setQuery(""); if (back) setTimeout(() => trigger.current && trigger.current.focus(), 0); };
   useEffect(() => {
     if (!at) return undefined;
     const shut = () => close(false);
+    // A click anywhere outside the button and its list closes it, opening another menu too. It is heard on the way
+    // down, as a card's details keep their clicks from reaching the page.
+    const outside = (event) => { if (!(root.current && root.current.contains(event.target))) shut(); };
     const key = (event) => { if (event.key === "Escape") close(true); };
     // Scrolling the list keeps it open; scrolling the page closes it, as the menu would no longer sit at its button.
     const scroll = (event) => { if (!(event.target.closest && event.target.closest(".menu"))) shut(); };
-    window.addEventListener("click", shut);
+    window.addEventListener("click", outside, true);
     window.addEventListener("keydown", key);
     window.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", shut);
     return () => {
-      window.removeEventListener("click", shut);
+      window.removeEventListener("click", outside, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", shut);
@@ -782,7 +786,7 @@ function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
       left: Math.max(8, Math.min(box.left, window.innerWidth - 200)) + "px", maxHeight: Math.min(400, Math.max(60, up ? above : below)) + "px" } });
   };
   const pick = (item) => { close(true); item.onPick(); };
-  return html`<span class=${"drop" + (cls ? " " + cls : "")}>
+  return html`<span class=${"drop" + (cls ? " " + cls : "")} ref=${root}>
     ${at && search
       ? html`<input class="dropsearch" ref=${field} value=${query} placeholder=${search} aria-label=${menuLabel} style=${{ width: Math.max(at.width, 180) + "px" }}
           onInput=${(event) => setQuery(event.target.value)} onKeyDown=${fieldKeys} onClick=${stop} />`
@@ -832,12 +836,14 @@ function NewChat({ id, ticket, starters, places, secondary }) {
     const key = (event) => { if (event.key === "Escape") { close(); if (trigger.current) trigger.current.focus(); } };
     // The folder list can be long enough to scroll; only the page scrolling closes the menu.
     const scroll = (event) => { if (!(event.target.closest && event.target.closest(".menu"))) close(); };
-    window.addEventListener("click", close);
+    // Any click outside the button and the menu closes it, heard on the way down as a card's details keep theirs.
+    const outside = (event) => { if (![menu.current, trigger.current].some((one) => one && one.contains(event.target))) close(); };
+    window.addEventListener("click", outside, true);
     window.addEventListener("keydown", key);
     window.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", close);
     return () => {
-      window.removeEventListener("click", close);
+      window.removeEventListener("click", outside, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", close);
