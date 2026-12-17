@@ -344,6 +344,18 @@ def readiness(name):
     return {"connect": "linear-write", "why": WRITE_SIGN_IN}
 
 
+def options(name, ticket):
+    """For the board's Status menu: the ticket as the tracker has it, and the statuses it can move to."""
+    project = project_for(ticket, name)
+    return tracker_for(project).show(ticket)
+
+
+def direct(name, ticket, status=None, comment=None):
+    """The board's own quick actions, with no agent: a status picked from the menu, or a comment sent as typed."""
+    project = project_for(ticket, name)
+    return tracker_for(project).do(ticket, status=status, comment=comment)
+
+
 def keep_result(answer):
     """What the run changed, for the board, which runs the agent with TICKETS_ACT_RESULT: Done only when something was."""
     where = os.environ.get("TICKETS_ACT_RESULT")

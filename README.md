@@ -398,7 +398,12 @@ It only reads. It never changes a ticket or a pull request.
 
 ## Take action
 
-Open a card's details (or press `a` on its row), type what to do, and press **Do it**:
+Two quick actions need no agent. The **Status** menu in a card's details lists the statuses
+the tracker lets the ticket move to, and picking one sets it at once. **Comment** (or
+Cmd+Enter) posts what you wrote in the box to the ticket exactly as written.
+
+For anything else, the agent does it:
+open a card's details (or press `a` on its row), type what to do, and press **Do it**:
 "mark it done", "assign it to Marko", "high priority and tell them it blocks the release",
 "ignore it", "snooze it until Monday". The board's agent does it in the background with the
 `ticket-take-action` skill. The card says *Doing…* while it runs, then what changed, or

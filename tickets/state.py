@@ -1473,6 +1473,57 @@ def start_act(project, ticket, text):
     return acts(project)
 
 
+def act_options(project, ticket):
+    """The statuses a ticket can move to, for the board's Status menu."""
+    import act
+    check_name(project)
+    if not isinstance(ticket, str) or not TICKET.match(ticket):
+        raise ValueError("a ticket looks like ABC-1")
+    try:
+        return act.options(project, ticket.upper())
+    except act.Refused as error:
+        return {"refused": str(error), "connect": error.connect}
+
+
+def act_direct(project, ticket, status=None, comment=None):
+    """A status picked from the menu, or a comment sent as typed: straight to the tracker, no agent. The card shows
+    it as it shows a Take action run."""
+    import act
+    check_name(project)
+    if not isinstance(ticket, str) or not TICKET.match(ticket):
+        raise ValueError("a ticket looks like ABC-1")
+    ticket = ticket.upper()
+    status = status.strip() if isinstance(status, str) else None
+    comment = comment.strip() if isinstance(comment, str) else None
+    if not status and not comment:
+        raise ValueError("pick a status or write a comment")
+    if comment and len(comment) > 5000:
+        raise ValueError("keep the comment under 5000 characters")
+    text = "Status → %s" % status if status else "Comment: %s" % comment
+    with ACTS_LOCK:
+        job = ACTS.get((project, ticket))
+        if job and job["status"] == "running":
+            raise ValueError("an action on %s is still running" % ticket)
+        job = {"project": project, "ticket": ticket, "text": text, "status": "running", "started": now(), "finished": None,
+               "steps": [], "calls": 0, "error": None, "summary": None, "log": [], "direct": True}
+        ACTS[(project, ticket)] = job
+    try:
+        answer = act.direct(project, ticket, status=status, comment=comment)
+        job.update(status="done", changed=answer.get("done") or [], finished=now(),
+                   summary="; ".join(answer.get("done") or []) or None)
+    except act.Refused as error:
+        job.update(status="failed", error=str(error), connect=error.connect, finished=now())
+    except (OSError, ValueError, KeyError) as error:
+        job.update(status="failed", error="could not read the settings: %s" % error, finished=now())
+    log(project, now(), ticket, "%s (%s)" % (text[:120], job["status"]))
+    if job["status"] == "done":
+        try:
+            check_now(project, ticket)
+        except ValueError:
+            pass
+    return acts(project)
+
+
 def close_act(project, ticket):
     with ACTS_LOCK:
         job = ACTS.get((project, ticket))
@@ -1985,6 +2036,8 @@ class Board(BaseHTTPRequestHandler):
                 check_everything()
                 return self.send(200, page("%s is connected" % SIGN_INS.get(source.split(":")[0], name),
                                            SIGNED_IN.get(source.split(":")[0], "") + " You can close this tab."), "text/html")
+            if url.path == "/api/act/options":
+                return self.send(200, act_options(query.get("project", [""])[0], query.get("ticket", [""])[0]))
             if url.path == "/api/history":
                 number = lambda name: int(query[name][0]) if query.get(name) else None
                 return self.send(200, history_page(query.get("project", [""])[0], before=number("before"), after=number("after"),
@@ -2032,6 +2085,8 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 if body.get("close"):
                     return self.send(200, close_act(check_name(body.get("project")), str(body.get("ticket") or "").upper()))
+                if body.get("status") or body.get("comment"):
+                    return self.send(200, act_direct(body.get("project"), body.get("ticket"), body.get("status"), body.get("comment")))
                 return self.send(200, start_act(body.get("project"), body.get("ticket"), body.get("text")))
             if path == "/api/watch/run":
                 return self.send(200, check_now(body.get("project"), body.get("ticket"), body.get("agent") is True))

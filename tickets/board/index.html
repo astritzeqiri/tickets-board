@@ -610,7 +610,8 @@ function Mark({ url, kind, plain }) {
 }
 // Small drawn icons in one stroke weight, where a text glyph used to stand in.
 const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.5ZM8 7v2.8M8 11.6v.1", refresh: "M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.9h-2.9",
-  clock: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 5v3.2l2 1.3" };
+  clock: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 5v3.2l2 1.3",
+  status: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 6.3a1.7 1.7 0 1 1 0 3.4a1.7 1.7 0 1 1 0-3.4Z" };
 const Icon = ({ name, cls }) => html`<svg class=${"ico" + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
 // A ticket id that links to its tracker (Linear or Jira) goes without the tracker's mark: nearly every id does, so the mark would only
@@ -980,10 +981,16 @@ function ActLine({ run, onClose }) {
     ${run.status !== "running" && onClose && html`<button class="small plain" onClick=${onClose}>Close</button>`}
   </div>`;
 }
-// The box in a card's details: say what to do with the ticket, and the agent does it in the background.
-function TakeAction({ id, run, onAct, ready }) {
+// The box in a card's details. Comment sends what you wrote to the ticket as it is, with no agent (also
+// Cmd or Ctrl+Enter); Do it (or Enter) has the agent do what you wrote, in the background.
+function TakeAction({ id, run, onAct, onDirect, ready }) {
   const [text, setText] = useState("");
   const busy = run && run.status === "running";
+  const comment = async () => {
+    if (!text.trim() || busy) return;
+    if (await onDirect(id, { comment: text.trim() })) setText("");
+  };
+  const keys = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); comment(); } };
   if (ready && ready.connect) return html`<div class="takeact needs" onClick=${stop}>
     <span>Take action can tell the agent what to do with ${id}, once Linear lets it change tickets.</span><${ConnectWrite} source=${ready.connect} /></div>`;
   const send = async (event) => {
@@ -992,11 +999,28 @@ function TakeAction({ id, run, onAct, ready }) {
     if (await onAct(id, text.trim())) setText("");
   };
   return html`<form class="takeact" onSubmit=${send} onClick=${stop}>
-    <input value=${text} onInput=${(event) => setText(event.target.value)} maxLength="1000" disabled=${busy}
-      placeholder=${busy ? "Working on your last request…" : "What to do: mark done, assign to Dana, comment…"}
-      aria-label=${"What to do with " + id} title="The agent changes this ticket in the tracker, or hides or snoozes it on the board. A name it cannot place changes nothing. (a)" />
-    <button class="small" type="submit" disabled=${busy || !text.trim()}>Do it</button>
+    <input value=${text} onInput=${(event) => setText(event.target.value)} onKeyDown=${keys} maxLength="5000" disabled=${busy}
+      placeholder=${busy ? "Working on your last request…" : "A comment, or what the agent should do…"}
+      aria-label=${"A comment on " + id + ", or what to do with it"} title="Comment posts this to the ticket as written (Cmd+Enter). Do it has the agent do it: mark done, assign to Dana, ignore it… A name it cannot place changes nothing. (a)" />
+    <button class="small" type="button" disabled=${busy || !text.trim()} onClick=${comment} title="Post this to the ticket as written, with no agent (Cmd+Enter)">Comment</button>
+    <button class="small" type="submit" disabled=${busy || !text.trim() || text.trim().length > 1000} title="Have the agent do what you wrote (Enter)">Do it</button>
   </form>`;
+}
+
+// Status: the statuses the tracker lets this ticket move to, read when the card opens. Picking one sets it at once,
+// with no agent.
+function StatusMenu({ id, run, loadOptions, onDirect }) {
+  const [options, setOptions] = useState(null);
+  useEffect(() => {
+    let live = true;
+    loadOptions(id).then((got) => { if (live) setOptions(got); }).catch((problem) => { if (live) setOptions({ refused: String(problem.message || problem) }); });
+    return () => { live = false; };
+  }, [id, run && run.finished]);
+  if (options && options.refused) return null;
+  const busy = !options || (run && run.status === "running");
+  const items = ((options && options.statuses) || []).map((name) => ({ label: name, how: name === options.status ? "now" : "",
+    onPick: () => { if (name !== options.status) onDirect(id, { status: name }); } }));
+  return html`<${Dropdown} label=${options ? options.status || "Status" : "Status…"} icon="status" menuLabel=${"Move " + id + " to"} disabled=${busy} items=${items} />`;
 }
 
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
@@ -1023,7 +1047,7 @@ const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.t
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, onAct, closeAct, actReady }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, onAct, closeAct, actReady, onDirect, loadOptions }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -1153,8 +1177,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
           ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
         </div><//>`}
       </div>
-      ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} ready=${actReady} />`}
+      ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} onDirect=${onDirect} ready=${actReady} />`}
       <div class="acts">
+        ${onDirect && !sub && !(actReady && actReady.connect) && html`<${StatusMenu} id=${id} run=${actRun} loadOptions=${loadOptions} onDirect=${onDirect} />`}
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
         ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
         ${checkNow && !askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
@@ -1230,7 +1255,7 @@ const Row = ({ label, mark, children, at, now, what }) => html`<div class="row">
   <div class="label">${mark && html`<${Mark} kind=${mark} plain />`}${label}<${Stamp} at=${at} now=${now} what=${what} /></div>
   <div class="value">${children}</div>${at ? html`<${Stamp} at=${at} now=${now} what=${what} />` : html`<span class="stamp"></span>`}</div>`;
 
-function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct }) {
+function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct, onDirect, loadOptions }) {
   const [showDone, setShowDone] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
   const { repo } = React.useContext(Filter);
@@ -1364,7 +1389,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (key === "owner") return { verb, on: what, links: own };
     return { verb, on: what, links: named.length ? named : byPr.length ? byPr : own };
   };
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   // Mentions and Slack asks you dismissed in the last 30 days, newest first, to bring one back after a mistake. One
   // that a newer mention or ask has brought back since is left out: its card is on the board again.
@@ -2576,6 +2601,13 @@ function App() {
     try { const acts = await api("/api/act", { project, ticket, text }); setState((now) => (now ? { ...now, acts } : now)); return true; }
     catch (problem) { setError(String(problem.message || problem)); return false; }
   };
+  // The quick actions with no agent: a status from the menu, or a comment as written. They answer when done.
+  const quickAct = async (ticket, body) => {
+    setError("");
+    try { const acts = await api("/api/act", { project, ticket, ...body }); setState((now) => (now ? { ...now, acts } : now)); return true; }
+    catch (problem) { setError(String(problem.message || problem)); return false; }
+  };
+  const loadOptions = useCallback((ticket) => api("/api/act/options?project=" + encodeURIComponent(project) + "&ticket=" + encodeURIComponent(ticket)), [project]);
   const closeAct = async (ticket) => {
     try { const acts = await api("/api/act", { project, ticket, close: true }); setState((now) => (now ? { ...now, acts } : now)); }
     catch (problem) { setError(String(problem.message || problem)); }
@@ -2725,7 +2757,7 @@ function App() {
       </div>`}
       ${state && !never && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} many=${many} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
-        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} onAct=${takeAction} closeAct=${closeAct} />`}
+        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} onAct=${takeAction} closeAct=${closeAct} onDirect=${quickAct} loadOptions=${loadOptions} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
     <//>
     <//>
