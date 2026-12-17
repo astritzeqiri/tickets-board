@@ -74,5 +74,34 @@ class Builds(unittest.TestCase):
         self.assertEqual(watch.build_state([]), (None, None))
 
 
+class GitHubChecks(unittest.TestCase):
+    URL = "https://github.com/acme/app/pull/7"
+
+    def run_check(self, status, conclusion=None, name="tests"):
+        return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion, "detailsUrl": "https://ci/" + name}
+
+    def test_every_check_passed_is_a_pass_that_links_to_the_checks_tab(self):
+        checks = [self.run_check("COMPLETED", "SUCCESS"), self.run_check("COMPLETED", "SKIPPED", "deploy"),
+                  {"__typename": "StatusContext", "context": "lint", "state": "SUCCESS", "targetUrl": "https://ci/lint"}]
+        self.assertEqual(watch.github_build_state(checks, self.URL), ("passing", self.URL + "/checks"))
+
+    def test_a_check_still_going_is_running(self):
+        checks = [self.run_check("COMPLETED", "SUCCESS"), self.run_check("IN_PROGRESS", None, "e2e")]
+        self.assertEqual(watch.github_build_state(checks, self.URL), ("running", self.URL + "/checks"))
+        status = [{"__typename": "StatusContext", "context": "ci", "state": "PENDING"}]
+        self.assertEqual(watch.github_build_state(status, self.URL)[0], "running")
+
+    def test_a_failed_check_comes_first_and_links_to_itself(self):
+        checks = [self.run_check("IN_PROGRESS"), self.run_check("COMPLETED", "FAILURE", "e2e")]
+        self.assertEqual(watch.github_build_state(checks, self.URL), ("failing", "https://ci/e2e"))
+
+    def test_a_cancelled_check_does_not_fail_the_build(self):
+        checks = [self.run_check("COMPLETED", "CANCELLED"), self.run_check("COMPLETED", "SUCCESS", "e2e")]
+        self.assertEqual(watch.github_build_state(checks, self.URL)[0], "passing")
+
+    def test_no_checks_says_nothing(self):
+        self.assertEqual(watch.github_build_state([], self.URL), (None, None))
+
+
 if __name__ == "__main__":
     unittest.main()

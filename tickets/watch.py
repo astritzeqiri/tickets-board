@@ -1152,6 +1152,31 @@ def build_state(builds):
     return state, url
 
 
+# A GitHub pull request's checks, as `gh pr view --json statusCheckRollup` gives them: check runs (GitHub Actions and
+# apps) with a status and, once done, a conclusion, and commit statuses with a state. A cancelled or stale check was
+# replaced or stopped on purpose, so it neither fails the build nor keeps it running.
+GITHUB_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED")
+GITHUB_WAITING = ("QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "REQUESTED", "EXPECTED")
+
+
+def github_build_state(checks, pr_url):
+    """How a GitHub pull request's checks stand, as `build_state` says it for Azure: ("failing" | "running" |
+    "passing", the link that shows it), or (None, None) when none ran. A failing check links to itself, the rest
+    to the pull request's Checks tab."""
+    states = []
+    for check in checks or []:
+        status = (check.get("status") or "").upper()
+        result = (check.get("conclusion") or check.get("state") or "").upper()
+        state = ("failing" if result in GITHUB_FAILED else "running" if status in GITHUB_WAITING or result in GITHUB_WAITING
+                 else "passing")
+        states.append((("failing", "running", "passing").index(state), state, check.get("detailsUrl") or check.get("targetUrl")))
+    if not states:
+        return None, None
+    _, state, url = min(states, key=lambda one: one[0])
+    checks_tab = pr_url.rstrip("/") + "/checks" if pr_url else None
+    return state, (url or checks_tab) if state == "failing" else checks_tab
+
+
 AZURE_SEEN = {}     # each open pull request's reviewers and threads as last read, for when one call fails
 
 
@@ -1339,12 +1364,12 @@ def read_github(project, repos):
                          for review in more.get("latestReviews") or []]
             reviewers += [{"name": asked.get("login") or asked.get("name") or asked.get("slug"), "vote": "none"}
                           for asked in more.get("reviewRequests") or []]
-            results = [(check.get("conclusion") or check.get("state") or "").upper() for check in more.get("statusCheckRollup") or []]
+            checks, build_url = github_build_state(more.get("statusCheckRollup"), one["url"])
             prs.append({
                 "host": "github", "id": one["number"], "repo": repo, "title": one.get("title") or "",
                 "branch": more.get("headRefName") or "", "url": one["url"], "open": True,
                 "draft": bool(one.get("isDraft")), "conflicts": more.get("mergeable") == "CONFLICTING",
-                "checks": "failing" if any(result in ("FAILURE", "ERROR", "TIMED_OUT") for result in results) else None,
+                "checks": checks, "build_url": build_url,
                 "open_threads": None, "reviewers": reviewers, "created": one.get("createdAt"), "closed": None,
             })
     # What merged lately, so a ticket keeps its pull request after the merge, as the Azure DevOps ones do.
