@@ -128,7 +128,8 @@ That is all the installer's skills do, so this works with any agent.
   waiting for you. The top of each card says which (**Running**, **Needs your input**,
   **Waiting on your reply**) and a click on it opens the chat. A ticket leaves its column
   while it is there and goes back when the chat is done. A ticket that nothing else says has
-  started is there too for as long as a chat about it is open.
+  started is there too for as long as a chat about it is open. A chat whose title leads with
+  ⏳ is parked on someone else: it says so beside its name and leaves the ticket in its column.
 - Click a repository label to show only that repository. `/` searches, and `?` lists the
   keys: `j` and `k` move between tickets, `c` opens a ticket's chat, `s` snoozes it for a day.
 - **Hide** puts a mismatch away on later runs too; **Hide all** in the mismatches list does
@@ -212,7 +213,7 @@ The board also shows what a chat is doing now, where the agent records it:
 
 | Agent | Read from | What it can say |
 | --- | --- | --- |
-| Claude (app and terminal) | the status file Claude Code keeps per open chat, `~/.claude/sessions/<pid>.json`, and the app's note on how the last turn ended | running; needs your input (a question in the middle of a turn); waiting on your reply (the turn ended with something it needs from you); idle |
+| Claude (app and terminal) | the status file Claude Code keeps per open chat, `~/.claude/sessions/<pid>.json`, and the app's note on how the last turn ended | running; needs your input (a question in the middle of a turn); waiting on your reply (the turn ended with something it needs from you); parked (open, between turns, and its title leads with ⏳); idle |
 | Codex | the end of the chat's session file, where a turn starts and ends | running, or nothing |
 | Cursor | nothing | nothing |
 

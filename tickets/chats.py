@@ -18,6 +18,7 @@ A chat also says what it is doing now, under "state", where the agent records th
   running   the agent is working on a turn
   asking    it stopped in the middle of a turn with a question for you
   reply     its last turn ended with something it needs from you
+  parked    it is open and waits on someone else: its title leads with ⏳, the mark for "waiting on something else"
   idle      it is open and its last turn is finished
 
 Claude Code keeps a status file for every chat that is open (<config>/sessions/<pid>.json),
@@ -45,6 +46,7 @@ HEAD_BYTES = 64_000
 TAIL_BYTES = 300_000
 # A chat that needs you, or is at work, is listed before the others.
 PRESSING = {"asking": 0, "reply": 0, "running": 1}
+PARKED = "⏳"
 # A Codex turn with nothing written for this long is taken to have died, not to be running.
 QUIET_SECONDS = 900
 
@@ -438,7 +440,11 @@ def state_of(chat, live, read_at):
         return "running", None
     if live["status"] == "waiting":
         return "asking", live.get("waiting_for")
-    # Open and between turns. How the last turn ended was read a little earlier than the status: when the
+    # Open and between turns. A chat titled ⏳ has said it waits on someone else, so what its last turn asked of you
+    # ("tell me when they reply") is not yours to answer now. It is parked: it neither waits for you nor is at work.
+    if (chat.get("title") or "").lstrip().startswith(PARKED):
+        return "parked", chat.get("asks")
+    # How the last turn ended was read a little earlier than the status: when the
     # status changed after that reading, the saved ending is the turn before's and says nothing yet.
     fresh = not live.get("at") or live["at"] < read_at - 2
     if fresh and chat.get("ended") == "blocked":

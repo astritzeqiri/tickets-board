@@ -126,7 +126,7 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 | O3 | Blocks another open ticket and the move is mine → rank 0. |
 | O4 | Not assigned to me and not listed by a chat → `theirs` / `owner`, waiting on the owner. A ticket listed by a chat is judged as mine and keeps its "Not assigned to you" pill. |
 | O7 | **Mentioned, new:** a ticket assigned to someone else or to nobody, open, where someone mentioned me (in a comment or the description) in the last 14 days and I have not commented since (`by_mention`). With no branch or pull request of mine on it: `not_started` / `mine` / `answer`, rank 4, "Dana mentioned you on the ticket: “…”", next "Answer Dana", and a "Mentioned you" pill. The quote starts at the sentence that mentions me, since in a long comment that is the part said to me. With a branch or pull request of mine on it, its card stands and says the mention too: `last` opens with it and `next` adds "and answer Dana"; a move that was theirs becomes mine / `answer`. It leaves the board at the first check after I reply. Linear's mentions come from my inbox (read or archived ones too); Jira's from a search for comments and descriptions that mention me, each checked for a real mention of my account. |
-| O5 | A ticket on a chat whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). |
+| O5 | A ticket on a chat whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). Not when the chat's title leads with ⏳: that chat is parked on someone else, whatever its last turn asked ("tell me when they reply"), so it does not put the ticket in "Working on now". |
 
 ### Mismatches to add
 

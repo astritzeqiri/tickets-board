@@ -107,7 +107,7 @@ button.danger { background: var(--danger-bg); color: var(--danger); border-color
 .state.is-running { color: var(--accent); }
 .state.is-asking, .state.is-reply { color: var(--warn); }
 .state .pip { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
-.state.is-idle .pip { background: transparent; border: 1.5px solid currentColor; }
+.state.is-idle .pip, .state.is-parked .pip { background: transparent; border: 1.5px solid currentColor; }
 .state .spin { width: 10px; height: 10px; border-width: 1.5px; flex: none; }
 .do .state { margin-right: 4px; }
 .subline .state { align-self: center; }
@@ -934,11 +934,12 @@ const AGENTS = { claude: ["Claude", "claude"], "claude-code": ["Claude Code", "c
 
 // What a chat is doing now, as its agent records it. "asking" is a question in the middle of a turn;
 // "reply" is a turn that ended needing something from you. A chat that is open and idle says so only where asked.
-const CHAT_STATES = { running: "Running", asking: "Needs your input", reply: "Waiting on your reply", idle: "Chat is idle" };
+// "parked" is a chat titled ⏳: it waits on someone else, so it never puts its ticket in "Working on now".
+const CHAT_STATES = { running: "Running", asking: "Needs your input", reply: "Waiting on your reply", parked: "Parked, waiting on others", idle: "Chat is idle" };
 const PRESSING = { asking: 0, reply: 0, running: 1 };
 const pressing = (ticket) => (ticket.chats || []).find((chat) => chat.state in PRESSING);
 const stateTitle = (chat, now) => (AGENTS[chat.agent] || [chat.agent])[0] + ": " + CHAT_STATES[chat.state].toLowerCase()
-  + (chat.state_at && now ? ", since " + since(chat.state_at, now) : "") + (chat.wants && chat.state === "reply" ? "\n" + chat.wants : "");
+  + (chat.state_at && now ? ", since " + since(chat.state_at, now) : "") + (chat.wants && (chat.state === "reply" || chat.state === "parked") ? "\n" + chat.wants : "");
 // The state as a small label. With `linked` it opens the chat, where the chat has a link.
 function State({ chat, now, short, idle, linked }) {
   const label = chat && CHAT_STATES[chat.state];
@@ -977,7 +978,7 @@ function Chat({ chat, primary, compact, now }) {
   const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];
   const link = safe(chat.link);
   // In a ticket's list of chats, one that is at work or waits for you says so after its title.
-  const listed = (control) => (primary || !(chat.state in PRESSING) ? control : html`<span class="chatrow">${control}<${State} chat=${chat} now=${now} /></span>`);
+  const listed = (control) => (primary || !(chat.state in PRESSING || chat.state === "parked") ? control : html`<span class="chatrow">${control}<${State} chat=${chat} now=${now} /></span>`);
   if (link) {
     return listed(html`<a class=${primary ? "start" + (compact ? " mini" : "") : ""} href=${link} onClick=${stop}
       title=${(compact ? "Open chat · " : "") + name + ": " + chat.title} aria-label=${compact ? "Open the chat in " + name : primary ? "Open chat in " + name : null}>
@@ -1342,10 +1343,11 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   // The chat that puts a family in "Working on now", and whose ticket it is: one at work or waiting for you,
   // the ones waiting first. A ticket with an open chat also counts while nothing else says it has started,
   // even when that chat is idle. So does one whose only wait is a reply on the ticket that nobody was asked for,
-  // such as a plan you posted and carry on with: an open chat says the work goes on.
+  // such as a plan you posted and carry on with: an open chat says the work goes on. A parked chat (titled ⏳) says
+  // the opposite, that it waits on someone else, so it never counts and its ticket stays in its own column.
   const unasked = (ticket) => ticket.move === "theirs" && ticket.reason === "reply" && ticket.waiting_on === "a reply on the ticket";
   const lead = (id) => [id, ...(kids[id] || [])].flatMap((one) => about(one)
-    .filter((chat) => chat.state in PRESSING || (chat.state && (tickets[one].move === "not_started" || unasked(tickets[one]))))
+    .filter((chat) => chat.state in PRESSING || (chat.state && chat.state !== "parked" && (tickets[one].move === "not_started" || unasked(tickets[one]))))
     .map((chat) => ({ id: one, chat })))
     .sort((a, b) => (PRESSING[a.chat.state] ?? 2) - (PRESSING[b.chat.state] ?? 2))[0];
   // A parent sits in the column of the most pressing ticket in its family.
