@@ -2,7 +2,7 @@
 
 This page follows one check from what starts it to what the board shows. Code does
 nearly all of it: it reads the sources, judges every ticket by rule, and saves. An agent
-takes part only when you ask for one: Refresh, Recheck with the agent on a ticket, or the `agent`
+takes part only when you ask for one: Check with agent, Check again with the agent on a ticket, or the `agent`
 setting. The `/tickets` skill runs this same check from a chat and writes the report.
 
 The examples use the project `acme` and tickets `ABC-1`, `ABC-2`.
@@ -12,20 +12,20 @@ flowchart TD
     T1[Timer, every 2 minutes] --> C
     T2[Commit, push, branch or plan on this machine] --> C
     T3[Check now] --> C
-    T4[Recheck on a ticket] --> C
-    T5[Refresh] --> R
+    T4[Check again on a ticket] --> C
+    T5[Check with agent] --> R
     T6[The /tickets skill in a chat] --> C
-    T7[Recheck with the agent on a ticket] --> C
+    T7[Check again with the agent on a ticket] --> C
 
     C[The check] --> G
-    R[Refresh] --> G
+    R[Check with agent] --> G
     G["Read the sources (code)<br/>chats · Linear or Jira · git · Azure DevOps · GitHub"] --> B
     G --> TK["Search Slack and Wispr Flow (code, optional)<br/>messages and meetings that name an open ticket"]
     TK -. "shown with each ticket, never a change to it" .-> S
     TK -. "read like comments" .-> A
     B["Judge every ticket by rule (code)<br/>stage · move · reason · words · mismatches · focus"] --> D{Who judges?}
     D -- "rules (default)" --> S
-    D -- "agent setting, Recheck with the agent, Refresh" --> A["The agent judges and words<br/>the changed tickets (AI)"]
+    D -- "agent setting, Check again with the agent, Check with agent" --> A["The agent judges and words<br/>the changed tickets (AI)"]
     A --> M[Code merges the answer, keeps the rules' answer beside it]
     M --> S[Save the state and the history]
     S --> P[The board page]
@@ -39,9 +39,9 @@ flowchart TD
 | Timer | Every `watch_minutes` (default 2) while the automatic check is on | Rules, or the agent with `"judge": "agent"` |
 | A change on this machine | Within about 5 seconds of a commit, push, new branch, checkout or plan file; at most once every 20 seconds per project | The same |
 | **Check now** | When you press it, even with the automatic check off | The same |
-| **Recheck** on a ticket, by rule | When you press it | The same, and that ticket is judged again even if nothing changed |
-| **Recheck** on a ticket, with the agent | When you press it, offered when the check judges by rule | The agent, for that ticket |
-| **Refresh** | When you press it | The agent, for every ticket |
+| **Check again** on a ticket, by rule | When you press it | The same, and that ticket is judged again even if nothing changed |
+| **Check again** on a ticket, with the agent | When you press it, offered when the check judges by rule | The agent, for that ticket |
+| **Check with agent** | When you press it | The agent, for every ticket |
 | The `/tickets` skill | When you ask your agent for a ticket check | The same as a check; the agent writes the report |
 
 The timer and the local trigger live in `watch_loop()` in `tickets/state.py`. Every 5
@@ -49,7 +49,7 @@ seconds it takes a print of each project's repositories: the modification times 
 branch tips, remote-tracking branches, `HEAD`, `packed-refs` and the active plan files
 (`local_print()`). A print that differs from the last one starts a check. The check's own
 `git fetch` moves the remote-tracking branches too, so the print is taken again after
-every check and refresh (`settle_local()`); only what changed between checks counts.
+every check and agent check (`settle_local()`); only what changed between checks counts.
 
 Changes in Linear, Azure DevOps or GitHub can only be seen by the timer or **Check now**:
 their webhooks need a public address, and the board runs on your machine.
@@ -217,9 +217,9 @@ only judges and writes. It never changes a ticket or a pull request.
 | Path | What starts it | What the agent gets | Tools |
 |---|---|---|---|
 | **Agent judging** | A check with `"judge": "agent"` that found a ticket with new text | The tickets with a new comment or review thread | None |
-| **Recheck with the agent** | Recheck with the agent on a ticket (Recheck, with `"judge": "agent"`) | That ticket, judged again even if nothing changed | None |
-| **Refresh** (lean, the default) | The Refresh button | The tickets with a new comment or review thread (`refresh_scope: changed`), or every ticket (`all`) | None |
-| **Refresh** (full) | Refresh with `refresh_mode: full` only. A lean refresh that cannot read a source stops and names it | It runs the `/tickets` check itself | The tracker's and the pull requests' MCP servers, and `tickets` commands |
+| **Check again with the agent** | Check again with the agent on a ticket (Check again, with `"judge": "agent"`) | That ticket, judged again even if nothing changed | None |
+| **Check with agent** (lean, the default) | The Check with agent button | The tickets with a new comment or review thread (`refresh_scope: changed`), or every ticket (`all`) | None |
+| **Check with agent** (full) | Check with agent with `refresh_mode: full` only. A lean agent check that cannot read a source stops and names it | It runs the `/tickets` check itself | The tracker's and the pull requests' MCP servers, and `tickets` commands |
 
 **The lean run.** `agent_brief()` builds one page: the rules in `tickets/judge.md`, today's
 date and who you are, then a line per ticket with what Linear says, its latest comments,
@@ -272,8 +272,10 @@ reply. So a chat's state does not wait for a check.
 | Done recently | Move `done`: closed in the last 3 days |
 
 The header shows when the last check ran, the mismatch count, and **Check now**. A ticket's
-details have **Recheck**, a menu of by rule or with the agent when the check judges by rule,
-the new chat menu with its prompt, its links, and snooze.
+details lead with the last thing that happened, then one line of facts with its links, and
+what Slack and the meetings say behind a count. Under them are the comment box, the new chat
+menu with its prompt, and **More**: **Check again** (by rule or with the agent when the check
+judges by rule) and snooze.
 
 ## 7. Settings that change the flow
 
@@ -288,8 +290,8 @@ paths and a custom command line are the same for every project.
 | `watch_minutes` | 2 | How often the timer runs a check |
 | `judge` | `rules` | `rules`: no agent in checks. `agent`: the agent judges changed tickets |
 | `refresh_mode` | `lean` | `lean`: code gathers, the agent judges. `full`: the agent gathers too |
-| `refresh_scope` | `changed` | What Refresh asks the agent about: the tickets with new text to read, or every ticket |
-| `agent`, `model`, `effort` | `claude` | Which agent Refresh, Recheck with the agent and agent judging use |
+| `refresh_scope` | `changed` | What Check with agent asks the agent about: the tickets with new text to read, or every ticket |
+| `agent`, `model`, `effort` | `claude` | Which agent Check with agent, Check again with the agent and agent judging use |
 
 Two more change what a project reads, both on its Settings page under **How each source is
 read**:
@@ -304,7 +306,7 @@ read**:
 
 | File | Part |
 |---|---|
-| `tickets/state.py` | The board's server, the timer and local trigger, `auto_check`, Refresh, saving |
+| `tickets/state.py` | The board's server, the timer and local trigger, `auto_check`, Check with agent, saving |
 | `tickets/watch.py` | Reading Linear, Azure DevOps, GitHub, Slack and Wispr Flow; the rules (`judge`, `cross_check`, `focus`); the agent's brief and merge |
 | `tickets/gather.py` | Git facts per ticket |
 | `tickets/stage.py` | A ticket's stage from git, shared with the chat-title hook |

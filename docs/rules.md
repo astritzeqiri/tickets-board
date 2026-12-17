@@ -147,15 +147,15 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 
 ## What stays with the agent
 
-- **Refresh** asks the agent for a written check of every ticket.
-- **Recheck with the agent** on one ticket runs the agent for that ticket. **Recheck by rule**
+- **Check with agent** asks the agent for a written check of every ticket.
+- **Check again with the agent** on one ticket runs the agent for that ticket. **Check again by rule**
   judges it again by rule, even when nothing about it changed, and its words replace an agent's.
 - `"judge": "agent"` brings back the agent for every changed ticket.
 - A ticket nothing changed on keeps its words, an agent's too, unless the rules now give the
   same facts a different stage, move, reason or `waiting_on` than when the words were written
   (the rules were fixed since): then it is judged again, so an old mistake does not stay.
 
-Words an agent wrote on Refresh or Recheck with the agent stay while their ticket does not change; the
+Words an agent wrote on Check with agent or Check again with the agent stay while their ticket does not change; the
 rules reword it at its next change. Words saved before the rules judged are replaced by the
 rules' words at the first check.
 
@@ -183,7 +183,7 @@ how long each source took, under `timings`. What keeps it short:
   tips, remote-tracking branches (a push moves them), `HEAD`, `packed-refs` and the active
   plan files, and checks a project as soon as they change, at most once every 20 seconds.
   The check's own fetch moves the remote-tracking branches too, so they are looked at again
-  after every check and refresh, and only what changed between checks counts. A push made
+  after every check and agent check, and only what changed between checks counts. A push made
   while a check is running is left to the next one. The index is left out, since
   `git status` touches it.
 

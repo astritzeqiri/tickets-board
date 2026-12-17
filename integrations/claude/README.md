@@ -46,8 +46,8 @@ ticket" in the main README). If you start the app with its own data folder, list
 folder under `claude_app_dirs` in `board.json`. With two copies of the app installed, the
 link opens in whichever one the system hands `claude://` links to.
 
-## Azure DevOps in the headless refresh
+## Azure DevOps in the headless agent check
 
-`claude -p` only sees the MCP servers of the profile it runs with. To give the refresh an
+`claude -p` only sees the MCP servers of the profile it runs with. To give the agent check an
 Azure DevOps server without adding it to that profile, copy `examples/mcp.json` to
 `~/.config/tickets-board/mcp.json` and fill in your organization.

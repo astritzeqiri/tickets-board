@@ -54,7 +54,7 @@ def alive(label):
 
 
 def environment():
-    # A login item gets a bare PATH, and the Refresh button needs the agent, gh and npx: pass ours on.
+    # A login item gets a bare PATH, and the Check with agent button needs the agent, gh and npx: pass ours on.
     values = {"PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")}
     for name in PASSED_ON:
         if os.environ.get(name):
@@ -128,7 +128,7 @@ def on():
             return stopped
     busy = state.busy()
     if busy:
-        return {"error": "a refresh is running for %s; wait for it, then run this again" % ", ".join(busy)}
+        return {"error": "an agent check is running for %s; wait for it, then run this again" % ", ".join(busy)}
     os.makedirs(paths.CACHE, exist_ok=True)
     log = os.path.join(paths.CACHE, "board.log")
     problem = load(BOARD, {
@@ -165,7 +165,7 @@ def off():
     import state
     busy = state.busy()
     if busy and "--force" not in sys.argv:
-        return {"error": "a refresh is running for %s; wait for it, or pass --force to end it" % ", ".join(busy)}
+        return {"error": "an agent check is running for %s; wait for it, or pass --force to end it" % ", ".join(busy)}
     for label in (MENU, BOARD):
         unload(label)
         if os.path.exists(plist_path(label)):

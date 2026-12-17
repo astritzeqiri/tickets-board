@@ -38,7 +38,7 @@ button.plain:hover { color: var(--text); border-color: var(--line); }
 .tabs button.on { background: var(--card); color: var(--text); }
 header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
 /* In a narrow window: less margin, and the board's header in three full rows instead of a ragged wrap:
-   the name, the project and Refresh; the tabs across the width; then when it was checked, with My issues. */
+   the name, the project and Check with agent; the tabs across the width; then when it was checked, with My issues. */
 @media (max-width: 640px) {
   #root { padding: 12px 16px 40px; }
   header { gap: 8px 10px; margin-bottom: 20px; }
@@ -50,10 +50,15 @@ header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-
   .boardhead > .myissues { order: 4; margin-left: auto; }
 }
 .refreshslot { display: inline-flex; min-width: 0; }
+/* The agent check keeps the name's row on a phone by saying itself shorter. */
+.refreshslot .narrow { display: none; }
+@media (max-width: 640px) { .refreshslot .wide { display: none; } .refreshslot .narrow { display: inline; } }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu { position: fixed; z-index: 20; min-width: 250px; display: flex; flex-direction: column; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .menu a, .menu button { display: flex; align-items: center; gap: 4px; padding: 7px 10px; border: 0; border-radius: 7px; color: var(--text); font-size: 13px; text-align: left; white-space: nowrap; }
 .menu a:hover, .menu button:hover { background: var(--hover); text-decoration: none; }
+/* What Enter picks in a searched list: the first one left, marked so the key holds no surprise. */
+.menu button.pick { background: var(--hover); }
 .menu .how { margin-left: auto; padding-left: 18px; color: var(--dim); font-size: 11px; }
 .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .menu { overflow-y: auto; max-width: calc(100vw - 16px); }
@@ -62,6 +67,8 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .dropsearch { box-sizing: border-box; min-width: 0; margin: 0; font: inherit; font-size: 13px; color: var(--text); background: var(--card); border: 1px solid var(--accent); border-radius: 7px; padding: 4px 10px; caret-color: var(--accent); }
 .dropsearch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .menu .head { padding: 8px 10px 3px; color: var(--dim); font-size: 11px; }
+.menu hr + .head { padding-top: 4px; }
+.menu .head:first-child { padding-top: 6px; }
 .menu .back { color: var(--dim); }
 .menu .ico.left { transform: rotate(180deg); }
 button.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); border-color: var(--text); white-space: nowrap; }
@@ -136,6 +143,12 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .waits { --tone: var(--dim); display: flex; align-items: center; gap: 7px; margin: -11px -14px 9px; padding: 4px 14px; font-size: 12px; line-height: 18px;
   background: color-mix(in srgb, var(--tone) 11%, var(--card)); border-bottom: 1px solid color-mix(in srgb, var(--tone) 18%, transparent); color: var(--dim); }
 .waits .pip { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); flex: none; }
+/* In "Your move" the next step keeps two lines before it is cut, and an open card says all of it: the bar is where
+   the step is said, so no cut of it may be the only copy. The dot stays on the first line. */
+.col.mine .waits, .item.open > .waits { align-items: flex-start; }
+.col.mine .waits .pip, .item.open > .waits .pip { margin-top: 6px; }
+.col.mine .waits .wants { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.item.open > .waits .wants { white-space: normal; display: block; overflow: visible; overflow-wrap: anywhere; }
 .waits .label { font-weight: 600; color: var(--tone); white-space: nowrap; flex: none; }
 .waits .wants { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .waits.tone-danger { --tone: var(--danger); }
@@ -201,7 +214,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .home-title { margin: 4px 0 18px; }
 .home-title h2 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .home-title p { margin: 2px 0 0; color: var(--dim); }
-.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 16px; }
 .project { --h: 210; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--text); overflow: hidden;
   box-shadow: 0 1px 2px rgba(0, 0, 0, .04); transition: border-color .15s, box-shadow .15s, transform .15s; }
 .project:hover { text-decoration: none; border-color: var(--edge); box-shadow: 0 6px 20px rgba(0, 0, 0, .08); transform: translateY(-1px); }
@@ -225,8 +238,16 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .tally div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0 12px; border-left: 1px solid var(--line); }
 .tally div:first-child { padding-left: 0; border-left: 0; }
 .tally dd { order: -1; margin: 0; font-size: 26px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.tally dt { color: var(--dim); font-size: 12px; line-height: 1.2; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tally dt::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
+/* The column's full name, on two lines where the tile is narrow, with its dot on the first. */
+.tally dt { color: var(--dim); font-size: 12px; line-height: 1.25; display: flex; align-items: flex-start; gap: 6px; min-height: 2.5em; }
+.tally dt span { min-width: 0; text-wrap: balance; }
+/* In a tile too narrow for four names in a row, the counts sit two by two. */
+@media (max-width: 420px) {
+  .tally { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
+  .tally div:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .tally dt { min-height: 0; }
+}
+.tally dt::before { content: ""; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: var(--c); flex: none; }
 .tally .mine:not(.zero) dd { color: var(--accent); }
 .tally .zero dd { color: var(--dim); font-weight: 400; }
 .project .mine { --c: var(--accent); } .project .theirs { --c: var(--warn); } .project .not_started { --c: var(--edge); } .project .done { --c: var(--good); }
@@ -337,6 +358,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .kid { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .kid .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kid .dim { flex: none; white-space: nowrap; }
+.kid.closed .grow { text-decoration: line-through; color: var(--dim); }
 .chev .ico { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
 .open > .top .chev .ico { transform: rotate(90deg); }
 .more { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; cursor: default; }
@@ -352,6 +374,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .actline.is-running { color: var(--accent); }
 .actline.is-done { color: var(--good); }
 .actline.is-failed, .actline.is-unchanged { color: var(--warn); }
+.actline.is-error { color: var(--danger); }
 .actline .connect { margin-top: 4px; }
 .takeact.needs { align-items: center; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
 .takeact.needs span { flex: 1; min-width: 0; }
@@ -360,6 +383,12 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .takeact { display: flex; gap: 6px; margin-top: 10px; }
 .takeact input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; caret-color: var(--accent); }
 .takeact input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.takeact input:hover:not(:disabled) { border-color: var(--dim); }
+.takeact { flex-wrap: wrap; }
+.takeact .toolong { flex-basis: 100%; color: var(--warn); font-size: 12px; }
+.takeact .hint { flex-basis: 100%; color: var(--dim); font-size: 12px; line-height: 1.4; }
+.takeact .tabs { flex: none; align-self: center; }
+.takeact .tabs button { font-size: 12px; padding: 3px 10px; }
 .flagline { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; color: var(--warn); font-size: 12.5px; line-height: 1.4; min-width: 0; }
 .flagline .ico { margin-top: 2px; }
 .flagline span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
@@ -395,13 +424,50 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .said .head .when { flex: none; }
 .said .head a { color: inherit; white-space: nowrap; flex: none; }
 .said .head a:hover { color: var(--text); }
+.said .head a .out { width: 11px; height: 11px; margin-left: 2px; vertical-align: -1px; }
 .said .words { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.more .links a, .more .links button { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.more .links a, .more .links button { max-width: min(340px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* An open card's three parts. Why: the one block at full strength, on a tint. */
+.because { margin-bottom: 6px; padding: 8px 11px; border-radius: 8px; background: var(--chip); }
+.item.moved .because, .item:hover .because { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.because .words { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.because .src { margin-top: 3px; color: var(--dim); font-size: 12px; }
+.because .src a { margin-left: 8px; color: inherit; white-space: nowrap; }
+.because .src a:hover { color: var(--text); }
+.because .src a .out { width: 11px; height: 11px; margin-left: 2px; vertical-align: -1px; }
+.more > .rows { margin-bottom: 6px; }
+/* The facts: one quiet line, led by the two that can be changed here. */
+.factline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--dim); font-size: 12px; line-height: 1.5; }
+.factline .fields { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.factline .fields.off { flex: 1 1 100%; align-items: flex-start; font-size: 12.5px; line-height: 1.4; }
+.factline .drop { display: inline-flex; }
+.factline .facts { min-width: 0; overflow-wrap: anywhere; }
+.more > .links { margin-top: 2px; font-size: 12.5px; }
+.more .said-fold { margin-top: 0; padding: 0; font-size: 12.5px; }
+.more .said-rows { margin-top: 6px; }
+.said.own .words { color: var(--dim); }
+/* What can be done, under a line: the comment box, then the board's own actions. */
+.more .footer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.more .footer .takeact { flex: 1 1 340px; min-width: 0; margin-top: 0; flex-wrap: nowrap; }
+.more .footer .takeact > button { flex: none; min-width: 52px; justify-content: center; }
+.more .footer .takeact:has(.toolong) { flex-wrap: wrap; }
 /* The row is a toolbar: the chat button leads, and the other actions are outlined at the same height, not bare words. */
-.more .acts button.small { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; font-size: 12px; line-height: 1.45; color: var(--text); border-color: var(--line); }
-.more .acts button.small:hover { border-color: var(--dim); background: var(--hover); }
+.more .acts button.small, .factline button.small { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; font-size: 12px; line-height: 1.45; color: var(--text); border-color: var(--line); }
+.more .acts button.small:hover, .factline button.small:hover { border-color: var(--dim); background: var(--hover); }
 .more .acts .drop { display: inline-flex; }
+.more .acts .fields { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.more .acts .fields.off { align-items: flex-start; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+.fields.off .why { display: flex; gap: 6px; flex: 1 1 220px; min-width: 0; padding-top: 3px; overflow-wrap: anywhere; }
+.fields.off .why .ico { margin-top: 2px; color: var(--warn); }
+/* In a narrow column the details use the card's full width, and the comment field takes a line of its own. */
+@container (max-width: 420px) {
+  .col.mine .item:not(.sub) .more { margin-left: 0; }
+  .more .footer .takeact { flex-wrap: wrap; }
+  .takeact .tabs { flex: 1 1 100%; }
+  .takeact .tabs button { flex: 1; }
+  .takeact .toolong { order: 2; }
+}
 .fold { display: inline-flex; align-items: center; gap: 6px; margin-top: 28px; padding: 4px 0; border: 0; color: var(--dim); font-size: 13px; }
 .fold:hover { color: var(--text); }
 .fold .ico { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
@@ -430,7 +496,7 @@ a { text-underline-offset: 2px; }
 .field { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; width: min(300px, 100%); caret-color: var(--accent); }
 .field.short { width: 90px; }
 /* Fields and selects show their edge; a button is known by its words. */
-select, input.search, .field { border-color: var(--edge); }
+select, input.search, .field, .takeact input { border-color: var(--edge); }
 /* The project switcher sits beside the tabs and looks like them: a filled chip with its own chevron. */
 select.project { appearance: none; -webkit-appearance: none; height: 30px; line-height: 28px; border: 1px solid transparent; border-radius: 8px; background-color: var(--chip);
   padding: 0 28px 0 12px; font-weight: 500;
@@ -466,6 +532,8 @@ select.project:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .never-checked h2 { font-size: 16px; margin: 0 0 6px; }
 .never-checked p { margin: 0 0 14px; color: var(--dim); }
 .keys { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 12px 0 18px; font-size: 13px; }
+.keys.off > span:not(.still) { color: var(--dim); }
+.keys.off > span:not(.still) kbd { border-color: var(--line); }
 kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--edge); border-radius: 5px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; background: var(--card); }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 16px;
   border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); font-size: 13px; max-width: calc(100vw - 24px); }
@@ -616,7 +684,9 @@ function Mark({ url, kind, plain }) {
 const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.5ZM8 7v2.8M8 11.6v.1", refresh: "M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.9h-2.9",
   clock: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 5v3.2l2 1.3",
   status: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 6.3a1.7 1.7 0 1 1 0 3.4a1.7 1.7 0 1 1 0-3.4Z",
-  person: "M8 3a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5ZM3 13.5c.6-2.3 2.6-3.6 5-3.6s4.4 1.3 5 3.6" };
+  person: "M8 3a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5ZM3 13.5c.6-2.3 2.6-3.6 5-3.6s4.4 1.3 5 3.6",
+  out: "M6.5 4h5.5v5.5M12 4 4.5 11.5",
+  more: "M3.4 8h.2M7.9 8h.2M12.4 8h.2" };
 const Icon = ({ name, cls }) => html`<svg class=${"ico" + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
 // A ticket id that links to its tracker (Linear or Jira) goes without the tracker's mark: nearly every id does, so the mark would only
@@ -722,7 +792,8 @@ function Copy({ text, label }) {
 // A small menu under a button, for the actions that come in kinds: how long to snooze, how to recheck.
 function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
   // `at` is where the menu sits: under its button, or over it when the window has more room above. With `search`,
-  // the open button becomes a field that narrows the list as you type, and Enter picks the first one left.
+  // the open button becomes a field that narrows the list as you type. Enter picks the first one left only once
+  // something is typed: on an empty field it picks nothing, so a stray Enter never changes a ticket.
   const [at, setAt] = useState(null);
   const [query, setQuery] = useState("");
   const menu = React.useRef(null);
@@ -769,7 +840,7 @@ function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
   const fieldKeys = (event) => {
     const first = menu.current && menu.current.querySelector('[role="menuitem"]');
     if (event.key === "ArrowDown" && first) { event.preventDefault(); first.focus(); }
-    else if (event.key === "Enter") { event.preventDefault(); if (shown.length) pick(shown[0]); }
+    else if (event.key === "Enter") { event.preventDefault(); if (query.trim() && shown.length) pick(shown[0]); }
     else if (event.key === "Tab") { event.preventDefault(); close(true); }
   };
   React.useLayoutEffect(() => {
@@ -793,27 +864,29 @@ function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
           onInput=${(event) => setQuery(event.target.value)} onKeyDown=${fieldKeys} onClick=${stop} />`
       : html`<button class="small plain" ref=${trigger} disabled=${disabled} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}><${Icon} name=${icon} />${label}<${Icon} name="chevron" cls="down" /></button>`}
     ${at && html`<div class="menu" role="menu" aria-label=${menuLabel} ref=${menu} style=${at.style} onClick=${stop} onKeyDown=${keys}>
-      ${shown.map((item) => html`<button role="menuitem" key=${item.label} title=${item.title || null} onClick=${() => pick(item)}>${item.label}${item.how && html`<span class="how">${item.how}</span>`}</button>`)}
+      ${shown.map((item, index) => {
+        const enter = search && query.trim() && index === 0;
+        // An item may name its section (`group`): where the section changes there is a line, and the section's name
+        // above its items when it has one, so the items need not each repeat it.
+        const starts = item.group !== undefined && (index === 0 || shown[index - 1].group !== item.group);
+        return html`<${React.Fragment} key=${(item.group || "") + "/" + item.label}>
+          ${starts && index > 0 && html`<hr role="separator" />`}
+          ${starts && item.group && html`<div class="head" role="presentation">${item.group}</div>`}
+          <button role="menuitem" class=${enter ? "pick" : null} title=${item.title || null} aria-label=${item.group ? item.group + ": " + item.label + (item.how ? ", " + item.how : "") : null}
+            onClick=${() => pick(item)}>${item.label}${(item.how || enter) && html`<span class="how">${[item.how, enter && "Enter"].filter(Boolean).join(" · ")}</span>`}</button><//>`; })}
       ${search && !shown.length && html`<div class="head">Nothing matches “${query.trim()}”</div>`}
     </div>`}
   </span>`;
 }
 
-// Snooze: a menu of how long. The date saved is the day the ticket comes back.
+// Snoozing saves the day the ticket comes back.
 const pad = (n) => String(n).padStart(2, "0");
 const dateOf = (date) => date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
 const daysOn = (days) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + days); return dateOf(d); };
 const dayName = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, long ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
-const SnoozeMenu = ({ id, onPick }) => html`<${Dropdown} label="Snooze" icon="clock" menuLabel=${"Snooze " + id} items=${[
-  { label: "1 day", how: "back tomorrow", onPick: () => onPick(daysOn(1)) },
-  { label: "1 week", how: "back " + dayName(daysOn(7)), onPick: () => onPick(daysOn(7)) },
-  { label: "Until a date…", onPick: () => onPick(null) }]} />`;
 
-// Recheck: by rule, which is free, or with the agent, which reads the ticket's comments and words it.
-// When the automatic check already judges with the agent there is one way, so there is no menu.
-const RecheckMenu = ({ id, busy, checkNow, askAgent }) => html`<${Dropdown} label=${busy ? "Rechecking…" : "Recheck"} icon="refresh" menuLabel=${"Recheck " + id} disabled=${busy} items=${[
-  { label: "By rule", how: "free", title: "Read the sources now and judge this ticket again by rule, even if nothing changed.", onPick: () => checkNow(id) },
-  { label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent read this ticket's comments and word it.", onPick: () => askAgent(id) }]} />`;
+
+
 
 // New chat: a menu of the agents on this machine. An app is opened by its own link with the prompt
 // filled in and the ticket's folder chosen (neither app sends the prompt by itself); a terminal
@@ -1020,63 +1093,107 @@ function ActLine({ run, onClose }) {
     ${run.status !== "running" && onClose && html`<button class="small plain" onClick=${onClose}>Close</button>`}
   </div>`;
 }
-// The box in a card's details. Comment sends what you wrote to the ticket as it is, with no agent (also
-// Cmd or Ctrl+Enter); Do it (or Enter) has the agent do what you wrote, in the background.
+// The box in a card's details writes one of two things, and says which: a comment, posted to the ticket as written
+// with no agent, or an instruction the agent carries out in the background. It starts on the comment, the one that
+// spends nothing and changes nothing but the thread. The button names what Enter does.
+// Which cards are open and what is half-written in their boxes, by ticket id, kept outside the cards: a search or a
+// repository filter takes a card off the page and puts it back, and it comes back as it was. Emptied on another project.
+const OPEN = new Set();
+const DRAFTS = new Map();
 function TakeAction({ id, run, onAct, onDirect, ready }) {
-  const [text, setText] = useState("");
+  const [text, setTextNow] = useState(() => (DRAFTS.get(id) || {}).text || "");
+  const [mode, setModeNow] = useState(() => (DRAFTS.get(id) || {}).mode || "comment");
+  const keep = (words, how) => { if (words) DRAFTS.set(id, { text: words, mode: how }); else DRAFTS.delete(id); };
+  const setText = (words) => { keep(words, mode); setTextNow(words); };
+  const setMode = (how) => { keep(text, how); setModeNow(how); };
+  const field = React.useRef(null);
+  const tracker = React.useContext(Tracker);
   const busy = run && run.status === "running";
-  const comment = async () => {
-    if (!text.trim() || busy) return;
-    if (await onDirect(id, { comment: text.trim() })) setText("");
-  };
-  const keys = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); comment(); } };
   if (ready && ready.connect) return html`<div class="takeact needs" onClick=${stop}>
     <span>Take action can tell the agent what to do with ${id}, once Linear lets it change tickets.</span><${ConnectWrite} source=${ready.connect} /></div>`;
+  const agent = mode === "agent";
+  const words = text.trim();
+  const tooLong = agent && words.length > 1000;
   const send = async (event) => {
     event.preventDefault();
-    if (!text.trim() || busy) return;
-    if (await onAct(id, text.trim())) setText("");
+    if (!words || busy || tooLong) return;
+    if (await (agent ? onAct(id, words) : onDirect(id, { comment: words }))) setText("");
   };
+  const keys = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) send(event); };
+  const pick = (next) => { setMode(next); if (field.current) field.current.focus(); };
+  const MODES = [["comment", "Comment", "Post what you write to the ticket in " + tracker + ", as written, under your name"],
+    ["agent", "Agent", "Have the agent do what you write: it changes the ticket for you, in the background, and uses tokens"]];
+  // The box is one fixed row: the switch, the field and its button are always there and keep their place, so a click
+  // into the field moves nothing. The field's own words say where the text goes; the button names what Enter does.
   return html`<form class="takeact" onSubmit=${send} onClick=${stop}>
-    <input value=${text} onInput=${(event) => setText(event.target.value)} onKeyDown=${keys} maxLength="5000" disabled=${busy}
-      placeholder=${busy ? "Working on your last request…" : "A comment, or what the agent should do…"}
-      aria-label=${"A comment on " + id + ", or what to do with it"} title="Comment posts this to the ticket as written (Cmd+Enter). Do it has the agent do it: mark done, assign to Dana, ignore it… A name it cannot place changes nothing. (a)" />
-    <button class="small" type="button" disabled=${busy || !text.trim()} onClick=${comment} title="Post this to the ticket as written, with no agent (Cmd+Enter)">Comment</button>
-    <button class="small" type="submit" disabled=${busy || !text.trim() || text.trim().length > 1000} title="Have the agent do what you wrote (Enter)">Do it</button>
+    <div class="tabs" role="radiogroup" aria-label=${"What to write for " + id}>
+      ${MODES.map(([key, label, means]) => html`<button key=${key} type="button" role="radio" data-mode=${key} aria-checked=${mode === key} class=${mode === key ? "on" : ""}
+        disabled=${busy} title=${means} onClick=${() => pick(key)}>${label}</button>`)}
+    </div>
+    <input ref=${field} value=${text} onInput=${(event) => setText(event.target.value)} onKeyDown=${keys} maxLength="5000" disabled=${busy}
+      placeholder=${busy ? "Working on your last request…" : agent ? "Tell the agent: mark done, assign to Dana, ignore it…" : "Comment on the ticket in " + tracker + "…"}
+      aria-label=${agent ? "What the agent should do with " + id : "A comment on " + id} aria-describedby=${"takeact-hint-" + id} />
+    <button class="small" type="submit" disabled=${busy || !words || tooLong}>${agent ? "Do it" : "Post"}</button>
+    <span class="sr-only" id=${"takeact-hint-" + id}>${agent
+      ? "The agent changes the ticket for you, in the background. Uses tokens; a name it cannot place changes nothing."
+      : "Posted to the ticket in " + tracker + " as you wrote it, under your name."}</span>
+    ${tooLong && html`<span class="toolong" role="status">The agent takes up to 1,000 characters (this is ${words.length.toLocaleString()}). A comment can be longer.</span>`}
   </form>`;
 }
 
 // Status and Assignee: what the tracker lets this ticket move to and who can take it, read when the card opens.
 // Picking one sets it at once, with no agent.
-function QuickMenus({ id, run, loadOptions, onDirect }) {
-  const [options, setOptions] = useState(null);
+// The tracker takes a second or two to answer, so the last answer for each ticket is kept (per project, as each
+// project has its own loadOptions) and shown at once while a fresh one is read.
+const OPTIONS = new WeakMap();
+function QuickMenus({ id, ticket, run, loadOptions, onDirect, onRefused }) {
+  if (!OPTIONS.has(loadOptions)) OPTIONS.set(loadOptions, new Map());
+  const kept = OPTIONS.get(loadOptions);
+  const [options, setOptions] = useState(() => kept.get(id) || null);
+  const [tries, setTries] = useState(0);
+  const tracker = React.useContext(Tracker);
   useEffect(() => {
     let live = true;
-    loadOptions(id).then((got) => { if (live) setOptions(got); }).catch((problem) => { if (live) setOptions({ refused: String(problem.message || problem) }); });
+    loadOptions(id).then((got) => { if (!got.refused) kept.set(id, got); if (live) setOptions(got); })
+      .catch((problem) => { if (live) setOptions({ refused: String(problem.message || problem) }); });
     return () => { live = false; };
-  }, [id, run && run.finished]);
-  if (options && options.refused) return null;
+  }, [id, run && run.finished, tries]);
+  const refused = !!(options && options.refused);
+  useEffect(() => { if (onRefused) onRefused(refused); }, [refused]);
+  // The tracker would not say what this ticket can move to: the menus' place says so and why, with a way to ask again,
+  // instead of the two buttons going without a word.
+  if (refused) return html`<span class="fields off" role="status">
+    <span class="why"><${Icon} name="warn" /><span>Status and Assignee could not be read from ${tracker}: ${options.refused}</span></span>
+    ${options.connect ? html`<${ConnectWrite} source=${options.connect} />`
+      : html`<button class="small plain" type="button" onClick=${() => { setOptions(null); setTries(tries + 1); }}><${Icon} name="refresh" />Try again</button>`}
+  </span>`;
   const busy = !options || (run && run.status === "running");
-  const statuses = ((options && options.statuses) || []).map((name) => ({ label: name, how: name === options.status ? "now" : "",
-    onPick: () => { if (name !== options.status) onDirect(id, { status: name }); } }));
+  // Before the first answer, what the last check read: the status, and whose it is when it is someone else's.
+  const owner = ticket && ticket.owner && ticket.owner !== "unassigned" ? ticket.owner : "";
+  const label = (word, value) => (value ? html`<span class="dim">${word}:</span> ${value}` : word + "…");
+  // Each pick carries what it replaces, so the board can offer to put it back.
   const now = options && options.assignee;
+  const statuses = ((options && options.statuses) || []).map((name) => ({ label: name, how: name === options.status ? "now" : "",
+    onPick: () => { if (name !== options.status) onDirect(id, { status: name }, options.status && { said: "Status of " + id + " set to " + name, back: { status: options.status } }); } }));
+  const was = { assignee: now || "none" };
   const people = Array.isArray(options && options.people) ? options.people : [];
   const assignees = [
-    { label: "Assign to me", onPick: () => onDirect(id, { assignee: "me" }) },
-    ...(now ? [{ label: "Unassign", how: now, onPick: () => onDirect(id, { assignee: "none" }) }] : []),
-    ...people.map((name) => ({ label: name, how: name === now ? "now" : "", onPick: () => { if (name !== now) onDirect(id, { assignee: name }); } }))];
-  return html`<${React.Fragment}>
-    <${Dropdown} label=${options ? html`<span class="dim">Status:</span> ${options.status || "none"}` : "Status…"} icon="status"
+    { label: "Assign to me", onPick: () => onDirect(id, { assignee: "me" }, { said: id + " assigned to you", back: was }) },
+    ...(now ? [{ label: "Unassign", how: now, onPick: () => onDirect(id, { assignee: "none" }, { said: id + " unassigned", back: was }) }] : []),
+    ...people.map((name) => ({ label: name, how: name === now ? "now" : "", onPick: () => { if (name !== now) onDirect(id, { assignee: name }, { said: id + " assigned to " + name, back: was }); } }))];
+  return html`<span class="fields" aria-busy=${!options}>
+    <${Dropdown} label=${label("Status", options ? options.status || "none" : ticket && ticket.linear_status)} icon="status"
       menuLabel=${"Change the status of " + id} search="Search…" disabled=${busy} items=${statuses} />
-    <${Dropdown} label=${options ? html`<span class="dim">Assignee:</span> ${now || "nobody"}` : "Assignee…"} icon="person" cls="who"
+    <${Dropdown} label=${label("Assignee", options ? now || "nobody" : owner)} icon="person" cls="who"
       menuLabel=${"Assign " + id + " to"} search="Search people…" disabled=${busy} items=${assignees} />
-  <//>`;
+  </span>`;
 }
 
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
 // yours), and one quiet line of facts. Everything else waits behind a click.
 // What a sub-issue is doing, in a word, for the list in a compact row's details.
-const kidStatus = (ticket) => (ticket.mine === false ? "Someone else's" : reasonOf(ticket) ? REASONS[reasonOf(ticket)][0] : STAGES[ticket.stage] || "");
+// A closed one says how it closed (Canceled, Done) before whose it is: nothing on it is waited for any more.
+const kidStatus = (ticket) => (ticket.move === "done" ? ticket.linear_status || "Done" : ticket.mine === false ? "Someone else's" : reasonOf(ticket) ? REASONS[reasonOf(ticket)][0] : STAGES[ticket.stage] || "");
 // How long a wait has lasted, short: "today", "1d", "10d".
 const shortAgo = (iso, now) => { const span = ago(iso, now); return span === "today" ? "today" : span.replace(/ days?$/, "d"); };
 
@@ -1097,8 +1214,11 @@ const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.t
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, onAct, closeAct, actReady, onDirect, loadOptions }) {
-  const [open, setOpen] = useState(false);
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, actError, closeError, onAct, closeAct, actReady, onDirect, loadOptions }) {
+  const [open, setOpenNow] = useState(() => OPEN.has(id));
+  const setOpen = (next) => { if (next) OPEN.add(id); else OPEN.delete(id); setOpenNow(next); };
+  // The Status and Assignee menus could not be read: the card says the tracker's status itself again.
+  const [menusOff, setMenusOff] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
   const stale = waiting && workdays(ticket.waiting_since, now) > 2;
@@ -1108,6 +1228,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     event.preventDefault(); toggle();
   };
   const stage = STAGES[ticket.stage] || "";
+  // An open card with the Status menu says the tracker's status there, once: not again in its facts or its tracker row.
+  const quick = !!(onDirect && !sub && !(actReady && actReady.connect));
+  const saidByMenu = (words) => open && quick && !menusOff && !!words && words.toLowerCase() === (ticket.linear_status || "").toLowerCase();
   const chats = ticket.chats || [];
   // The chat that is at work or waits for you. A card in "Working on now" has it across its top, so there
   // the card itself only marks which sub-issue it is about.
@@ -1122,7 +1245,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const familyFlags = [...flags, ...family.flatMap(([, , kidFlags]) => kidFlags)];
   // A parent's waiting sub-issues are listed on the card; its details list only the others.
   const listed = new Set(wait && wait.subs ? wait.subs.map((kid) => kid.id) : []);
-  const otherKids = family.filter(([kid]) => !listed.has(kid));
+  // The closed ones come last, struck through.
+  const closedKid = ([, kidTicket]) => kidTicket.move === "done";
+  const otherKids = family.filter(([kid]) => !listed.has(kid)).sort((one, other) => closedKid(one) - closedKid(other));
   const bySubs = reasonOf(ticket) === "subissues" && family.length > 0;
   // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
   const tracker = React.useContext(Tracker);
@@ -1139,7 +1264,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
     ${!sub && from}
     ${!sub && notMine}
     ${!sub && alert && alert.key !== reasonOf(ticket) && !ticket.by_mention && html`<${Reason} ticket=${ticket} />`}
-    ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && html`<span>${stage}</span>`}
+    ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && !saidByMenu(stage) && html`<span>${stage}</span>`}
     ${!sub && (priority === "urgent" || priority === "high" || (fresh && priority)) && html`<span class=${priority}>${ticket.priority}</span>`}
     ${!sub && fresh && age && html`<span>${ticket.created ? "Created " : "Changed "}${age}</span>`}
     ${!sub && html`<${Repo} name=${ticket.repo} />`}
@@ -1159,7 +1284,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
   const trackerFacts = [
     // The board's own stage only where it says more than the column does: not "Waiting" or "Not started".
     (sub || compact) && stage && !["waiting", "not_started"].includes(ticket.stage) && stage.toLowerCase() !== (ticket.linear_status || "").toLowerCase() ? stage : null,
-    ticket.linear_status,
+    !(open && quick && !menusOff) && ticket.linear_status,
     compact && ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
     compact && priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority",
     ticket.mine === false && !ticket.by_chat && !ticket.by_mention ? ticket.owner || "not yours" : null,
@@ -1167,6 +1292,43 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned")
         + (ticket.asked_in === "slack" ? ", on the board because you were asked in Slack" : ", on the board because you were mentioned") : null,
   ].filter(Boolean);
+  // An open card reads in three parts that look unlike each other. First why the ticket is where it is: the last
+  // thing that happened, in a tinted block, the one part at full strength (with none, the newest thing someone
+  // else said in Slack). Then its facts on one quiet line, with the links not already on the card. Then what can
+  // be done to it. What Slack and the meetings say besides waits behind a count, so three messages no longer
+  // read as loud as the reason.
+  const [showSaid, setShowSaid] = useState(false);
+  const heard = (ticket.slack || []).slice(0, 3);
+  const other = !ticket.last && heard.find((one) => one.by && one.by !== "you" && one.text);
+  const because = ticket.last ? { text: ticket.last, at: ticket.changed_at }
+    : other ? { text: other.text, at: other.at, by: other.by + (other.where ? " in " + (other.where === "a DM with " + other.by ? "a DM" : other.where) : ""), url: other.url, said: other } : null;
+  const slackCount = heard.length - (other ? 1 : 0), meetingCount = (ticket.meetings || []).slice(0, 2).length;
+  const saidCount = slackCount + meetingCount;
+  const saidLabel = [slackCount > 0 && (slackCount === 1 ? "1 Slack message" : slackCount + " Slack messages"),
+    meetingCount > 0 && (meetingCount === 1 ? "1 meeting note" : meetingCount + " meeting notes")].filter(Boolean).join(", ");
+  // The wait line above already says the wait and links to where it happens: neither is said again below it.
+  const waitRow = (sub || (compact && !wait)) && waiting;
+  const nextRow = ticket.next && (!action || focus) && ticket.next !== next && !(alert && alert.text === ticket.next);
+  const kidsRow = compact && otherKids.length > 0;
+  const hasRows = (focus && (whyOf(focus.why) || parent)) || (live && live.state === "reply" && live.wants) || waitRow || nextRow || kidsRow;
+  const shownAbove = new Set((wait ? (wait.subs ? wait.subs.flatMap((kid) => kid.wait.links) : wait.links) : []).map((link) => link.url));
+  const moreLinks = (ticket.links || []).filter((link) => !shownAbove.has(link.url));
+  const factWords = [...trackerFacts, compact && ticket.repo, ticket.branch].filter(Boolean);
+  // Recheck, snooze and dismissing a mention change only this board, so they share one menu behind the actions
+  // that change the ticket for everyone.
+  const rechecking = !!checking && checking.ticket === id;
+  const moreItems = [
+    ...(checkNow && !checking ? (askAgent
+      ? [{ group: "Check again", label: "By rule", how: "free", title: "Read the sources now and judge this ticket again by rule, even if nothing changed.", onPick: () => checkNow(id) },
+         { group: "Check again", label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent read this ticket's comments and word it.", onPick: () => askAgent(id) }]
+      : [{ group: "Check again", label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent judge this ticket again, even if nothing changed.", onPick: () => checkNow(id) }]) : []),
+    ...(decide && !sub ? [
+      { group: "Snooze", label: "1 day", how: "back tomorrow", onPick: () => decide("snooze", id, daysOn(1)) },
+      { group: "Snooze", label: "1 week", how: "back " + dayName(daysOn(7)), onPick: () => decide("snooze", id, daysOn(7)) },
+      { group: "Snooze", label: "Until a date…", onPick: () => decide("snooze", id, null) }] : []),
+    ...(decide && !sub && ticket.by_mention && ticket.mention_key ? [{ group: "", label: "Dismiss mention", how: "x",
+      title: "Nothing more to do on it: it leaves the board until someone mentions you or asks you about it again.", onPick: () => decide("dismiss", ticket.mention_key, undefined, ticket.title) }] : []),
+  ];
   // The row is not a Tab stop of its own (its chevron button is the control), but j and k move focus to it.
   // Its id and what keys can do to it (snooze, dismiss a mention) are on the row, for the board's keys.
   return html`<div class=${classes} tabIndex="-1" data-id=${id} data-snooze=${decide && !sub ? "yes" : null} data-title=${ticket.title}
@@ -1192,6 +1354,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${!sub && !compact && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && !compact && facts}
         <${ActLine} run=${actRun} onClose=${closeAct && (() => closeAct(id))} />
+        ${actError && html`<div class="actline is-error" role="alert" onClick=${stop}><span class="pip"></span>
+          <span class="grow"><b>Not done:</b> <span class="asked">${actError}</span></span>
+          ${closeError && html`<button class="small plain" onClick=${() => closeError(id)}>Close</button>`}</div>`}
         ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${notMine}${ticket.move === "theirs" && html`<${Reason} ticket=${ticket} />`}<${State} chat=${live} now=${now} short idle=${working} /><${Flag} flags=${flags} /></div>`}
       </div>
       <div class="do">
@@ -1208,35 +1373,37 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         <span class="grow"><${Icon} name="warn" /> ${flag.text}</span>
         ${decide && html`<button class="small plain" title="Hide this mismatch; it stays hidden on later checks" onClick=${() => decide("dismiss", flag.key)}>Hide</button>`}
       </div>`)}
-      <div class="rows">
+      ${because && html`<div class="because">
+        <div class="words"><${Words} text=${because.text} /></div>
+        ${(because.by || because.at) && html`<div class="src">${because.by || "The last change the board saw"}${because.at && html` · <span title=${when(because.at)}>${saidWhen(because.at, now)}</span>`}${because.url && saidOpen(because.url, "Open")}</div>`}
+      </div>`}
+      ${hasRows && html`<div class="rows">
         ${focus && (whyOf(focus.why) || parent) && html`<${Row} label="Why first">${[whyOf(focus.why), parent && "Part of " + parent + "."].filter(Boolean).join(" ")}<//>`}
         ${live && live.state === "reply" && live.wants && html`<${Row} label="The chat asks">${live.wants}<//>`}
-        ${(sub || compact) && waiting && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
-        ${ticket.last && html`<${Row} label="Last" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.last}<//>`}
-        ${ticket.next && (!action || focus) && ticket.next !== next && html`<${Row} label="Next" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.next}<//>`}
-        ${trackerFacts.length > 0 && html`<${Row} label=${tracker} mark=${trackerMark} at=${ticket.seen && ticket.seen.linear_updated_at} now=${now} what=${"Updated in " + tracker}>${trackerFacts.join(" · ")}<//>`}
-        ${compact && otherKids.length > 0 && html`<${Row} label=${listed.size ? "Other sub-issues" : "Sub-issues"}><div class="kids">
-          ${otherKids.map(([kid, kidTicket, kidFlags]) => html`<div class="kid" key=${kid}>
+        ${waitRow && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
+        ${nextRow && html`<${Row} label="Next" at=${ticket.changed_at} now=${now} what="The board saw this change">${ticket.next}<//>`}
+        ${kidsRow && html`<${Row} label=${listed.size ? "Other sub-issues" : "Sub-issues"}><div class="kids">
+          ${otherKids.map(([kid, kidTicket, kidFlags]) => html`<div class=${"kid" + (kidTicket.move === "done" ? " closed" : "")} key=${kid}>
             <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
           </div>`)}
         </div><//>`}
-        ${((compact && ticket.repo) || ticket.branch) && html`<${Row} label="Git"><div>${compact && html`<${Repo} name=${ticket.repo} />`}${compact && ticket.repo && ticket.branch && html`<span class="dim"> · </span>`}${ticket.branch}</div><//>`}
-        <${SaidRows} ticket=${ticket} now=${now} />
-        ${((ticket.links || []).length > 0 || chats.length > 0) && html`<${Row} label="Links"><div class="links">
-          ${(ticket.links || []).map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
-          ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
-        </div><//>`}
-      </div>
-      ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} onDirect=${onDirect} ready=${actReady} />`}
-      <div class="acts">
-        ${onDirect && !sub && !(actReady && actReady.connect) && html`<${QuickMenus} id=${id} run=${actRun} loadOptions=${loadOptions} onDirect=${onDirect} />`}
-        ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
-        ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
-        ${checkNow && !askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
-          title="Read the sources now and have the agent judge this ticket again, even if nothing changed. Uses a few tokens."><${Icon} name="refresh" />${checking && checking.ticket === id ? "Rechecking…" : "Recheck"}</button>`}
-        ${decide && !sub && html`<${SnoozeMenu} id=${id} onPick=${(until) => decide("snooze", id, until)} />`}
-        ${decide && !sub && ticket.by_mention && ticket.mention_key && html`<button class="small plain" onClick=${() => decide("dismiss", ticket.mention_key, undefined, ticket.title)}
-          title="Nothing more to do on it: it leaves the board until someone mentions you or asks you about it again. (x)">Dismiss mention</button>`}
+      </div>`}
+      ${(quick || factWords.length > 0) && html`<div class="factline">
+        ${quick && html`<${QuickMenus} id=${id} ticket=${ticket} run=${actRun} loadOptions=${loadOptions} onDirect=${onDirect} onRefused=${setMenusOff} />`}
+        ${factWords.length > 0 && html`<span class="facts" title=${ticket.seen && ticket.seen.linear_updated_at ? "Updated in " + tracker + " " + when(ticket.seen.linear_updated_at) : null}>${factWords.join(" · ")}</span>`}
+      </div>`}
+      ${(moreLinks.length > 0 || chats.length > 0 || saidCount > 0) && html`<div class="links">
+        ${moreLinks.map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
+        ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
+        ${saidCount > 0 && html`<button class="fold said-fold" aria-expanded=${showSaid} onClick=${() => setShowSaid(!showSaid)}><${Icon} name="chevron" />${saidLabel}</button>`}
+      </div>`}
+      ${showSaid && saidCount > 0 && html`<div class="rows said-rows"><${SaidRows} ticket=${ticket} now=${now} skip=${because && because.said} /></div>`}
+      <div class="footer">
+        ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} onDirect=${onDirect} ready=${actReady} />`}
+        <div class="acts">
+          ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
+          ${moreItems.length > 0 && html`<${Dropdown} label=${rechecking ? "Checking again…" : "More"} icon="more" menuLabel=${"More for " + id} items=${moreItems} />`}
+        </div>
       </div>
     </div>`}
   </div>`;
@@ -1269,16 +1436,16 @@ function Words({ text }) {
 // Wispr Flow is connected in Settings.
 const saidWhen = (iso, now) => (!iso ? "" : ago(iso, now) === "today" ? since(iso, now) : ago(iso, now) + " ago");
 function saidOpen(url, words) {
-  return safe(url) && html`<a href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${words} ↗</a>`;
+  return safe(url) && html`<a href=${safe(url)} target="_blank" rel="noreferrer" onClick=${stop}>${words}<${Icon} name="out" cls="out" /></a>`;
 }
-function SaidRows({ ticket, now }) {
-  const messages = (ticket.slack || []).slice(0, 3);
+function SaidRows({ ticket, now, skip }) {
+  const messages = (ticket.slack || []).slice(0, 3).filter((one) => one !== skip);
   const meetings = (ticket.meetings || []).slice(0, 2);
   // A DM's other person is already named as the sender when they wrote it.
   const where = (one) => (one.where === "a DM with " + one.by ? "a DM" : one.where);
   return html`
     ${messages.length > 0 && html`<${Row} label="Slack" mark="slack">
-      ${messages.map((one, index) => html`<div class="said" key=${index}>
+      ${messages.map((one, index) => html`<div class=${"said" + (one.by === "you" ? " own" : "")} key=${index}>
         <div class="head"><span title=${one.where || ""}>${one.by === "you" ? "You" : one.by}${one.where ? " in " + where(one) : ""}</span>
           <span class="when" title=${one.at ? when(one.at) : ""}>· <span class="rel">${saidWhen(one.at, now)}</span><span class="abs">${one.at && stampOf(one.at, now)}</span></span>${saidOpen(one.url, "Open")}</div>
         <div class="words"><${Words} text=${one.text} /></div></div>`)}<//>`}
@@ -1305,7 +1472,7 @@ const Row = ({ label, mark, children, at, now, what }) => html`<div class="row">
   <div class="label">${mark && html`<${Mark} kind=${mark} plain />`}${label}<${Stamp} at=${at} now=${now} what=${what} /></div>
   <div class="value">${children}</div>${at ? html`<${Stamp} at=${at} now=${now} what=${what} />` : html`<span class="stamp"></span>`}</div>`;
 
-function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct, onDirect, loadOptions }) {
+function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct, onDirect, loadOptions, actErrors, closeError }) {
   const [showDone, setShowDone] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
   const { repo } = React.useContext(Filter);
@@ -1336,7 +1503,21 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (isChild(id)) (kids[tickets[id].parent] = kids[tickets[id].parent] || []).push(id);
   }
   const words = (query || "").trim().toLowerCase();
-  const fits = (id) => (!repo || tickets[id].repo === repo) && (!words || (id + " " + tickets[id].title).toLowerCase().includes(words));
+  // The search reads what a card says, not only its id and title: who it waits on and whose it is, its repository and
+  // branch, its reason ("Review feedback"), stage, status and priority, and its next step. Every word typed must be
+  // somewhere in that, in any order, so "dana review" finds what waits on Dana's review.
+  const hay = {};
+  const said = (id) => {
+    if (hay[id] === undefined) {
+      const ticket = tickets[id], reason = reasonOf(ticket);
+      hay[id] = [id, ticket.title, ticket.waiting_on, ticket.owner, ticket.repo, ticket.branch, reason && REASONS[reason][0], STAGES[ticket.stage],
+        ticket.linear_status, ticket.priority, ticket.next, ticket.by_mention && (ticket.asked_in === "slack" ? "Asked in Slack" : "Mentioned you")]
+        .filter((part) => typeof part === "string").join(" ").toLowerCase();
+    }
+    return hay[id];
+  };
+  const terms = words ? words.split(/\s+/) : [];
+  const fits = (id) => (!repo || tickets[id].repo === repo) && terms.every((term) => said(id).includes(term));
   const every = Object.keys(tickets).filter((id) => !isChild(id) && !asleep.has(id));
   // A family stays together: it shows when the parent or any of its sub-issues fits the filter.
   const tops = every.filter((id) => [id, ...(kids[id] || [])].some(fits));
@@ -1440,7 +1621,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (key === "owner") return { verb, on: what, links: own };
     return { verb, on: what, links: named.length ? named : byPr.length ? byPr : own };
   };
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} actError=${(actErrors || {})[id]} closeError=${closeError} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   // Mentions and Slack asks you dismissed in the last 30 days, newest first, to bring one back after a mistake. One
   // that a newer mention or ask has brought back since is left out: its card is on the board again.
@@ -1491,16 +1672,16 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     <div class="cols">
       ${COLUMNS.slice(0, 3).map(([key, label]) => html`<section class=${"col " + key} key=${key}>
         <h2><span>${label}</span><span>${groups[key].length}</span></h2>
-        ${groups[key].length === 0 && html`<div class="empty">${key === "mine" ? "Nothing needs you right now." : "Nothing here."}</div>`}
+        ${groups[key].length === 0 && html`<div class="empty">${repo || words ? "No tickets match here." : key === "mine" ? "Nothing needs you right now." : "Nothing here."}</div>`}
         ${key === "mine" ? groups[key].map((id) => html`<div class="card" key=${id}>
           ${item(id, { focus: focus[id], action: true, alert: alertOf(id, "mine"), parent: focus[id] && tickets[id].parent && tickets[tickets[id].parent] ? tickets[id].parent : null })}
           ${(kids[id] || []).map((child) => item(child, { sub: true }))}
         </div>`) : groups[key].length > 0 && html`<div class="list">
           ${groups[key].map((id) => item(id, { compact: true, family: family(id), alert: alertOf(id, key), wait: key === "theirs" ? waitOf(id) : null }))}
         </div>`}
-        ${key === "not_started" && snoozed.length > 0 && html`<div class="later">
+        ${key === "not_started" && snoozed.filter(([id]) => fits(id)).length > 0 && html`<div class="later">
           <h3>Snoozed</h3>
-          ${snoozed.map(([id, until]) => html`<div class="done-row" key=${id}>
+          ${snoozed.filter(([id]) => fits(id)).map(([id, until]) => html`<div class="done-row" key=${id}>
             <${Link} url=${tickets[id].url} cls="id">${id}<//><span class="grow">${tickets[id].title} · back ${dayName(until)}</span>
             <button class="small plain" onClick=${() => decide("wake", id)}>Wake</button>
           </div>`)}
@@ -1653,13 +1834,13 @@ function Checked({ state, checking, checkNow }) {
   const was = React.useRef(running);
   const [said, setSaid] = useState("");
   useEffect(() => {
-    if (running && !was.current) setSaid(ticket ? "Rechecking " + ticket : "Checking the sources");
+    if (running && !was.current) setSaid(ticket ? "Checking " + ticket + " again" : "Checking the sources");
     if (!running && was.current) setSaid("Check finished");
     was.current = running;
   }, [running]);
   return html`<span class="sr-only" role="status">${said}</span>
   <span class=${"checked" + (old && !running ? " stale" : "")} title=${title}>
-    ${watch.on && at && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${running ? (ticket ? "Rechecking " + ticket + "…" : "Checking…") : at ? "Checked " + since(at, state.now) : "Not checked yet"}
+    ${watch.on && at && html`<span class=${"auto" + (missing.length || watch.error ? " bad" : "")}></span>`}${running ? (ticket ? "Checking " + ticket + " again…" : "Checking…") : at ? "Checked " + since(at, state.now) : "Not checked yet"}
   </span>
   ${!running && html`<button class="small plain" onClick=${() => checkNow()}
     title="Read the tracker, the pull requests and git now. Free; the agent runs only for tickets that changed.">Check now<span class="cost">free</span></button>`}`;
@@ -1832,7 +2013,7 @@ const Switch = ({ label, value, options, onPick }) => html`<div class="tabs" rol
     onClick=${() => value !== key && onPick(key)}>${text}</button>`)}
 </div>`;
 const JUDGE_HINT = {
-  rules: "Code judges and words every ticket, so a check takes seconds and costs nothing. Refresh, and Recheck with the agent, still ask the agent.",
+  rules: "Code judges and words every ticket, so a check takes seconds and costs nothing. Check with agent, and Check again with the agent on a card, still ask the agent.",
   agent: "A ticket with a new comment or review thread goes to the agent; the rest are judged by rule. Costs tokens only when there is something to read.",
 };
 const MODE_LABEL = { lean: "Code gathers, the agent judges", full: "The agent gathers by itself" };
@@ -1899,7 +2080,7 @@ function GlobalSettings() {
       <div class="set">
         <span class="name">Automatic check</span>
         <${Switch} label="Automatic check" value=${data.watch.on} options=${[[true, "On"], [false, "Off"]]} onPick=${(on) => send({ watch: on }, on ? "The automatic check is on" : "The automatic check is off", "auto")} />
-        ${differs("watch") || html`<span class="hint">When it is off, a board changes only when you press Refresh.</span>`}
+        ${differs("watch") || html`<span class="hint">When it is off, a board changes only when you check it yourself.</span>`}
       </div>
       <div class="set">
         <span class="name">Judge with</span>
@@ -1916,8 +2097,8 @@ function GlobalSettings() {
     </section>
 
     <section>
-      <h2>Refresh with an agent</h2>
-      <p class="lede">The Refresh button asks this agent for a written check: it reads what comments mean and words each ticket's next step. Code gathers the facts first, so the agent only judges and writes. A small model at medium effort is enough for it. The agent switch saves at once; the rest of this section and the New chat menu wait for Save changes.</p>
+      <h2>Check with an agent</h2>
+      <p class="lede">The Check with agent button asks this agent for a written check: it reads what comments mean and words each ticket's next step. Code gathers the facts first, so the agent only judges and writes. A small model at medium effort is enough for it. The agent switch saves at once; the rest of this section and the New chat menu wait for Save changes.</p>
       <div class="set">
         <span class="name">Agent</span>
         ${run.custom
@@ -1954,7 +2135,7 @@ function GlobalSettings() {
         <select id="set-scope" class="field" value=${form.scope} onChange=${(event) => setForm({ ...form, scope: event.target.value })}>
           ${Object.entries(SCOPE_LABEL).map(([key, text]) => html`<option key=${key} value=${key}>${text}</option>`)}
         </select>
-        <span class="hint">${form.scope === "all" ? "Every ticket is judged and worded again on each refresh."
+        <span class="hint">${form.scope === "all" ? "Every ticket is judged and worded again on each agent check."
           : "Only tickets with a new comment or review thread go to the agent; the rest are judged by rule, and with nothing to read the agent is not run at all."}</span>
       </div>`}
       <div class="set">
@@ -1991,7 +2172,7 @@ function GlobalSettings() {
 
     <div class="savebar">
       <button class="primary" disabled=${!changed} onClick=${save}>Save changes</button>
-      <span class="dim" role="status">${note.bar || (changed ? "Not saved yet. A refresh that is running keeps the settings it started with." : "")}</span>
+      <span class="dim" role="status">${note.bar || (changed ? "Not saved yet. An agent check that is running keeps the settings it started with." : "")}</span>
     </div>
 
     <${Usage} usage=${data.usage} />
@@ -2164,9 +2345,9 @@ function ProjectSettings({ project, setError }) {
         <span class="hint">${JUDGE_HINT[form.own.judge || allWatch.judge]}</span>
       </div>
       <div class="set">
-        <label class="name" for="own-agent">Refresh agent</label>
+        <label class="name" for="own-agent">Check agent</label>
         ${all.custom ? html`<span>${all.label}, by a custom command for every project</span>`
-          : html`<${Own} id="own-agent" label="Refresh agent" value=${form.own.agent} global=${all.agent} options=${agents} onChange=${(value) => set("agent", value)} />`}
+          : html`<${Own} id="own-agent" label="Check agent" value=${form.own.agent} global=${all.agent} options=${agents} onChange=${(value) => set("agent", value)} />`}
       </div>
       <div class="set">
         <label class="name" for="own-model">Model</label>
@@ -2191,11 +2372,11 @@ function ProjectSettings({ project, setError }) {
         <label class="name" for="own-timeout_minutes">Stop after</label>
         <span>${number("timeout_minutes", 1, 120)} minutes</span>
       </div>
-      ${setRow("Refresh runs", html`${one.refresh.label}${one.refresh.model ? ", " + one.refresh.model : ""}${one.refresh.effort ? ", " + one.refresh.effort + " effort" : ""}${!one.refresh.found ? html`<span class="stale"> · ${one.refresh.program} not found</span>` : ""}`)}
+      ${setRow("Agent check runs", html`${one.refresh.label}${one.refresh.model ? ", " + one.refresh.model : ""}${one.refresh.effort ? ", " + one.refresh.effort + " effort" : ""}${!one.refresh.found ? html`<span class="stale"> · ${one.refresh.program} not found</span>` : ""}`)}
       ${data.refresh.last && data.refresh.last.started && setRow("Last run", html`${data.refresh.last.status} ${since(data.refresh.last.finished || data.refresh.last.started, new Date().toISOString())}${data.refresh.last.agent ? " · " + data.refresh.last.agent : ""}${data.refresh.last.model ? " · " + data.refresh.last.model + ", " + data.refresh.last.effort + " effort" : ""}`, used(data.refresh.last))}
       <div class="savebar">
         <button class="primary" disabled=${!ownChanged} onClick=${saveOwn}>Save changes</button>
-        <span class="dim" role="status">${(note === "Saved" ? note : "") || (ownChanged ? "Not saved yet. A refresh that is running keeps the settings it started with." : "")}</span>
+        <span class="dim" role="status">${(note === "Saved" ? note : "") || (ownChanged ? "Not saved yet. An agent check that is running keeps the settings it started with." : "")}</span>
       </div>
     </section>
 
@@ -2212,7 +2393,7 @@ function Usage({ usage }) {
   const cost = (one) => (one.cost_usd ? "$" + one.cost_usd.toFixed(2) + " at API rates" : "");
   return html`<section>
     <h2>Usage</h2>
-    <p class="lede">What the board's agent used, across every project: the Refresh button, Recheck with the agent, and checks that judge with the agent. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
+    <p class="lede">What the board's agent used, across every project: the Check with agent button, Check again with the agent on a card, and checks that judge with the agent. On a Claude subscription this counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill. Cached input is read again cheaply and weighs far less than new input.</p>
     ${usage.since
       ? usage.periods.map((one) => row(one.label, one.runs ? html`${runs(one)}<div class="dim">${tokens(one)}</div>` : html`<span class="dim">No runs</span>`, one.runs ? cost(one) : ""))
       : row("Runs", html`<span class="dim">None recorded yet. Each run is counted from now on.</span>`)}
@@ -2271,9 +2452,9 @@ function LogWindow({ job, onClose }) {
   const count = (job.log || []).length;
   useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [count]);
   const took = job.finished ? Math.round((new Date(job.finished) - new Date(job.started)) / 1000) + "s" : "running";
-  return html`<${Dialog} label="Refresh log" onClose=${onClose}>
+  return html`<${Dialog} label="Agent check log" onClose=${onClose}>
       <div class="row" style=${{ padding: "12px 16px", borderBottom: "1px solid var(--line)" }}>
-        <b>Refresh log</b>
+        <b>Agent check log</b>
         <span class=${"reason pill " + ({ failed: "danger", done: "good", running: "accent" }[job.status] || "")}>${job.status}</span>
         <span class="dim">${when(job.started)} · ${took} · ${job.calls || 0} tool calls${job.agent ? " · " + job.agent : ""}${job.model ? " · " + job.model + ", " + job.effort + " effort" : ""}</span>
         <span class="grow"></span>
@@ -2315,7 +2496,7 @@ function Refresh({ project, onDone, setError }) {
         const next = await api("/api/refresh?project=" + project);
         setJob(next);
         if (next.status === "done") onDone();
-        if (next.status === "failed") setError(next.error || "The refresh failed.");
+        if (next.status === "failed") setError(next.error || "The agent check failed.");
       } catch (problem) { /* the next poll tries again */ }
     }, 2000);
     return () => clearInterval(timer);
@@ -2328,10 +2509,10 @@ function Refresh({ project, onDone, setError }) {
   const cancel = async () => { try { setJob(await api("/api/refresh/cancel", { project })); } catch (problem) { /* still running */ } };
 
   if (!running) return html`<${React.Fragment}>
-    <button onClick=${() => setConfirming(true)} title=${"Run the ticket check again" + (job.next ? " with " + job.next.agent : "") + " (r)"}><${Icon} name="refresh" /> Refresh<span class="cost">tokens</span></button>
+    <button onClick=${() => setConfirming(true)} title=${"Have " + (job.next ? job.next.agent : "the agent") + " run the ticket check and word every ticket (r)"}><${Icon} name="refresh" /> <span class="wide">Check with agent</span><span class="narrow">Agent check</span><span class="cost">tokens</span></button>
     ${logWindow}
-    ${confirming && html`<${Dialog} cls="ask" label="Run the ticket check now?" onClose=${() => setConfirming(false)}>
-        <b>Run the ticket check now?</b>
+    ${confirming && html`<${Dialog} cls="ask" label="Run the agent check now?" onClose=${() => setConfirming(false)}>
+        <b>Run the agent check now?</b>
         <p class="dim">
           ${job.next ? job.next.agent : "The agent"} reads the tickets, the pull requests and git again in the background. It takes a few minutes and uses tokens.
           ${job.next && html`<br />Model: ${job.next.model}, ${job.next.effort} effort · profile ${job.next.profile}`}
@@ -2341,7 +2522,7 @@ function Refresh({ project, onDone, setError }) {
           ${job.started && html`<button class="plain" onClick=${() => { setConfirming(false); setShowLog(true); }}>Last run's log</button>`}
           <span class="grow"></span>
           <button onClick=${() => setConfirming(false)}>Not now</button>
-          <button class="primary" data-autofocus onClick=${() => { setConfirming(false); start(); }}>Run refresh</button>
+          <button class="primary" data-autofocus onClick=${() => { setConfirming(false); start(); }}>Run agent check</button>
         </div>
     <//>`}
   <//>`;
@@ -2354,13 +2535,13 @@ function Refresh({ project, onDone, setError }) {
     <button class="small plain" onClick=${() => setShowLog(true)}>Log</button>
     <button class="small plain" onClick=${() => setAsking(true)}>Cancel</button>
     ${logWindow}
-    ${asking && html`<${Dialog} cls="ask" label="Stop this refresh?" onClose=${() => setAsking(false)}>
-        <b>Stop this refresh?</b>
+    ${asking && html`<${Dialog} cls="ask" label="Stop this agent check?" onClose=${() => setAsking(false)}>
+        <b>Stop this agent check?</b>
         <p class="dim">What it has read so far is thrown away. The board keeps the data from the last finished run.</p>
         <div class="row">
           <span class="grow"></span>
           <button data-autofocus onClick=${() => setAsking(false)}>Keep running</button>
-          <button class="danger" onClick=${() => { setAsking(false); cancel(); }}>Stop refresh</button>
+          <button class="danger" onClick=${() => { setAsking(false); cancel(); }}>Stop agent check</button>
         </div>
     <//>`}
   </span>`;
@@ -2450,7 +2631,8 @@ function DoneRow({ ticket, moved, onSeen, children }) {
 // The main page, at the board's address with no project: every project set up, and how its tickets stand.
 // A steady colour per project, from its name, for its monogram.
 const hue = (name) => [...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
-const TALLY = [["mine", "Your move", "Yours"], ["theirs", "Waiting on others", "Waiting"], ["not_started", "Not started", "To start"], ["done", "Done recently", "Done"]];
+// The tile names its counts as the board names its columns, so a number here is found under the same words there.
+const TALLY = COLUMNS;
 function Home() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -2503,7 +2685,7 @@ function Home() {
             <div class="body">
               ${one.at
                 ? html`<dl class="tally">
-                    ${TALLY.map(([key, label, short]) => html`<div key=${key} class=${key + (one.counts[key] ? "" : " zero")} title=${one.counts[key] + " " + label.toLowerCase()}><dt>${short}</dt><dd>${one.counts[key]}</dd></div>`)}
+                    ${TALLY.map(([key, label]) => html`<div key=${key} class=${key + (one.counts[key] ? "" : " zero")}><dt><span>${label}</span></dt><dd>${one.counts[key]}</dd></div>`)}
                   </dl>
                   <div class="share" role="img" aria-label=${TALLY.map(([key, label]) => one.counts[key] + " " + label.toLowerCase()).join(", ")}>
                     ${total > 0 && TALLY.filter(([key]) => one.counts[key]).map(([key]) => html`<span key=${key} class=${key} style=${{ flex: one.counts[key] }}></span>`)}
@@ -2533,7 +2715,15 @@ function route() {
 }
 const projectPath = (project, tab) => "/" + encodeURIComponent(project) + (tab && tab !== "board" ? "/" + tab : "");
 
+// The single-letter keys (/, j, k, c, a, s, x, r, ?) can be turned off in the Keys list, for anyone whose speech
+// input or stray keys would set them off. Esc, Enter and Tab are not among them. Remembered in this browser.
+const SingleKeys = { on: (() => { try { return localStorage.getItem("tickets-board:keys") !== "off"; } catch (problem) { return true; } })() };
 function App() {
+  const [keysOn, setKeysOnNow] = useState(SingleKeys.on);
+  const setKeysOn = (on) => {
+    SingleKeys.on = on; setKeysOnNow(on);
+    try { localStorage.setItem("tickets-board:keys", on ? "on" : "off"); } catch (problem) { /* storage is off: on again after a reload */ }
+  };
   const [projects, setProjects] = useState(null);   // null until the overview answers, so nothing says "none" while it loads
   const [project, setProject] = useState(route().project || "");
   const [state, setState] = useState(null);
@@ -2554,6 +2744,7 @@ function App() {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName);
       if (event.key === "Escape" && !document.querySelector(".veil, .menu")) { clear(); if (typing) event.target.blur(); return; }
       if (typing || event.metaKey || event.ctrlKey || event.altKey || document.querySelector(".veil, .menu")) return;
+      if (!SingleKeys.on) return;
       if (event.key === "/") { event.preventDefault(); if (search.current) search.current.focus(); }
       if (event.key === "?") { event.preventDefault(); setShowKeys(true); }
       if (event.key === "r") window.dispatchEvent(new Event("board:refresh"));
@@ -2569,7 +2760,10 @@ function App() {
         event.preventDefault();
         const box = () => row.querySelector(":scope > .more .takeact input");
         if (!box()) { const chev = row.querySelector(":scope > .top .chev"); if (chev) chev.click(); }
-        setTimeout(() => { if (box()) box().focus(); }, 0);
+        setTimeout(() => {
+          if (box()) box().focus();
+          setTimeout(() => { const ask = row.querySelector(':scope > .more .takeact [data-mode="agent"]'); if (ask) ask.click(); }, 0);
+        }, 0);
       }
       if (row && event.key === "s" && row.dataset.snooze && decideRef.current) decideRef.current("snooze", row.dataset.id, daysOn(1));
       if (row && event.key === "x" && row.dataset.mention && decideRef.current) decideRef.current("dismiss", row.dataset.mention, undefined, row.dataset.title);
@@ -2620,15 +2814,24 @@ function App() {
     return () => window.removeEventListener("popstate", back);
   }, []);
 
-  // Check now, and Recheck on a card: the check runs in the background, and the board reloads when it ends.
+  // Check now, and Check again on a card: the check runs in the background, and the board reloads when it ends.
   const [checking, setChecking] = useState(null);
+  // What went wrong with something done on a card (a comment, a status, an instruction, a recheck) is said on that
+  // card, where the person is looking, until it is closed or the next try on that ticket. The page's banner is for the rest.
+  const [actErrors, setActErrors] = useState({});
+  const failed = (ticket, problem) => {
+    const text = problem ? String(problem.message || problem) : "";
+    if (!ticket) { setError(text); return; }
+    setActErrors((now) => { const next = { ...now }; if (text) next[ticket] = text; else delete next[ticket]; return next; });
+  };
+  useEffect(() => { setActErrors({}); OPEN.clear(); DRAFTS.clear(); }, [project]);
   const checkNow = async (ticket, agent) => {
-    setError("");
+    setError(""); failed(ticket, "");
     try {
       const answer = await api("/api/watch/run", ticket ? { project, ticket, agent: !!agent } : { project });
-      if (!answer.started && !answer.running) { setError("A refresh is running. It reads every ticket anyway, so wait for it to finish."); return; }
+      if (!answer.started && !answer.running) { failed(ticket, "An agent check is running. It reads every ticket anyway, so wait for it to finish."); return; }
       setChecking({ ticket: answer.started ? ticket || null : answer.rechecking });
-    } catch (problem) { setError(String(problem.message || problem)); }
+    } catch (problem) { failed(ticket, problem); }
   };
   useEffect(() => {
     if (!checking) return undefined;
@@ -2648,20 +2851,26 @@ function App() {
 
   // Take action: the agent does what was typed on a card in the background; the board looks again every 2 seconds until it ends.
   const takeAction = async (ticket, text) => {
-    setError("");
+    failed(ticket, "");
     try { const acts = await api("/api/act", { project, ticket, text }); setState((now) => (now ? { ...now, acts } : now)); return true; }
-    catch (problem) { setError(String(problem.message || problem)); return false; }
+    catch (problem) { failed(ticket, problem); return false; }
   };
   // The quick actions with no agent: a status from the menu, or a comment as written. They answer when done.
-  const quickAct = async (ticket, body) => {
-    setError("");
-    try { const acts = await api("/api/act", { project, ticket, ...body }); setState((now) => (now ? { ...now, acts } : now)); return true; }
-    catch (problem) { setError(String(problem.message || problem)); return false; }
+  // A status or a person picked from a menu comes with what it replaced (`again`): once the tracker took the change,
+  // the toast offers to put that back. A comment cannot be taken back from here, so it offers nothing.
+  const quickAct = async (ticket, body, again) => {
+    failed(ticket, "");
+    try {
+      const acts = await api("/api/act", { project, ticket, ...body });
+      setState((now) => (now ? { ...now, acts } : now));
+      if (again && (acts[ticket] || {}).status === "done") setUndo({ text: again.said, ticket, back: again.back });
+      return true;
+    } catch (problem) { failed(ticket, problem); return false; }
   };
   const loadOptions = useCallback((ticket) => api("/api/act/options?project=" + encodeURIComponent(project) + "&ticket=" + encodeURIComponent(ticket)), [project]);
   const closeAct = async (ticket) => {
     try { const acts = await api("/api/act", { project, ticket, close: true }); setState((now) => (now ? { ...now, acts } : now)); }
-    catch (problem) { setError(String(problem.message || problem)); }
+    catch (problem) { failed(ticket, problem); }
   };
   const acting = !!(state && Object.values(state.acts || {}).some((run) => run.status === "running"));
   useEffect(() => {
@@ -2699,8 +2908,9 @@ function App() {
   const decide = (action, key, until, note) => (action === "snooze" && !until ? setPending({ key, until: "" }) : act(action, key, until, note));
   decideRef.current = decide;
   const takeBack = async () => {
-    const { action, keys } = undo;
+    const { action, keys, ticket, back } = undo;
     setUndo(null);
+    if (back) { await quickAct(ticket, back); return; }
     try { for (const key of keys) await api("/api/decide", { project, action, key }); } catch (problem) { setError(String(problem.message || problem)); }
     await refresh();
   };
@@ -2717,6 +2927,8 @@ function App() {
   };
   const dismissed = state ? state.decisions.dismissed || {} : {};
   const alerts = state ? (state.mismatches || []).filter((item) => !dismissed[item.key]).length : 0;
+  // The hidden ones keep the button, so its panel can be closed after Hide all and opened again to bring one back.
+  const hiddenAlerts = state ? (state.mismatches || []).length - alerts : 0;
   // The sources the last check could not read, and what it said about them.
   const missing = state ? Object.entries((state.watch || {}).sources || {}).filter(([, value]) => value !== "read" && value !== "not used by this project").map(([name]) => SOURCE_NAMES[name] || name) : [];
   // The check's list of what it could not read also carries a note of what it left out on purpose (old branches and
@@ -2750,15 +2962,17 @@ function App() {
     <main>
     <${ErrorBanner} error=${error} onClose=${() => setError("")} />
     ${state && tab === "board" && !never && html`<div class="boardbar">
-      <input class="search" type="search" ref=${search} value=${query} placeholder="Search   /"
-        aria-label="Search tickets" onInput=${(event) => setQuery(event.target.value)} />
+      <input class="search" type="search" ref=${search} value=${query} placeholder=${keysOn ? "Search   /" : "Search"} title="By id, title, person, repository, reason, status or priority"
+        aria-label="Search tickets by id, title, person, repository, reason, status or priority" onInput=${(event) => setQuery(event.target.value)} />
       ${alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}
         title="Where the sources disagree, or work sits only on this machine">
-        <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}
+        <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}${hiddenAlerts > 0 && html`<span class="cost">${hiddenAlerts} hidden</span>`}
       </button>`}
+      ${alerts === 0 && (hiddenAlerts > 0 || showAlerts) && html`<button class="plain" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}
+        title="Mismatches you hid. Open to bring one back.">${hiddenAlerts === 1 ? "1 hidden mismatch" : hiddenAlerts + " hidden mismatches"}</button>`}
       <span class="grow"></span>
       ${leftOut.map((line) => html`<span class="dim small-note" key=${line}>${line}</span>`)}
-      <button class="small plain" onClick=${() => setShowKeys(true)} title="Keyboard shortcuts (?)">Keys</button>
+      <button class="small plain" onClick=${() => setShowKeys(true)} title=${keysOn ? "Keyboard shortcuts (?)" : "Keyboard shortcuts (single keys are off)"}>Keys</button>
     </div>`}
     ${state && tab === "board" && (missing.length > 0 || notRead.length > 0) && html`<div class="unread" role="status">
       <span><b>${missing.length ? "Could not read " + missing.join(", ") : "Some sources could not be read"}</b> on the last check, so the board may miss changes there.</span>
@@ -2767,16 +2981,18 @@ function App() {
     </div>`}
     ${showKeys && html`<${Dialog} cls="ask" label="Keyboard shortcuts" onClose=${() => setShowKeys(false)}>
       <b>Keyboard shortcuts</b>
-      <div class="keys">
+      <label class="check" style=${{ marginTop: "10px" }}><input type="checkbox" checked=${keysOn} onChange=${(event) => setKeysOn(event.target.checked)} />
+        <span>Single-key shortcuts${keysOn ? "" : html` <span class="dim">(off: Esc and Enter still work)</span>`}</span></label>
+      <div class=${"keys" + (keysOn ? "" : " off")}>
         <span><kbd>/</kbd></span><span>Search the tickets</span>
         <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next and previous ticket</span>
-        <span><kbd>Enter</kbd></span><span>Open or close the ticket's details</span>
+        <span class="still"><kbd>Enter</kbd></span><span class="still">Open or close the ticket's details</span>
         <span><kbd>c</kbd></span><span>Open the ticket's chat, or the New chat menu</span>
-        <span><kbd>a</kbd></span><span>Tell the agent what to do with the ticket (Take action)</span>
+        <span><kbd>a</kbd></span><span>Tell the agent what to do with the ticket</span>
         <span><kbd>s</kbd></span><span>Snooze the ticket for a day</span>
         <span><kbd>x</kbd></span><span>Dismiss the ticket's mention</span>
-        <span><kbd>r</kbd></span><span>Refresh with the agent (asks first; uses tokens)</span>
-        <span><kbd>Esc</kbd></span><span>Clear the search, close a menu or dialog</span>
+        <span><kbd>r</kbd></span><span>Check with the agent (asks first; uses tokens)</span>
+        <span class="still"><kbd>Esc</kbd></span><span class="still">Clear the search, close a menu or dialog</span>
         <span><kbd>?</kbd></span><span>This list</span>
       </div>
       <div class="row"><span class="grow"></span><button data-autofocus onClick=${() => setShowKeys(false)}>Close</button></div>
@@ -2808,7 +3024,7 @@ function App() {
       </div>`}
       ${state && !never && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} many=${many} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
-        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} onAct=${takeAction} closeAct=${closeAct} onDirect=${quickAct} loadOptions=${loadOptions} />`}
+        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} onAct=${takeAction} closeAct=${closeAct} onDirect=${quickAct} loadOptions=${loadOptions} actErrors=${actErrors} closeError=${(id) => failed(id, "")} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
     <//>
     <//>

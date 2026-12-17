@@ -49,9 +49,9 @@ def doctor():
         ("settings folder", paths.HOME, os.path.isdir(paths.HOME)),
         ("projects", "%d in %s" % (len(projects), paths.projects_file()) if projects
          else "none yet: set one up with the tickets-setup skill", True if projects else None),
-        ("refresh agent", "%s: %s" % (config["label"], shutil.which(binary) or binary + " not found"),
+        ("check agent", "%s: %s" % (config["label"], shutil.which(binary) or binary + " not found"),
          True if shutil.which(binary) else None),
-        ("refresh settings", "model %s, effort %s, profile %s" % (config.get("model") or "default", config.get("effort") or "default", config.get("profile_dir") or "default"), True),
+        ("check settings", "model %s, effort %s, profile %s" % (config.get("model") or "default", config.get("effort") or "default", config.get("profile_dir") or "default"), True),
         ("board", state.URL + (" (running)" if state.running() else " (not running; start it with: tickets board)"), True),
     ]
     if sys.platform == "darwin":

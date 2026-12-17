@@ -21,7 +21,7 @@ Slack and Wispr Flow, once connected, are searched for each open ticket's id; wh
 ticket and given to the agent, and the rules do not use it.
 
   nothing changed   nothing is saved and no agent runs
-  a ticket changed  the rules judge and word it; with "judge": "agent", the refresh agent does
+  a ticket changed  the rules judge and word it; with "judge": "agent", the check agent does
 
 So an agent runs only when asked for, and only about what changed. A source that cannot be read
 is named, and the check waits for it rather than guess. It only reads: it never changes a
@@ -2499,7 +2499,7 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
     """Turn the facts into a run, in the shape `tickets state save` takes.
     `detail`, when given, is filled with what each ticket's judgement rests on, for the agent's refresh.
     `rules_only`: no agent words this run, so every ticket gets the rules' words, changed or not.
-    `recheck`: a ticket judged and worded again by rule even when nothing about it changed (Recheck)."""
+    `recheck`: a ticket judged and worded again by rule even when nothing about it changed (Check again)."""
     issues, prs_known = facts["issues"], facts["prs_known"]
     for issue in issues.values():
         issue["children"] = []
@@ -2555,7 +2555,7 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
                                                            "people": people, "me": facts["me"]}
         if kept and rules_only and before.get("facts") and "rule" not in before:
             # Nothing changed, but the words are from before the rules judged: give it the rules' words, and no news.
-            # Words an agent wrote on Refresh or Recheck carry `rule`, and stay while the ticket does not change.
+            # Words an agent wrote on Check with agent or Check again with the agent carry `rule`, and stay while the ticket does not change.
             kept_ids.add(ticket_id)
             ticket = dict(judged)
             for key in VOLATILE + ("changed_at",):

@@ -26,4 +26,4 @@ Do not improvise an install from the README.
   A new rule for reading comments gets a test there, with made-up names.
 - Try changes against a scratch copy, never the person's real data:
   `TICKETS_HOME=/tmp/th TICKETS_CACHE=/tmp/tc TICKETS_BOARD_PORT=4778 bin/tickets board`.
-- Do not restart a running board while a refresh is in progress; it kills the refresh.
+- Do not restart a running board while an agent check is in progress; it kills the agent check.

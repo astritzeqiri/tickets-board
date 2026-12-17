@@ -14,7 +14,7 @@ with a history file next to it (history-<project>.jsonl, one line per change).
   tickets board                                    start the board if it is not running
   tickets stop                                     stop it
 
-The board's Refresh button runs the check headless with the agent board.json names (Claude Code,
+The board's Check with agent button runs the check headless with the agent board.json names (Claude Code,
 Codex, or any command line). That run may only read, and write its result.
 
 The board is served on http://localhost:4777 (TICKETS_BOARD_PORT changes it). It
@@ -398,7 +398,7 @@ def overview():
     return {"now": now(), "projects": rows}
 
 
-# ---- Refresh: the board's button runs the ticket check with an agent's command line, headless ----
+# ---- Check with agent: the board's button runs the ticket check with an agent's command line, headless ----
 
 RUNS = paths.CACHE
 JOBS = {}
@@ -406,7 +406,7 @@ JOBS_LOCK = threading.Lock()
 SKILL = os.path.join(paths.REPO, "skills", "tickets", "SKILL.md")
 PROMPT = """Read {skill} and run that ticket check for the project "{project}". Wherever it says `tickets`, run {bin} (pass --project {project} to `gather`).
 
-You were started by the Refresh button of the tickets board and run headless. Nobody can answer you, so never ask a question: decide and go on. Differences from the skill as written:
+You were started by the Check with agent button of the tickets board and run headless. Nobody can answer you, so never ask a question: decide and go on. Differences from the skill as written:
 - Skip the chat-titles step. For the Chats source use only `{bin} chats --project {project}`.
 - Use whichever tools this agent has for the ticket tracker and the pull requests; their names may carry a prefix here.
 - Remember this run: write the run JSON to {run_file}, then save it with: {bin} state save --project {project} --file {run_file}
@@ -422,7 +422,7 @@ DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "
             "profile_dir": None, "mcp_config": None, "allowed_tools": [], "timeout_minutes": 25,
             "new_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 2,
             # rules: the automatic check judges and words every ticket by rule, and no agent runs.
-            # agent: the agent judges and words the tickets that changed. Refresh and Recheck use the agent either way.
+            # agent: the agent judges and words the tickets that changed. Check with agent and Check again with the agent use the agent either way.
             "judge": "rules",
             # lean: code gathers the facts and the agent only judges and writes. full: the agent gathers by itself.
             "refresh_mode": "lean",
@@ -432,7 +432,7 @@ AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 
 
 def board_config(project=None):
-    """board.json in the settings folder says which agent the Refresh button runs, and how. With a project,
+    """board.json in the settings folder says which agent the Check with agent button runs, and how. With a project,
     the values that project sets for itself in the projects file ("settings") are laid over it."""
     config = dict(DEFAULTS)
     given = read_settings()
@@ -527,7 +527,7 @@ def read_settings():
 
 
 def settings(project):
-    """All the page shows: the refresh agent, the chat sources, the projects and where things are.
+    """All the page shows: the check agent, the chat sources, the projects and where things are.
     `refresh` is what every project uses. With a project, `project` adds what that project reads,
     what it sets for itself (`own`) and what it ends up with (`refresh` and `watch` there)."""
     config = board_config()
@@ -1191,7 +1191,7 @@ def work(project, job):
         # The full run would gather everything with the agent's own tools: many times the tokens. It runs only
         # when asked for, with refresh_mode "full"; otherwise the refresh stops and says what to fix.
         job.update(status="failed", finished=now(),
-                   error="Could not read everything (%s), so nothing was asked or saved. Fix it in Settings, then Refresh again." % why)
+                   error="Could not read everything (%s), so nothing was asked or saved. Fix it in Settings, then press Check with agent again." % why)
         return
     work_full(project, job, config)
 
@@ -1378,7 +1378,7 @@ def act_command(config, prompt):
         if config.get("effort"):
             command += ["--effort", config["effort"]]
         return command + ["--allowedTools"] + ACT_TOOLS, {"CLAUDE_CONFIG_DIR": profile} if profile else {}
-    # Codex has no list of allowed commands: the sandbox lets it write only the board's own files, as on Refresh.
+    # Codex has no list of allowed commands: the sandbox lets it write only the board's own files, as on Check with agent.
     command = [binary, "exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
                "-c", "sandbox_workspace_write.network_access=true", "--add-dir", paths.HOME, "-C", paths.HOME]
     if config.get("model"):
@@ -1628,10 +1628,10 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
     with JOBS_LOCK:
         job = JOBS.get(project)
         if job and job["status"] == "running":
-            result["agent"] = "a refresh is already running"
+            result["agent"] = "an agent check is already running"
             return done()
         job = {"project": project, "status": "running", "started": now(), "finished": None, "auto": True,
-               "steps": ["Rechecking %s" % ticket if ticket and ready["reading"] == [ticket] else "New comments on %s" % ", ".join(ready["reading"])],
+               "steps": ["Checking %s again" % ticket if ticket and ready["reading"] == [ticket] else "New comments on %s" % ", ".join(ready["reading"])],
                "calls": 0, "error": None, "log": [],
                "agent": config["label"], "model": config.get("model") or "default", "effort": config.get("effort") or "default"}
         JOBS[project] = job
@@ -1676,7 +1676,7 @@ def watch_once(project):
 
 
 def check_now(project, ticket=None, agent=False):
-    """The board's Check now and Recheck buttons: start the check in the background, on or off.
+    """The board's Check now and Check again buttons: start the check in the background, on or off.
     With a ticket, that ticket is judged again even if nothing about it changed: by rule, or by the agent with `agent`."""
     check_name(project)
     if ticket is not None and (not isinstance(ticket, str) or not TICKET.match(ticket)):
@@ -2131,7 +2131,7 @@ def stop(force):
         return {"board": URL, "running": False}
     refreshing = busy()
     if refreshing and not force:
-        return {"error": "a refresh is running for %s; wait for it, or pass --force to end it" % ", ".join(refreshing)}
+        return {"error": "an agent check is running for %s; wait for it, or pass --force to end it" % ", ".join(refreshing)}
     import autostart
     kept = autostart.loaded(autostart.BOARD)
     try:

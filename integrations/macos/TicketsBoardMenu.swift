@@ -57,7 +57,7 @@ final class Menu: NSObject, NSApplicationDelegate {
         let running = up == true
         let color: NSColor = up == nil ? .systemGray : !running ? .systemRed : refreshing.isEmpty ? .systemGreen : .systemOrange
         let state = up == nil ? "Checking the board" : !running ? "The board is not running"
-            : refreshing.isEmpty ? "The board is running" : "Refreshing " + refreshing.joined(separator: ", ")
+            : refreshing.isEmpty ? "The board is running" : "Checking with the agent: " + refreshing.joined(separator: ", ")
         if let button = item.button {
             let image = NSImage(systemSymbolName: "ticket.fill", accessibilityDescription: "Tickets board")
             image?.isTemplate = true

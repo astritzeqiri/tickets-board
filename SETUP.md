@@ -95,7 +95,7 @@ Ask once, in one message, and skip what they already told you:
 
 1. Which ticket tracker? (**Linear** or **Jira** Cloud; for Jira, its site, such as acme.atlassian.net.)
 2. Where do the pull requests live? (**GitHub**, **Azure DevOps**, both, or neither.)
-3. Which agent should the board's **Refresh** button run in the background? (Default: the
+3. Which agent should the board's **Check with agent** button run in the background? (Default: the
    agent you are, when it is Claude Code or Codex.)
 
 If their tracker is neither, say plainly that the check will then only have git and the
@@ -112,7 +112,7 @@ the page) and pasted there (or `tickets connect azure --token`, which asks for i
 GitHub `gh auth login`. Jira needs the person's Atlassian email and an API token they make at
 id.atlassian.com/manage-profile/security/api-tokens, typed by them under Accounts in the
 board's Settings once the project names its site. Those are done in step 9, once the board runs. Connecting the agent
-itself, below, is what lets it read a source the board cannot, and what the full Refresh
+itself, below, is what lets it read a source the board cannot, and what the full agent check
 uses; it is optional.
 
 For each source the person uses, first check whether it already works. Only when it does
@@ -165,7 +165,7 @@ themselves (or run `tickets connect slack`, which asks for it). Never read or ty
 Write down which sources work now, which need a restart of the agent, and which were
 left out. You need this for the report.
 
-## 6. Choose what the Refresh button runs
+## 6. Choose what the Check with agent button runs
 
 The file is `~/.config/tickets-board/board.json`. The installer created it with a default.
 Replace its whole content with the matching file from `examples/`, then change what the
@@ -179,7 +179,7 @@ person asked for:
   narrowest permission mode that still lets it run shell commands and write to
   `~/.cache/tickets-board`. If you do not know that agent's non-interactive flags, read its
   help output; do not invent flags. If it has no non-interactive mode, leave the default
-  and say in the report that the Refresh button will not work, while everything else does.
+  and say in the report that the Check with agent button will not work, while everything else does.
 
 The README's table explains every key. Leave a key out to get its default.
 
@@ -212,7 +212,7 @@ Check:
 ~/tickets-board/bin/tickets doctor
 ```
 
-`refresh agent` must show `ok` with the program's path, and `refresh settings` must show
+`check agent` must show `ok` with the program's path, and `check settings` must show
 the model and effort you set.
 
 ## 7. Set up the person's project
@@ -254,7 +254,7 @@ Tell the person, briefly:
 - where the code and the settings are (`~/tickets-board`, `~/.config/tickets-board`);
 - which agents got the skills, and that a restart of the agent makes `/tickets` appear;
 - each source: working, needs a sign-in or restart, or left out;
-- what the Refresh button runs, or that it is not set up;
+- what the Check with agent button runs, or that it is not set up;
 - that the board can check by itself (`tickets watch on`): code looks every two minutes and
   judges each ticket by rule, for free. Asking the agent about changed tickets instead is
   a setting (**Judge with**, on the Settings page), and spends tokens only when a ticket
@@ -284,7 +284,7 @@ hook needs their yes.
 | `the board did not start; is port 4777 taken?` | Another program uses the port. Set `TICKETS_BOARD_PORT` to a free port for the `tickets board` command, and give the address it prints. |
 | `/tickets` is unknown to the agent | Restart the agent. If it has no skills folder, tell it to read `skills/tickets/SKILL.md` and follow it. |
 | The board is empty | No check has been saved for that project yet. Run step 8. |
-| Refresh fails | Open **Log** on the board; the last lines say why. Most often the headless agent lacks a source (see step 6) or the program in `board.json` is not found. |
+| Check with agent fails | Open **Log** on the board; the last lines say why. Most often the headless agent lacks a source (see step 6) or the program in `board.json` is not found. |
 | A repository's stage is wrong | The check reads deploys from `stg-*` and `prd-*` tags. A repository that deploys by branch needs a `deploy_branches` entry in `projects.json` (see `examples/projects.json`). |
 
 ## Updating later
