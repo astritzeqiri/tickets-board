@@ -121,6 +121,16 @@ class ThePlanCard(unittest.TestCase):
         card = judged([said(PLAN), said("@sam.park which endpoint do you mean?", by="Kim Roe")])
         self.assertEqual((card["move"], card["reason"]), ("mine", "answer"))
 
+    def test_a_question_links_to_its_comment(self):
+        asked = dict(said("@sam.park which endpoint do you mean?", by="Kim Roe"), url="https://linear.app/acme/issue/ABC-1#comment-1a2b")
+        self.assertEqual(judged([said(PLAN), asked])["answer_url"], "https://linear.app/acme/issue/ABC-1#comment-1a2b")
+        self.assertNotIn("answer_url", judged([said(PLAN, by="Kim Roe")]))
+
+    def test_a_comment_link_is_built_from_its_id(self):
+        self.assertEqual(watch.comment_link("https://linear.app/acme/issue/ABC-1/flags", "1a2b3c4d-5e6f-7a8b-9c0d-112233445566"),
+                         "https://linear.app/acme/issue/ABC-1/flags#comment-1a2b3c4d")
+        self.assertIsNone(watch.comment_link(None, "1a2b3c4d"))
+
     def test_an_approval_from_anyone_starts_the_build(self):
         card = judged([said(PLAN), said("Looks good, go ahead.", by="Kim Roe")])
         self.assertEqual((card["stage"], card["move"]), ("building", "mine"))
@@ -140,3 +150,29 @@ class AgentFacts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SlackReactions(unittest.TestCase):
+    """Reactions others put on a message of yours: an hourglass or eyes means they are on it, a check that they are done."""
+
+    def test_reads_who_reacted_and_what_it_means(self):
+        known = {}
+        text = ("Reactions on message:\n\n:loading: × 1 — Dana Lee (U0DANA001)\n"
+                ":white_check_mark: × 2 — Ana Diaz (U0ANA0001), Sam Park (U0SAM0001)\n:+1::skin-tone-3: × 1 — Ana Diaz (U0ANA0001)")
+        found = watch.slack_reaction_list(text, "U0SAM0001", known)
+        self.assertEqual(found, [{"emoji": "loading", "by": ["Dana Lee"], "kind": "on_it"},
+                                 {"emoji": "white_check_mark", "by": ["Ana Diaz"], "kind": "done"},
+                                 {"emoji": "+1::skin-tone-3", "by": ["Ana Diaz"], "kind": None}])
+        self.assertEqual(known["U0DANA001"], "Dana Lee")
+
+    def test_leaves_out_your_own_and_no_reactions(self):
+        self.assertEqual(watch.slack_reaction_list(":eyes: × 1 — Sam Park (U0SAM0001)", "U0SAM0001", {}), [])
+        self.assertEqual(watch.slack_reaction_list("This message has no reactions.", "U0SAM0001", {}), [])
+
+    def test_kinds(self):
+        for emoji in ("eyes", "hourglass_flowing_sand", "loading", "loading-dots", "spinner"):
+            self.assertEqual(watch.slack_reaction_kind(emoji), "on_it", emoji)
+        for emoji in ("white_check_mark", "heavy_check_mark", "approved"):
+            self.assertEqual(watch.slack_reaction_kind(emoji), "done", emoji)
+        for emoji in ("joy", "+1", "rocket"):
+            self.assertIsNone(watch.slack_reaction_kind(emoji), emoji)

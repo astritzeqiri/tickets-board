@@ -191,9 +191,89 @@ def save(project, run):
     for ticket_id, change in changes:
         log(project, at, ticket_id, change)
     write(project, state)
+    if not first_run:
+        notify(project, back_with_you(old, state))
     return {"saved": state_path(project), "at": at, "previous_at": state["previous_at"],
             "tickets": len(state["tickets"]), "changes": ["%s: %s" % pair for pair in changes],
             "board": "%s/%s" % (URL, project)}
+
+
+# ---- Notices: what the menu bar icon shows as a macOS notification ----
+# One line per notice in notices.jsonl in the cache folder, each with its own number `n`. The board hands the
+# newest to the icon on every ping; the icon shows the ones numbered past the last it saw.
+
+def notices_path():
+    return os.path.join(paths.CACHE, "notices.jsonl")
+
+
+def back_with_you(old, state):
+    """The tickets this save put back in your hands: someone else had the move and now you do, or a ticket
+    of yours appeared that is yours to act on. A snoozed ticket stays quiet."""
+    today = now()[:10]
+    snoozed = (state.get("decisions") or {}).get("snoozed") or {}
+    found = []
+    for ticket_id, ticket in sorted(state["tickets"].items()):
+        if ticket.get("move") != "mine" or ticket.get("mine") is False or snoozed.get(ticket_id, "") > today:
+            continue
+        before = old["tickets"].get(ticket_id)
+        if before and before.get("move") == "theirs":
+            was = before.get("waiting_on")
+            found.append({"ticket": ticket_id, "title": "%s is back with you" % ticket_id,
+                          "text": (ticket.get("title") or "") + ("\nIt was waiting on %s." % was if was else ""),
+                          "next": ticket.get("next") or ticket.get("last") or ""})
+        elif before is None:
+            found.append({"ticket": ticket_id, "title": "%s is new and yours to act on" % ticket_id,
+                          "text": ticket.get("title") or "", "next": ticket.get("next") or ticket.get("last") or ""})
+    return found
+
+
+def notify(project, found):
+    """Keep the notices for the menu bar icon. More than three at once become one, so a first check of
+    a new source does not fill the screen."""
+    if not found:
+        return
+    if len(found) > 3:
+        found = [{"ticket": None, "title": "%d tickets are back with you" % len(found),
+                  "text": ", ".join(one["ticket"] for one in found), "next": ""}]
+    path = notices_path()
+    rows = []
+    try:
+        with open(path) as handle:
+            rows = [json.loads(line) for line in handle if line.strip()]
+    except (OSError, ValueError):
+        rows = []
+    last = rows[-1]["n"] if rows and isinstance(rows[-1].get("n"), int) else 0
+    at = now()
+    for one in found:
+        last += 1
+        line = {"n": last, "at": at, "project": project, "url": "%s/%s" % (URL, project)}
+        line.update(one)
+        if line["next"]:
+            line["text"] = (line["text"] + "\n" + line["next"]).strip()
+        del line["next"]
+        rows.append(line)
+    os.makedirs(paths.CACHE, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as handle:
+        for row in rows[-100:]:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    os.replace(tmp, path)
+
+
+def latest_notices(limit=10):
+    """The newest notices, oldest first, for /api/ping."""
+    try:
+        with open(notices_path()) as handle:
+            lines = handle.readlines()[-limit:]
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            pass
+    return rows
 
 
 def show(project, full=False, ticket=None):
@@ -1988,7 +2068,7 @@ class Board(BaseHTTPRequestHandler):
             if url.path == "/api/ping":
                 with JOBS_LOCK:
                     refreshing = sorted(name for name, job in JOBS.items() if job["status"] == "running")
-                return self.send(200, {"tickets_board": True, "refreshing": refreshing})
+                return self.send(200, {"tickets_board": True, "refreshing": refreshing, "notices": latest_notices()})
             if url.path == "/api/projects":
                 return self.send(200, projects())
             if url.path == "/api/overview":

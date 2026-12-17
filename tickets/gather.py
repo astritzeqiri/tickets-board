@@ -275,15 +275,16 @@ def branches_of(repo, namespace, ticket):
     pattern = re.compile(r"(^|[^A-Za-z0-9])%s([^0-9]|$)" % re.escape(ticket), re.IGNORECASE)
     rows = hook.git(
         repo, "for-each-ref", "--sort=-committerdate",
-        "--format=%(refname:short)\t%(objectname:short)\t%(committerdate:short)\t%(subject)\t%(committerdate:unix)",
+        "--format=%(refname:short)\t%(objectname:short)\t%(committerdate:short)\t%(subject)\t%(committerdate:unix)\t%(authorname)",
         namespace,
     )
     found = []
     for row in rows.splitlines():
         parts = row.split("\t")
-        if len(parts) == 5 and pattern.search(parts[0]):
+        if len(parts) == 6 and pattern.search(parts[0]):
             found.append({"name": parts[0], "tip": parts[1], "date": parts[2], "subject": parts[3],
-                          "days": int((time.time() - int(parts[4])) // 86400)})
+                          "days": int((time.time() - int(parts[4])) // 86400),
+                          "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(parts[4]))), "by": parts[5]})
     return found
 
 
@@ -313,6 +314,7 @@ def facts(repo, ticket, main, members=None):
         row["branch"] = local["name"]
         row["last_commit"] = "%s %s" % (local["date"], local["subject"])
         row["last_commit_days_ago"] = local["days"]
+        row["last_commit_at"], row["last_commit_by"] = local["at"], local["by"]
         if main:
             ahead = hook.git(repo, "rev-list", "--count", "%s..%s" % (main, local["name"]))
             behind = hook.git(repo, "rev-list", "--count", "%s..%s" % (local["name"], main))
@@ -335,6 +337,7 @@ def facts(repo, ticket, main, members=None):
         row["branch"] = remote["name"]
         row["last_commit"] = "%s %s" % (remote["date"], remote["subject"])
         row["last_commit_days_ago"] = remote["days"]
+        row["last_commit_at"], row["last_commit_by"] = remote["at"], remote["by"]
         row["pushed"] = True
 
     if stage in LANDED and main:

@@ -232,8 +232,8 @@ ISSUE_FIELDS = """identifier title url priorityLabel createdAt updatedAt
  assignee { isMe displayName }"""
 NODE_FIELDS = """%(fields)s
    children(first: 25) { nodes { %(fields)s } }
-   first: comments(first: 6) { nodes { createdAt body user { isMe displayName } } }
-   last: comments(last: 6) { nodes { createdAt body user { isMe displayName } } }
+   first: comments(first: 6) { nodes { createdAt body url user { isMe displayName } } }
+   last: comments(last: 6) { nodes { createdAt body url user { isMe displayName } } }
    inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
    relations(first: 10) { nodes { type relatedIssue { identifier state { type } } } }"""
 LINEAR_QUERY = """query($after: String) {
@@ -252,18 +252,21 @@ MENTION_QUERY = """query($after: String) {
  notifications(first: 50, after: $after, includeArchived: true) {
   pageInfo { hasNextPage endCursor }
   nodes { type createdAt actor { displayName }
-   ... on IssueNotification { issue { identifier } comment { createdAt body } } }
+   ... on IssueNotification { issue { identifier } comment { createdAt body url } } }
  }
 }"""
 
 
-def keep_mention(found, ticket_id, at, by, text, where):
-    """The latest mention of you per ticket: when, by whom, what it says, and where (a comment or the description)."""
+def keep_mention(found, ticket_id, at, by, text, where, url=None):
+    """The latest mention of you per ticket: when, by whom, what it says, where (a comment or the description),
+    and the link to the comment itself when the source gives one."""
     if not ticket_id or not at:
         return
     ticket_id = ticket_id.upper()
     if ticket_id not in found or after(at, found[ticket_id]["at"]):
         found[ticket_id] = {"at": at, "by": by or "someone", "text": text or "", "where": where}
+        if url:
+            found[ticket_id]["url"] = url
 
 
 def answered(issue, mention):
@@ -292,7 +295,8 @@ def linear_mentions(key):
                 continue
             comment = node.get("comment") or {}
             keep_mention(found, node["issue"].get("identifier"), comment.get("createdAt") or node.get("createdAt"),
-                         (node.get("actor") or {}).get("displayName"), comment.get("body"), "comment" if comment else "description")
+                         (node.get("actor") or {}).get("displayName"), comment.get("body"), "comment" if comment else "description",
+                         comment.get("url"))
         info = page.get("pageInfo") or {}
         if not info.get("hasNextPage") or (nodes and old == len(nodes)):
             break
@@ -307,7 +311,8 @@ def linear_issue(node, mine=True):
         for one in ((node.get(group) or {}).get("nodes") or []):
             user = one.get("user") or {}
             comments[one.get("createdAt")] = {"at": one.get("createdAt"), "me": bool(user.get("isMe")),
-                                              "by": user.get("displayName") or "someone", "text": one.get("body") or ""}
+                                              "by": user.get("displayName") or "someone", "text": one.get("body") or "",
+                                              "url": one.get("url")}
     blocked_by = [{"id": (one.get("issue") or {}).get("identifier"),
                    "done": ((one.get("issue") or {}).get("state") or {}).get("type") in ("completed", "canceled")}
                   for one in ((node.get("inverseRelations") or {}).get("nodes") or []) if one.get("type") == "blocks"]
@@ -323,6 +328,13 @@ def linear_issue(node, mine=True):
             "mine": mine, "owner": (node.get("assignee") or {}).get("displayName"),
             "comments": [comments[key] for key in sorted(key for key in comments if key)],
             "blocked_by": blocked_by, "blocks": [one for one in blocks if one]}
+
+
+def comment_link(issue_url, comment_id):
+    """A Linear comment's own link, for a source that gives only its id: the ticket's link and the id's first 8 characters."""
+    if not issue_url or not comment_id:
+        return None
+    return "%s#comment-%s" % (issue_url.split("#")[0], str(comment_id).split("-")[0][:8])
 
 
 MCP_FIELDS = ["title", "url", "priority", "createdAt", "updatedAt", "status", "statusType", "assignee", "assigneeId",
@@ -362,7 +374,8 @@ def mcp_mentions(server):
             said = MCP_MENTION.match(one.get("subtitle") or "")
             keep_mention(found, ticket.group(1) if ticket else None, one.get("createdAt"),
                          said.group(1) if said else None, (said.group(2) or "") if said else "",
-                         "comment" if "#comment" in (one.get("url") or "") else "description")
+                         "comment" if "#comment" in (one.get("url") or "") else "description",
+                         one.get("url") if "#comment" in (one.get("url") or "") else None)
         cursor = got.get("cursor")
         if not got.get("hasNextPage") or not cursor or not listed:
             break
@@ -461,13 +474,16 @@ def read_linear_mcp(prefixes, name, extra=(), notes=None, asks=None):
             if one.get("statusType") in ("completed", "canceled"):
                 continue
             kept = details.get(ticket_id)
-            if not kept or kept.get("updated") != one.get("updatedAt") or time.time() - kept.get("at", 0) > DETAIL_FOR:
+            # Comments saved before they kept their own link are read again, so a question can link to its comment.
+            unlinked = kept and any("url" not in comment for comment in kept.get("comments") or [])
+            if not kept or unlinked or kept.get("updated") != one.get("updatedAt") or time.time() - kept.get("at", 0) > DETAIL_FOR:
                 comments = server.call("list_comments", {"issueId": ticket_id, "limit": 6, "orderBy": "createdAt"}).get("comments") or []
                 relations = server.call("get_issue", {"id": ticket_id, "fields": ["relations"]}).get("relations") or {}
                 children = list(listed(parentId=ticket_id))
                 kept = {"updated": one.get("updatedAt"), "at": time.time(),
                         "comments": [{"at": comment.get("createdAt"), "me": bool(me_id) and (comment.get("author") or {}).get("id") == me_id,
-                                      "by": (comment.get("author") or {}).get("name") or "someone", "text": comment.get("body") or ""}
+                                      "by": (comment.get("author") or {}).get("name") or "someone", "text": comment.get("body") or "",
+                                      "url": comment.get("url") or comment_link(one.get("url"), comment.get("id"))}
                                      for comment in comments],
                         "blocked_by": [other["id"] for other in relations.get("blockedBy") or [] if other.get("id")],
                         "blocks": [other["id"] for other in relations.get("blocks") or [] if other.get("id")],
@@ -646,7 +662,7 @@ def drop_answered(issues):
                 at = parse_time(comment["at"])
                 if (not comment["me"] and comment["by"] == mention["by"] and moment and at
                         and abs((at - moment).total_seconds()) < 120 and len(comment["text"]) > len(mention["text"])):
-                    issue["mention"] = dict(mention, text=comment["text"])
+                    issue["mention"] = dict(mention, text=comment["text"], **({"url": comment["url"]} if comment.get("url") else {}))
         if issue.get("by_mention") and gone(issue, issue["mention"]):
             if issue.get("by_chat"):
                 issue.pop("by_mention")
@@ -823,7 +839,8 @@ def jira_issue(site, raw, me_id, mine=True, comments=None):
     for one in listed:
         author = one.get("author") or {}
         said.append({"at": jira_time(one.get("created")), "me": bool(me_id) and author.get("accountId") == me_id,
-                     "by": author.get("displayName") or "someone", "text": adf_text(one.get("body")).strip()})
+                     "by": author.get("displayName") or "someone", "text": adf_text(one.get("body")).strip(),
+                     "url": "https://%s/browse/%s?focusedCommentId=%s" % (site, raw["key"], one["id"]) if one.get("id") else None})
     said.sort(key=lambda one: one["at"] or "")
     blocked_by, blocks = [], []
     for link in fields.get("issuelinks") or []:
@@ -941,7 +958,8 @@ def read_jira(project, extra=(), notes=None, asks=None):
             author = one.get("author") or {}
             if author.get("accountId") != me_id and adf_mentions(one.get("body"), me_id):
                 keep_mention(found, raw["key"], jira_time(one.get("created")), author.get("displayName"),
-                             adf_text(one.get("body")).strip(), "comment")
+                             adf_text(one.get("body")).strip(), "comment",
+                             "https://%s/browse/%s?focusedCommentId=%s" % (site, raw["key"], one["id"]) if one.get("id") else None)
         if not found:
             continue        # the text search matched, but no mention of you is in what was read
         issue = issues.get(raw["key"]) or jira_issue(site, raw, me_id, comments=listed)
@@ -1106,6 +1124,34 @@ def open_threads(listed):
     return found
 
 
+BUILD_STATUS = {1: "inprogress", 2: "completed", 4: "cancelling", 8: "postponed", 32: "notstarted"}
+BUILD_RESULT = {2: "succeeded", 4: "partiallysucceeded", 8: "failed", 32: "canceled"}
+
+
+def builds_query(number):
+    """The builds a pull request's checks ran, newest first: Azure builds a pull request from refs/pull/<id>/merge."""
+    return {"branchName": "refs/pull/%d/merge" % number, "queryOrder": "QueueTimeDescending", "top": 10}
+
+
+def build_state(builds):
+    """How a pull request's builds stand, from the newest build of each pipeline: ("failing" | "running" | "passing",
+    the link to the build that says so), or (None, None) when none ran. The MCP server gives status and result as
+    numbers, the REST API as words."""
+    newest = {}
+    for build in builds or []:
+        newest.setdefault((build.get("definition") or {}).get("id"), build)
+    if not newest:
+        return None, None
+    states = []
+    for build in newest.values():
+        status = number_or_name(build.get("status"), BUILD_STATUS)
+        result = number_or_name(build.get("result"), BUILD_RESULT)
+        state = ("running" if status != "completed" else "failing" if result in ("failed", "canceled") else "passing")
+        states.append((("failing", "running", "passing").index(state), state, ((build.get("_links") or {}).get("web") or {}).get("href")))
+    _, state, url = min(states)
+    return state, url
+
+
 AZURE_SEEN = {}     # each open pull request's reviewers and threads as last read, for when one call fails
 
 
@@ -1123,10 +1169,13 @@ def read_azure_mcp(server, organization, entry):
     active = [one["pullRequestId"] for one in lists[0] or []]
     more = server.call_many([call for number in active for call in (
         ("repo_pull_request", dict(where, action="get", pullRequestId=number)),
-        ("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)))])
+        ("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)),
+        ("pipelines_build", dict(builds_query(number), action="list", project=entry["project"])))])
     details = {}
     for index, number in enumerate(active):
-        got, listed = more[2 * index], more[2 * index + 1]
+        got, listed, builds = more[3 * index], more[3 * index + 1], more[3 * index + 2]
+        # A build that cannot be read leaves the checks unsaid: the pull request is judged without them.
+        checks, build_url = (None, None) if isinstance(builds, Exception) or not isinstance(builds, list) else build_state(builds)
         seen = AZURE_SEEN.get((organization, number))
         if isinstance(got, Exception) or isinstance(listed, Exception):
             if not seen:
@@ -1137,18 +1186,20 @@ def read_azure_mcp(server, organization, entry):
             reviewers = got.get("reviewers") or []
             conflicts = number_or_name(got.get("mergeStatus"), {2: "conflicts"}) == "conflicts"
         said = seen["said"] if isinstance(listed, Exception) else open_threads(listed or [])
-        details[number] = AZURE_SEEN[(organization, number)] = {"reviewers": reviewers, "conflicts": conflicts, "said": said}
+        details[number] = AZURE_SEEN[(organization, number)] = {"reviewers": reviewers, "conflicts": conflicts, "said": said,
+                                                                "checks": checks, "build_url": build_url}
     for status, found in zip(("Active", "Completed"), lists):
         for one in found or []:
             number = one["pullRequestId"]
-            threads, said, reviewers, conflicts = None, [], [], False
+            threads, said, reviewers, conflicts, checks, build_url = None, [], [], False, None, None
             if status == "Active":
                 reviewers, conflicts, said = details[number]["reviewers"], details[number]["conflicts"], details[number]["said"]
+                checks, build_url = details[number]["checks"], details[number]["build_url"]
                 threads = len(said)
             prs.append({
                 "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                 "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""), "url": base + str(number),
-                "open": status == "Active", "draft": bool(one.get("isDraft")), "conflicts": conflicts, "checks": None,
+                "open": status == "Active", "draft": bool(one.get("isDraft")), "conflicts": conflicts, "checks": checks, "build_url": build_url,
                 "open_threads": threads, "threads": said if status == "Active" else [],
                 "reviewers": [{"name": (person.get("displayName") or "").split("\\")[-1], "vote": VOTES.get(person.get("vote"), "none")}
                               for person in reviewers],
@@ -1201,11 +1252,19 @@ def read_azure(project):
                     raise one
             active = [one["pullRequestId"] for one in lists[0].get("value") or []]
             listed_threads = dict(zip(active, pool.map(fetch, ["%s/pullRequests/%d/threads?api-version=7.1" % (repo, number) for number in active])))
+            builds_url = "%s/%s/_apis/build/builds?%%s&api-version=7.1" % (base, urllib.parse.quote(entry["project"]))
+            listed_builds = dict(zip(active, pool.map(fetch, [builds_url % urllib.parse.urlencode(
+                {"branchName": query["branchName"], "queryOrder": "queueTimeDescending", "$top": query["top"]})
+                for query in map(builds_query, active)])))
         for status, got in zip(("active", "completed"), lists):
             for one in got.get("value") or []:
                 number = one["pullRequestId"]
-                threads, said = None, []
+                threads, said, checks, build_url = None, [], None, None
                 if status == "active":
+                    # A token without Build (Read) cannot see the builds: the checks are left unsaid.
+                    builds = listed_builds[number]
+                    if not isinstance(builds, Exception):
+                        checks, build_url = build_state(builds.get("value"))
                     listed = listed_threads[number]
                     seen = AZURE_SEEN.get((organization, number))
                     if isinstance(listed, Exception):
@@ -1221,7 +1280,8 @@ def read_azure(project):
                     "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""),
                     "url": "%s/%s/_git/%s/pullrequest/%d" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]), number),
                     "open": status == "active", "draft": bool(one.get("isDraft")),
-                    "conflicts": one.get("mergeStatus") == "conflicts", "checks": None, "open_threads": threads, "threads": said,
+                    "conflicts": one.get("mergeStatus") == "conflicts", "checks": checks, "build_url": build_url,
+                    "open_threads": threads, "threads": said,
                     "reviewers": [{"name": (person.get("displayName") or "").split("\\")[-1], "vote": VOTES.get(person.get("vote"), "none")}
                                   for person in one.get("reviewers") or []],
                     "created": one.get("creationDate"), "closed": one.get("closedDate"),
@@ -1329,6 +1389,15 @@ TALK_TICKETS = 40
 SLACK_HOW = "https://api.slack.com/apps"
 SLACK_SEARCH = "slack_search_public_and_private"
 SLACK_MENTION = re.compile(r"@(U[A-Z0-9]{6,})\b")      # a mention whose name Slack's answer did not give
+# Reactions others put on a message of yours that names a ticket. Some say how it stands: an hourglass, a spinner or
+# eyes on "can you review this?" mean they are on it, a check that they are done. Read only on your own messages,
+# with the Slack app's reactions:read scope; a token made before it had that scope goes on without them.
+SLACK_REACTIONS = "slack_get_reactions"
+SLACK_REACTIONS_PER_CHECK = 15
+SLACK_ON_IT = re.compile(r"^(loading|spinner|spinning|eyes|eyes[_-].*|.*[_-]eyes|hourglass|hourglass_flowing_sand|looking|reviewing|"
+                         r"in[_-]progress|in[_-]review|working[_-]on[_-]it|on[_-]it|wip|construction|loading[_-].*|.*[_-]loading)$")
+SLACK_DONE = re.compile(r"^(white_check_mark|heavy_check_mark|ballot_box_with_check|check|done|approved|merged|lgtm|shipit|"
+                        r"green[_-]?check.*|.*[_-]done|approve.*)$")
 
 
 def slack_save_token(token, project=None):
@@ -1446,7 +1515,10 @@ def slack_results(text, ticket_id, me, known):
         one = {"at": at, "by": person, "me": bool(me) and person == me, "where": where,
                "text": about_ticket(words, ticket_id) or short(" ".join(words.split()), 200) if ticket_id else words,
                "url": link.group(1) if link else None}
-        if not ticket_id:
+        if ticket_id:
+            # Where it is, to read the reactions on a message of yours.
+            one.update(channel=channel.group(2) if channel else None, ts=stamp)
+        else:
             # For slack_asks: the conversation and thread, to tell whether you replied there, and whether it names you.
             thread = re.search(r"thread_ts=([0-9.]+)", field("Permalink"))
             one.update(channel=channel.group(2) if channel else None, kind=channel.group(1).strip() if channel else "",
@@ -1464,6 +1536,39 @@ def slack_find(server, ticket_id, since, me, known):
     if not isinstance(got, dict) or not isinstance(got.get("results"), str):
         raise mcp.Failed("its search answered in a shape this does not know")
     return slack_results(got["results"], ticket_id, me, known)
+
+
+def slack_reaction_kind(emoji):
+    """"on_it" for a reaction that says someone is working on it, "done" for one that says they finished, else None."""
+    emoji = (emoji or "").lower().split("::", 1)[0]
+    return "on_it" if SLACK_ON_IT.match(emoji) else "done" if SLACK_DONE.match(emoji) else None
+
+
+def slack_reaction_list(text, me, known):
+    """The reactions in an answer of Slack's reactions tool, whose lines read `:emoji: × 2 — Name (U123), Name (U456)`:
+    [{"emoji", "by": names, "kind"}], leaving out your own."""
+    found = []
+    for line in (text or "").splitlines():
+        got = re.match(r"^\s*:([^:\s]+(?:::[^:\s]+)?):\s*[×x]\s*\d+\s*[—-]+\s*(.*)$", line)
+        if not got:
+            continue
+        people = []
+        for name, person in re.findall(r"([^,(]+?)\s*\((?:ID:\s*)?(U\w+)\)", got.group(2)):
+            if person == me:
+                continue
+            name = name.strip()
+            if name:
+                known.setdefault(person, name)
+            people.append(known.get(person) or name or person)
+        if people:
+            found.append({"emoji": got.group(1), "by": people, "kind": slack_reaction_kind(got.group(1))})
+    return found
+
+
+def slack_reactions(server, message, me, known):
+    got = server.call(SLACK_REACTIONS, {"channel_id": message["channel"], "message_ts": message["ts"]})
+    text = str(got.get("result") or "") if isinstance(got, dict) else ""
+    return slack_reaction_list(text, me, known)
 
 
 def slack_name(server, person):
@@ -1548,6 +1653,18 @@ def read_talk(source, project, ids):
                 if not isinstance(answer, mcp.Failed):      # one that failed keeps what it said, and is asked again next check
                     kept[ticket_id] = {"at": now, "found": sorted(answer, key=lambda one: one.get("at") or "", reverse=True)[:TALK_SHOWN]}
             if source == "slack":
+                # Reactions on your own messages about the tickets just searched: someone may be on it, or done.
+                mine = [one for ticket_id in due for one in (kept.get(ticket_id) or {}).get("found") or []
+                        if one.get("me") and one.get("channel") and one.get("ts")][:SLACK_REACTIONS_PER_CHECK]
+                for one in mine:
+                    try:
+                        reactions = slack_reactions(server, one, me, known)
+                    except mcp.Failed:
+                        break                 # most likely a token without reactions:read: the messages stay as they are
+                    if reactions:
+                        one["reactions"] = reactions
+                    else:
+                        one.pop("reactions", None)
                 # Who wrote or is mentioned, where Slack's answer gave only an id: asked of their profile, a few each check.
                 unknown = sorted({person for entry in kept.values() for one in entry.get("found") or []
                                   for person in [one.get("by")] + SLACK_MENTION.findall(one.get("text") or "")
@@ -1577,6 +1694,8 @@ def read_talk(source, project, ids):
                 one["text"] = SLACK_MENTION.sub(lambda got: "@" + ("you" if got.group(1) == me else known.get(got.group(1), got.group(1))),
                                                 one.get("text") or "")
                 one.pop("me", None)
+                one.pop("channel", None)
+                one.pop("ts", None)
         if found:
             said[ticket_id] = found
     return said
@@ -1907,6 +2026,13 @@ def approves(comment):
     return bool(comment) and not comment["me"] and bool(APPROVES.search(plain(comment["text"])))
 
 
+def pushed_since(comment, row, me):
+    """True when the person pushed a commit of their own to the ticket's branch after a comment: the commit is the
+    answer to what the comment asked about the code ("could you check my commits?"), so no reply on the ticket is owed."""
+    return bool(comment and row and row.get("pushed") and row.get("last_commit_at") and me
+                and same_person(row.get("last_commit_by"), me) and after(row["last_commit_at"], comment["at"]))
+
+
 def promises_deploy(comment):
     """Someone else's comment that says they will deploy or release it, and asks nothing."""
     if not comment or comment["me"]:
@@ -1990,7 +2116,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             move, last, step, rank, reason = "mine", "%s is %d commits behind the main branch" % (label, row["behind_main"]), "Merge main into the branch", 1, "conflicts"
         elif row and row.get("pushed") is False:
             move, last, step, rank, reason = "mine", "Local commits are not on %s" % label, "Push your commits", 3, "push"
-        elif comment and after(comment["at"], pr["created"]) and asks_me(comment, me, people):
+        elif comment and after(comment["at"], pr["created"]) and asks_me(comment, me, people) and not pushed_since(comment, row, me):
             # Asked on the ticket after the pull request was opened: the review waits less than the question does.
             move, last, step, rank, reason = "mine", "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"], 1, "answer"
         elif ask and after(ask["at"], pr["created"]) and "?" in plain(ask["text"]):
@@ -2012,6 +2138,8 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             step = "Wait for %s and the review" % names(blockers)
             if comment and not comment["me"] and after(comment["at"], pr["created"]):
                 last = "%s commented on the ticket%s; blocked by %s" % (comment["by"], said, names(blockers))
+        elif approved and not pending and pr["checks"] == "running":
+            move, last, step, rank, reason = "mine", "%s approved %s; its build is running" % (names(approved), label), "Merge it once the build passes", 3, "merge"
         elif approved and not pending:
             move, last, step, rank, reason = "mine", "%s approved %s" % (names(approved), label), "Merge it", 2, "merge"
         else:
@@ -2149,6 +2277,14 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
                     step += "; it feeds %s" % issue["parent"]
 
     ticket.update(stage=stage, move=move, last=last, next=step)
+    if move == "mine" and reason == "answer":
+        # The comment to answer, so the board can open it: the mention of you, else the newest comment, if someone else's.
+        if mention and mention.get("where") == "comment" and mention.get("url"):
+            ticket["answer_url"] = mention["url"]
+        elif comment and not comment["me"] and comment.get("url"):
+            ticket["answer_url"] = comment["url"]
+        elif held and held.get("answer_url"):
+            ticket["answer_url"] = held["answer_url"]
     if reason in (MINE_REASONS if move == "mine" else THEIRS_REASONS if move == "theirs" else ()):
         ticket["reason"] = reason
     if move == "theirs":
@@ -2159,7 +2295,8 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
         ticket["parent"] = issue["parent"]
     shown = pr or closed_pr
     if shown:
-        ticket["links"] = [{"label": "PR %s" % shown["id"], "url": shown["url"]}]
+        ticket["links"] = [dict({"label": "PR %s" % shown["id"], "url": shown["url"]},
+                                **({"build": shown["checks"], "build_url": shown.get("build_url")} if shown["open"] and shown.get("checks") else {}))]
     elif (before or {}).get("links") and not prs_known:
         ticket["links"] = before["links"]
     if row:
@@ -2593,6 +2730,10 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         for field in TALK_FIELDS.values():
             ticket.pop(field, None)
         ticket.update(said)
+        # The open tickets it blocks, as the tracker has them now: "Why first" names them, kept words or not.
+        ticket.pop("blocks", None)
+        if issue.get("blocks"):
+            ticket["blocks"] = list(issue["blocks"])
         tickets[ticket_id] = ticket
 
     snoozed = (old.get("decisions") or {}).get("snoozed") or {}
@@ -2721,7 +2862,11 @@ def told(ticket_id, one, before):
     said = one.get("said") or {}
     if said.get("slack"):
         entry["slack"] = [{"at": (message.get("at") or "")[:16], "by": "me" if message.get("by") == "you" else message.get("by"),
-                           "where": message.get("where"), "text": short(message.get("text"), 300)} for message in said["slack"][:3]]
+                           "where": message.get("where"), "text": short(message.get("text"), 300),
+                           **({"reactions": ["%s :%s:%s" % (names(reaction["by"]), reaction["emoji"],
+                                                            {"on_it": " (on it)", "done": " (done)"}.get(reaction.get("kind"), ""))
+                                             for reaction in message["reactions"]]} if message.get("reactions") else {})}
+                          for message in said["slack"][:3]]
     if said.get("meetings"):
         entry["meetings"] = [{key: value for key, value in (("at", (meeting.get("at") or "")[:10]), ("title", meeting.get("title")),
                                                             ("text", meeting.get("text"))) if value}

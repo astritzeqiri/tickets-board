@@ -172,6 +172,12 @@ quits. A ticket icon in the menu bar shows how it is doing:
 The icon's menu opens the board, restarts it, or starts it when it is down. "Hide this
 icon" removes the icon until the next login; the board keeps running.
 
+The icon also sends a macOS notification when a check puts a ticket back with you: it was
+waiting on someone else and now the move is yours, or a new ticket of yours needs you. A
+snoozed ticket stays quiet, and more than three at once come as one. Clicking it opens the
+board. macOS asks once whether "Ticket board" may send notifications; System Settings →
+Notifications → Ticket board turns them off or changes how they show.
+
 - `tickets autostart status` says what is set up and what is running.
 - `tickets autostart off` stops the board and the icon and removes both login items.
 - While autostart is on, `tickets stop` is a restart, since macOS starts the board again.

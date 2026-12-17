@@ -7,8 +7,9 @@
 
 macOS only. It writes two files into ~/Library/LaunchAgents (the board, and the menu bar
 icon) and nothing else. macOS starts the board again if it ever quits. The icon is a small
-Swift program built once from integrations/macos; without Apple's Command Line Tools the
-board still starts at login and the icon is left out.
+Swift app built once from integrations/macos into the cache folder; it also shows the board's
+notices as macOS notifications. Without Apple's Command Line Tools the board still starts at
+login and the icon is left out.
 """
 import json
 import os
@@ -25,7 +26,17 @@ BOARD = "com.tickets-board.board"
 MENU = "com.tickets-board.menubar"
 AGENTS = os.path.expanduser("~/Library/LaunchAgents")
 SOURCE = os.path.join(paths.REPO, "integrations", "macos", "TicketsBoardMenu.swift")
-HELPER = os.path.join(paths.CACHE, "menubar", "TicketsBoardMenu")
+# An app, not a bare program: macOS shows notifications only for an app with a bundle id.
+APP = os.path.join(paths.CACHE, "menubar", "TicketsBoardMenu.app")
+HELPER = os.path.join(APP, "Contents", "MacOS", "TicketsBoardMenu")
+OLD_HELPER = os.path.join(paths.CACHE, "menubar", "TicketsBoardMenu")  # before it was an app
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+# The app's own id, apart from the login item's name. Changed once: macOS had kept a blank icon for the first id,
+# from before the app had one, and showed it on every notification.
+APP_ID = "com.tickets-board.app"
+INFO = {"CFBundleIdentifier": APP_ID, "CFBundleName": "Ticket board", "CFBundleDisplayName": "Ticket board",
+        "CFBundleExecutable": "TicketsBoardMenu", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1", "CFBundleIconFile": "AppIcon", "LSUIElement": True, "LSMinimumSystemVersion": "11.0"}
 PASSED_ON = ("TICKETS_HOME", "TICKETS_CACHE", "TICKET_PROJECTS_FILE", "TICKETS_BOARD_PORT")
 QUIET = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 
@@ -99,14 +110,41 @@ def build_helper():
     """Build the menu bar icon. Returns None when it is ready, or why it is not."""
     if subprocess.run(["xcode-select", "-p"], **QUIET).returncode != 0 or not shutil.which("swiftc"):
         return "left out: Apple's Command Line Tools are not installed (xcode-select --install)"
-    if os.path.exists(HELPER) and os.path.getmtime(HELPER) >= os.path.getmtime(SOURCE):
+    info = os.path.join(APP, "Contents", "Info.plist")
+    try:
+        with open(info, "rb") as handle:
+            same_info = plistlib.load(handle) == INFO
+    except (OSError, ValueError):
+        same_info = False
+    if same_info and os.path.exists(HELPER) and os.path.getmtime(HELPER) >= os.path.getmtime(SOURCE):
         return None
     os.makedirs(os.path.dirname(HELPER), exist_ok=True)
+    with open(info, "wb") as handle:
+        plistlib.dump(INFO, handle)
     done = subprocess.run(["swiftc", "-O", "-swift-version", "5", "-o", HELPER, SOURCE],
                           capture_output=True, text=True)
     if done.returncode != 0:
         return "left out: it did not build (%s)" % ((done.stderr or done.stdout).strip().splitlines() or ["no output"])[-1]
+    make_icon()
+    # Signed for this Mac only, so macOS keeps one notification permission for it across rebuilds.
+    subprocess.run(["codesign", "--force", "--sign", "-", "--identifier", APP_ID, APP], **QUIET)
+    # Tell macOS where the app is, so its notifications are let through. Not from /tmp: macOS refuses them there.
+    os.utime(APP)  # a newer date makes macOS read the icon again
+    subprocess.run([LSREGISTER, "-f", APP], **QUIET)
+    if os.path.isfile(OLD_HELPER):
+        os.remove(OLD_HELPER)
     return None
+
+
+def make_icon():
+    """The app's icon, drawn by the helper itself (the board's tab icon). Without it macOS shows a blank one."""
+    folder = os.path.join(os.path.dirname(APP), "AppIcon.iconset")
+    resources = os.path.join(APP, "Contents", "Resources")
+    shutil.rmtree(resources, ignore_errors=True)
+    os.makedirs(resources)
+    if subprocess.run([HELPER, "--icon", folder], **QUIET).returncode == 0:
+        subprocess.run(["iconutil", "-c", "icns", "-o", os.path.join(resources, "AppIcon.icns"), folder], **QUIET)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def status(extra=None):
@@ -147,8 +185,12 @@ def on():
         if state.running():
             break
         time.sleep(0.1)
+    built_at = os.path.getmtime(HELPER) if os.path.exists(HELPER) else None
     note = build_helper()
     if note is None:
+        if built_at is not None and os.path.getmtime(HELPER) != built_at and alive(MENU):
+            # Rebuilt under a running icon: macOS refuses its notifications until the new one runs.
+            subprocess.run(["launchctl", "kickstart", "-k", "%s/%s" % (domain(), MENU)], **QUIET)
         note = load(MENU, {
             "ProgramArguments": [HELPER, "http://127.0.0.1:%d" % state.PORT, state.URL, sys.executable, paths.BIN,
                                  "%s/%s" % (domain(), BOARD)],

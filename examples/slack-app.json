@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "Ticket board",
-    "description": "Lets your own ticket board find the Slack messages that name your tickets. It only reads."
+    "description": "Lets your own ticket board find the Slack messages that name your tickets, and the reactions on yours. It only reads."
   },
   "oauth_config": {
     "scopes": {
@@ -10,6 +10,7 @@
         "search:read.private",
         "search:read.im",
         "search:read.mpim",
+        "reactions:read",
         "users:read"
       ]
     }
