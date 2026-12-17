@@ -54,6 +54,39 @@ class AnsweredByAPush(unittest.TestCase):
         self.assertEqual(judged([row("2026-01-05T14:57:00Z", pushed=False)], pull_request())["reason"], "push")
 
 
+def mine(text, at):
+    return {"text": text, "me": True, "by": ME, "at": at}
+
+
+def asked(comments, votes=("none",), reviewer="Dana Lee"):
+    pr = pull_request(votes=votes)
+    for one in pr["reviewers"]:
+        one["name"] = reviewer
+    people = {"sam.park": ME, "dana.lee": "Dana Lee", "kim.roe": "Kim Roe"}
+    return watch.judge(ticket(comments), [row("2026-01-05T09:30:00Z")], [pr], True, None, ME, people)[0]
+
+
+class AskedWhileInReview(unittest.TestCase):
+    def test_a_question_to_someone_else_is_the_wait(self):
+        got = asked([mine("@kim.roe does that work for the app?", "2026-01-05T11:00:00Z")])
+        self.assertEqual((got["reason"], got["waiting_on"]), ("reply", "Kim Roe"))
+
+    def test_a_question_mark_in_an_address_asks_nothing(self):
+        got = asked([mine("@kim.roe thanks, going with it. Hidden ones come from `GET /api/posts/hidden?page=&limit=`. Same shape.",
+                          "2026-01-05T11:00:00Z")])
+        self.assertEqual((got["reason"], got["waiting_on"]), ("review", "Dana Lee"))
+        self.assertEqual(got["last"], "PR 7 is waiting for a review")
+
+    def test_asking_the_reviewer_is_waiting_for_the_review(self):
+        got = asked([mine("@dana.lee is that OK on the API side?", "2026-01-05T11:00:00Z")], reviewer="Dana Lee - Acme")
+        self.assertEqual((got["reason"], got["waiting_on"]), ("review", "Dana Lee - Acme"))
+        self.assertEqual(got["last"], "PR 7 is waiting for a review; you asked Dana Lee on the ticket: “is that OK on the API side?”")
+
+    def test_asking_the_reviewer_and_someone_else_waits_for_the_reply(self):
+        got = asked([mine("@dana.lee @kim.roe is that OK for you both?", "2026-01-05T11:00:00Z")])
+        self.assertEqual(got["reason"], "reply")
+
+
 class Builds(unittest.TestCase):
     def test_an_approved_pull_request_with_its_build_running_says_so(self):
         got = judged([row("2026-01-05T14:57:00Z")], pull_request("running"))

@@ -7,7 +7,7 @@ judges every ticket by rule, and answers one question: **what should I work on t
 The AI agent you already use runs the check and writes the report, or the board checks by
 itself every few minutes. The result is saved on your machine and shown on the board:
 
-- **Your move**, with today's top three numbered and the reason each comes first
+- **Your move**, with today's top three first and the reason each comes first
 - **Waiting on others**, with who and for how long
 - **Not started** and **Done recently**
 - **Mismatches**, where the sources disagree (merged but the ticket is still "In Review",
@@ -114,7 +114,10 @@ That is all the installer's skills do, so this works with any agent.
 ## The board
 
 - Click a card for what happened last, the next step and the pull request links.
-- **New chat** is a menu of the agents on the machine. Claude and Codex open their app
+- **New chat** is a button in two parts. The left part starts the chat in the project's
+  default agent (the first one found on the machine, the Claude app where it is installed,
+  unless the project's Settings tab names another); the chevron on its right is a menu of
+  the other agents. Claude and Codex open their app
   with the prompt filled in and the ticket's repository chosen; neither sends the prompt
   for you. A terminal agent's entry copies the command that starts it in that folder.
   A ticket with no branch or pull request yet starts in its family's repository (its
@@ -124,12 +127,18 @@ That is all the installer's skills do, so this works with any agent.
   project's own folder. **Open in another folder** asks the same of any other ticket.
   The choice is for that one chat and is not kept.
 - Each card lists the chats about its ticket, from every agent (see below).
-- **Working on now**, above the columns, holds the tickets with a chat that is at work or
-  waiting for you. The top of each card says which (**Running**, **Needs your input**,
-  **Waiting on your reply**) and a click on it opens the chat. A ticket leaves its column
-  while it is there and goes back when the chat is done. A ticket that nothing else says has
-  started is there too for as long as a chat about it is open. A chat whose title leads with
-  ⏳ is parked on someone else: it says so beside its name and leaves the ticket in its column.
+- A ticket stays in its column while a chat works on it: a blue **Running** pill, with how
+  long, takes the place of its chat button and opens the chat. A chat that asks you something
+  (**Needs your input**, **Waiting on your reply**) puts what it asks in the bar across the
+  card's top and moves the ticket to **Your move**. Beside the search, "2 need you · 3 running"
+  counts them, and a click shows the next one. A chat whose title leads with ⏳ is parked on
+  someone else and moves nothing.
+- Each column leads with the tickets being worked on: a chat waiting on you, then one at work,
+  then one that was live in the last 12 hours, so a ticket keeps its place when its chat stops
+  and you carry on there (one a chat asked something stays in **Your move** as long). This is
+  kept in the browser. In **Your move** the tickets you can act on come next, in focus order,
+  and last the ones that only wait to reach production (**Follow to production**, **On
+  production**).
 - Click a repository label to show only that repository. `/` searches by id, title, person,
   repository, reason, status or priority (every word must match, in any order), and `?` lists the
   keys: `j` and `k` move between tickets, `c` opens a ticket's chat, `s` snoozes it for a day.
@@ -227,7 +236,7 @@ The board also shows what a chat is doing now, where the agent records it:
 
 Only a Claude chat that is open has a status: one whose process has ended says nothing,
 whatever its last turn asked. A chat matched to a ticket by its branch alone shows its
-status on the card, and does not move the ticket to **Working on now**. The page reads
+status on the card, and does not move the ticket to **Your move**. The page reads
 this again every half minute.
 
 These are the agents' private formats, not a published interface, so an update to an agent
@@ -474,6 +483,7 @@ about 750,000 tokens read to one call and about 10,000.
 | `command` | Any other agent: its command line as a list. `{prompt}` is replaced by the instructions; without it they are sent on standard input. `{project}` and `{cwd}` are also replaced. |
 | `claude_app_dirs` | Extra Claude desktop app data folders to look for chats in |
 | `new_chat` | What the **New chat** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
+| `default_chat` | The one of those that the **New chat** button starts by itself; the others are in the menu on its chevron. Default: the first one the menu offers. A project can name its own in its Settings tab. |
 | `timeout_minutes` | The run is stopped after this long |
 | `refresh_mode` | `lean` (default): code gathers and the agent judges. `full`: the agent runs the whole `/tickets` check with its own tools, which costs many times more |
 | `judge` | How the automatic check judges: `rules` (default), with no agent, or `agent`, which asks the agent about the tickets that changed. Check with agent and Check again with the agent use the agent either way |
@@ -521,7 +531,7 @@ site, `dev/fake_jira.py` stands in for one; its first lines say how.
 `"tracker"` names where its tickets come from (`linear`, the default when it is left out), and
 `"settings"` holds the `board.json` values that project sets for itself (`watch`,
 `watch_minutes`, `judge`, `agent`, `model`, `effort`, `refresh_mode`, `refresh_scope`,
-`timeout_minutes`). `deploy_branches` is the one thing to add by hand, for a repository
+`timeout_minutes`, `default_chat`). `deploy_branches` is the one thing to add by hand, for a repository
 that deploys by merging into a branch. Other repositories are read by tag: a merge commit
 inside a `stg-*` tag is on staging, inside a `prd-*` tag on production.
 

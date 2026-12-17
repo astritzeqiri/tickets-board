@@ -319,6 +319,9 @@ def post(url, body, headers=None, form=False, timeout=30):
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+SIDE_BY_SIDE = 8        # how many requests one check has out to a web server at a time
+
+
 class Web:
     """One session with a server on the web. Each request is its own HTTP call, so several threads can share it."""
 
@@ -365,6 +368,21 @@ class Web:
 
     def call(self, tool, arguments, timeout=40):
         return unwrap(self.ask("tools/call", {"name": tool, "arguments": arguments}, timeout=timeout))
+
+    def call_many(self, calls, timeout=40):
+        """Several tool calls sent side by side, as Program.call_many: [(tool, arguments)] → a list holding
+        each one's data, or the Failed it ended in. At most SIDE_BY_SIDE are out at a time."""
+        def one(call):
+            try:
+                return self.call(call[0], call[1], timeout=timeout)
+            except Failed as error:
+                return error
+        calls = list(calls)
+        if len(calls) < 2:
+            return [one(call) for call in calls]
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(SIDE_BY_SIDE, len(calls))) as pool:
+            return list(pool.map(one, calls))
 
     def tools(self):
         return (self.ask("tools/list", {}) or {}).get("tools") or []

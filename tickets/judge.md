@@ -8,7 +8,7 @@ A ticket may also carry `slack` (the newest Slack messages that name it: who, wh
 
 A ticket with `by_chat: true` is not assigned to the person in the tracker (`owner` says to whom, or `unassigned`): it is listed because one of their chats is about it. Judge it as their work all the same.
 
-A ticket with `by_mention: true` is not assigned to the person either: it is listed because someone mentioned them on it (`mention` says who, when, where and what) and they have not commented since. A `mention` whose `where` is `slack` was a Slack message to them (`place` says which DM or channel), often asking them to take the ticket. With no branch or pull request of theirs on it, it is their move: `answer`, with `next` naming whom to answer.
+A ticket with `by_mention: true` is not assigned to the person either: it is listed because someone mentioned them on it (`mention` says who, when, where and what) and they have not commented since. A `mention` whose `where` is `slack` was a Slack message to them (`place` says which DM or channel), often asking them to take the ticket. With no branch or pull request of theirs on it, it is their move: `answer`, with `next` naming whom to answer. When the mention is a reply to what the person asked that comment's author, and asks nothing back (no `?`), it is an answer, not a question: `last` says "Dana answered you on the ticket: …" and `next` is "Tell your chat that Dana answered, and go on".
 
 ## Stage
 

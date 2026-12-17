@@ -439,15 +439,16 @@ def overview():
         tickets = state.get("tickets") or {}
         asleep = set(key for key, until in state["decisions"]["snoozed"].items() if until > today and key in tickets)
         counts = {"mine": 0, "theirs": 0, "not_started": 0, "done": 0}
-        # A family with a chat at work or waiting for you sits in "Working on now" on the board, so it is counted
-        # there, not in its column. The chats are read the way the board reads them, and kept for half a minute.
+        # A family stays in its column while a chat works on it, and goes to "Your move" while a chat asks you
+        # something, as on the board. The chats at work are counted too, for the tile's note. They are read the way
+        # the board reads them, and kept for half a minute.
         try:
             attach_chats(name, state)
         except Exception:
             pass
-        def at_work(ticket):
+        def chat_in(ticket, states):
             return ticket.get("move") != "done" and any(
-                chat.get("state") in ("running", "asking", "reply") and chat.get("by") != "branch" and not chat.get("archived")
+                chat.get("state") in states and chat.get("by") != "branch" and not chat.get("archived")
                 for chat in ticket.get("chats") or [])
         working = 0
         for key, ticket in tickets.items():
@@ -458,8 +459,10 @@ def overview():
             if key in asleep or nested(ticket):
                 continue
             family = [ticket] + [one for one in tickets.values() if one.get("parent") == key and nested(one)]
-            if any(at_work(one) for one in family):
+            if any(chat_in(one, ("running", "asking", "reply")) for one in family):
                 working += 1
+            if any(chat_in(one, ("asking", "reply")) for one in family):
+                counts["mine"] += 1
             elif ticket.get("move") in counts:
                 counts[ticket["move"]] += 1
         dismissed = state["decisions"]["dismissed"]
@@ -503,7 +506,7 @@ End with one line saying how many tickets were saved and what changed."""
 
 DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "effort": None,
             "profile_dir": None, "mcp_config": None, "allowed_tools": [], "timeout_minutes": 25,
-            "new_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 2,
+            "new_chat": None, "default_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 2,
             # rules: the automatic check judges and words every ticket by rule, and no agent runs.
             # agent: the agent judges and words the tickets that changed. Check with agent and Check again with the agent use the agent either way.
             "judge": "rules",
@@ -542,7 +545,8 @@ def board_config(project=None):
 # ---- The projects file, and what one project sets for itself ----
 
 # What a project may set for itself instead of using what board.json says for every project.
-PROJECT_KEYS = ("watch", "watch_minutes", "judge", "agent", "model", "effort", "refresh_mode", "refresh_scope", "timeout_minutes")
+PROJECT_KEYS = ("watch", "watch_minutes", "judge", "agent", "model", "effort", "refresh_mode", "refresh_scope", "timeout_minutes",
+                "default_chat")
 # The ticket tracker a project reads. A project that names none reads Linear, as every project did before.
 TRACKERS = {"linear": "Linear", "jira": "Jira"}
 
@@ -641,6 +645,7 @@ def settings(project):
         "chats": {
             "new_chat": config.get("new_chat") if isinstance(config.get("new_chat"), list) else None,
             "starters": [dict(one, shown=one in starters(config)) for one in STARTERS],
+            "default_chat": default_chat(config),
             "claude_app_dirs": config.get("claude_app_dirs") or [],
             "sources": found[1]["sources"] if found else {},
         },
@@ -721,6 +726,10 @@ def checked(key, value):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 720:
             raise ValueError("the automatic check runs every 1 to 720 minutes")
         return int(value)
+    if key == "default_chat":
+        if value not in [one["id"] for one in STARTERS]:
+            raise ValueError("default_chat is one of: %s" % ", ".join(one["id"] for one in STARTERS))
+        return value
     raise ValueError("%s is not a setting" % key)
 
 
@@ -877,6 +886,13 @@ def starters(config):
         if here:
             found.append(one)
     return found
+
+
+def default_chat(config):
+    """The agent the New chat button starts by itself: "default_chat" where the menu offers it, else the menu's first."""
+    offered = [one["id"] for one in starters(config)]
+    wanted = config.get("default_chat")
+    return wanted if wanted in offered else (offered[0] if offered else None)
 
 
 def rule_path(path):
@@ -2080,6 +2096,7 @@ class Board(BaseHTTPRequestHandler):
                 attach_chats(project, state)
                 state["now"] = now()
                 state["starters"] = starters(board_config())
+                state["default_chat"] = default_chat(board_config(project))
                 state["watch"] = watch_summary(project)
                 state["acts"] = acts(project)
                 import act

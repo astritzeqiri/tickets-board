@@ -20,6 +20,7 @@ are not enough: those are mostly other people's work.
 Stage detection is stage.py's, which the optional chat-title hook also uses, so the two can never disagree.
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -33,7 +34,11 @@ MERGED_FOR_DAYS = 7
 # Unasked-for leftovers older than this are counted, not listed.
 STALE_AFTER_DAYS = 30
 
+# A repository nothing moved in is still read again after this long: its rows count days ("3 days ago").
+KEPT_FOR = 60 * 60
+
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import paths  # noqa: E402
 import stage as hook  # noqa: E402
 
 
@@ -362,6 +367,62 @@ def facts(repo, ticket, main, members=None):
     return row
 
 
+def repo_print(repo, members, main):
+    """A print of everything a repository's rows rest on: every ref (branches, origin's, tags), each checkout's
+    branch and uncommitted files, the active plans, how it deploys, the code that reads it, and the hour."""
+    seen = [hook.git(repo, "for-each-ref", "--format=%(objectname) %(refname)"), main,
+            json.dumps(hook.deploy_branches(repo), sort_keys=True)]
+    for member in members:
+        seen.append(hook.git(member, "rev-parse", "--abbrev-ref", "HEAD"))
+        seen.append(hook.git(member, "status", "--porcelain", "--untracked-files=no"))
+    for path in plan_files(members) + [os.path.realpath(__file__), os.path.realpath(hook.__file__)]:
+        try:
+            seen.append("%s %d" % (path, os.stat(path).st_mtime_ns))
+        except OSError:
+            seen.append(path)
+    seen.append(str(int(time.time() // KEPT_FOR)))
+    return hashlib.sha1("\n".join(seen).encode("utf-8", "replace")).hexdigest()
+
+
+def kept_file(project):
+    return os.path.join(paths.CACHE, "git-%s.json" % project)
+
+
+def load_kept(project):
+    """Each repository's rows as the last run read them, with the print they were read under."""
+    try:
+        with open(kept_file(project), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def save_kept(project, kept):
+    try:
+        os.makedirs(paths.CACHE, exist_ok=True)
+        path = kept_file(project)
+        with open("%s.%d" % (path, os.getpid()), "w", encoding="utf-8") as handle:
+            json.dump(kept, handle)
+        os.replace(handle.name, path)
+    except OSError:
+        pass        # the next run reads the repositories again
+
+
+def read_repo(repo, members, tickets, kept):
+    """One repository's row for each ticket: {ticket: row, or None when it has nothing there}, and what to keep.
+    While the repository's print is the same as at the last run, the rows read then stand, and only a ticket
+    that was not asked about then is read."""
+    main = hook.default_branch(repo)
+    mark = repo_print(repo, members, main)
+    was = kept.get(repo) if isinstance(kept.get(repo), dict) else {}
+    rows = dict(was.get("rows") or {}) if was.get("print") == mark else {}
+    for ticket in tickets:
+        if ticket not in rows:
+            rows[ticket] = facts(repo, ticket, main, members)
+    return {ticket: rows[ticket] for ticket in tickets}, {"print": mark, "rows": rows}
+
+
 def main():
     args = sys.argv[1:]
     if "--add" in args:
@@ -410,14 +471,18 @@ def main():
     # Each repository's git answers are kept for this run (from after the fetch), and the repositories are read side by side.
     hook.CACHE = {}
 
+    # A repository where nothing moved since the last run keeps the rows read then (`read_repo`).
+    kept = load_kept(project["name"])
+
     def read(item):
         repo, members, local_tickets = item
-        main_branch = hook.default_branch(repo)
-        return [(repo, ticket, facts(repo, ticket, main_branch, members)) for ticket in sorted(local_tickets | asked)]
+        return read_repo(repo, members, sorted(local_tickets | asked), kept)
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as pool:
-        found = [one for rows_of_repo in pool.map(read, repos) for one in rows_of_repo]
+        read_rows = list(pool.map(read, repos))
+    save_kept(project["name"], {repo: keep for (repo, _, _), (_, keep) in zip(repos, read_rows)})
+    found = [(repo, ticket, row) for (repo, _, _), (rows_of_repo, _) in zip(repos, read_rows) for ticket, row in rows_of_repo.items()]
 
     rows = []
     leftovers = 0

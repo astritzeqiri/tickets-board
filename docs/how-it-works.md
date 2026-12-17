@@ -90,10 +90,15 @@ ticket works out a stage with `detect_stage()` in `tickets/stage.py`:
 | `staging` | A `stg-*` tag contains the merge commit (or, for a repository listed under `deploy_branches`, it is on the staging branch) |
 | `production` | A `prd-*` tag contains it (or it is on the production branch) |
 
-Three things keep this fast. Each branch's history is read once per check and indexed by
+Four things keep this fast. Each branch's history is read once per check and indexed by
 every ticket id in its commit subjects (`stage.CACHE`, `history_index()`). A worktree is
 read with its repository, since they share branches; it adds only its plan files and its
-uncommitted work. And the repositories are read side by side.
+uncommitted work. The repositories are read side by side. And a repository where nothing
+moved since the last check keeps the rows read then (`read_repo()`, kept in
+`git-<project>.json` in the cache folder): after the fetch, a print is taken of every ref
+(branches, origin's, tags), each checkout's branch and uncommitted files, and the active
+plans, and only a repository whose print changed is read again. Every repository is read
+again once an hour, since its rows count days.
 
 A ticket's branch is the newest local branch that is also on origin. A local-only side
 branch counts only when there is no other. It is pushed when origin has every commit of it.
@@ -104,19 +109,25 @@ ticket Linear lists; an id Linear adds is read afterwards without a fetch, and a
 knows that Linear no longer lists counts as a leftover. GitHub reads the project's
 repositories. Azure DevOps sends its requests together: both lists, then every open pull
 request's threads. When one pull request's request fails, what was last read for it stands
-in. With a token it is plain HTTPS; a refused or expired token comes back as a sign-in page,
+in. Linear's MCP server is asked the same way, at most 8 requests at a time: the lists of your
+tickets, then the tickets your chats and mentions name, then the comments, relations and
+sub-issues of the ones that changed. A ticket of yours that a chat names and that was closed
+more than 3 days ago is asked about once in 6 hours, not on every check: the lists bring it
+back at once if it is opened again. With a token it is plain HTTPS; a refused or expired token comes back as a sign-in page,
 and the check says so.
 
 **Slack and Wispr Flow** are searched for a project when it is connected for it (shared or its own)
 and not turned off in its `talk_off`. They are searched once the tracker has said which tickets are open, while
 git and the pull requests are still being read: one search per ticket id, each ticket again at
-most every 10 minutes (`TALK_EVERY`), at most 10 searches per source in a check. What they
+most every 10 minutes (`TALK_EVERY`), at most 10 searches per source in a check. Slack's
+searches, and the reactions on your own messages, go out at most 5 at a time
+(`SLACK_AT_ONCE`). What they
 found is kept in `slack-<project>.json` and `wispr-<project>.json` in the cache folder between
 searches. It goes on each ticket after the ticket is judged, so it never counts as a change to
 the card, and the rules do not read it.
 
-**Asks in Slack** are the one part of Slack that does change the board (`slack_asks()`). Before
-the tracker is read, Slack is searched for `to:me ABC` and `<@you> ABC` for each of the
+**Asks in Slack** are the one part of Slack that does change the board (`slack_asks()`). While
+the tracker's own tickets are being read, Slack is searched for `to:me ABC` and `<@you> ABC` for each of the
 project's prefixes, over the last 14 days (`MENTION_DAYS`). A message counts when someone else
 wrote it, it is a 1:1 DM or names you with @, and it names a ticket; only the first ticket it
 names is the one asked about, so "Could you take ABC-1? It blocks ABC-2." asks about ABC-1. For
@@ -169,7 +180,7 @@ all at once: about 8 seconds in all.
    | O7 | A ticket someone asked you about in Slack (a DM to you, or a message naming you with @, whose first ticket id is this one), not assigned to you: while nobody is assigned, or, on someone else's, until you reply in that DM or thread or comment on the ticket | Your move: answer them, with an "Asked in Slack" pill |
 
    **Reading comments without a model.** A comment asks you something when it
-   @-mentions you, or has a `?` (outside links and code) and mentions nobody else. On a
+   @-mentions you, or has a `?` (outside links and code: `/posts?page=1` asks nothing) and mentions nobody else. On a
    ticket not started yet, a mention with no `?` is only a heads-up. A comment approves
    when it says *LGTM*, *looks good*, *approved*, *go ahead*, *ship it* or is a 👍. It
    promises a deploy when someone else writes *I'll deploy this in the morning* or the
@@ -265,8 +276,7 @@ reply. So a chat's state does not wait for a check.
 
 | Column | Tickets |
 |---|---|
-| Working on now | Tickets with an open chat, under the chat's banner |
-| Your move | Move `mine`, in focus order, with the reason chip and the next step |
+| Your move | Move `mine`, with the reason chip and the next step; also a ticket whose chat asks you something. Live chats first, then focus order, then the ones waiting to reach production |
 | Waiting on others | Move `theirs`: on whom, and for how long |
 | Not started | Move `not_started` |
 | Done recently | Move `done`: closed in the last 3 days |
@@ -281,8 +291,9 @@ judges by rule) and snooze.
 
 In `~/.config/tickets-board/board.json`, or on the main page's Settings. A project can set any
 of these for itself in its own Settings tab, kept under `"settings"` in its entry in
-`projects.json`; what it leaves out follows `board.json`. The New chat menu, the program
-paths and a custom command line are the same for every project.
+`projects.json`; what it leaves out follows `board.json`. What the New chat menu offers, the
+program paths and a custom command line are the same for every project; which agent the
+New chat button starts by itself is the project's to choose.
 
 | Key | Default | Effect |
 |---|---|---|

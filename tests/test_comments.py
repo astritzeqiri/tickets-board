@@ -77,6 +77,14 @@ class WhomYouAsked(unittest.TestCase):
         comments = [said("@dana.lee @kim.roe updated."), said("Ignore my last comment."), said("@lou.voss Product questions. Could you confirm?")]
         self.assertEqual(self.ask(comments), ["lou.voss"])
 
+    def test_a_question_mark_inside_an_address_or_code_is_no_question(self):
+        self.assertFalse(watch.asks(watch.plain("The list is `GET /api/posts/hidden?page=&limit=`. Same shape.")))
+        self.assertFalse(watch.asks("it reads user?.name there."))
+        self.assertTrue(watch.asks(watch.plain("Could you add `canShow`?")))
+        self.assertTrue(watch.asks("Is that fine (or not?)"))
+        said_first = said("@kim.roe the list is /api/posts?page=1 now.")
+        self.assertEqual(self.ask([said_first, said("Thanks", by="Lou Voss")]), [])
+
     def test_my_own_full_name_is_not_someone_i_asked(self):
         self.assertEqual(watch.mentioned({"text": "hi @Sam Park and @Dana Lee"}, {}, ME), ["Dana Lee"])
 
@@ -95,6 +103,14 @@ class WhatIsQuoted(unittest.TestCase):
 
     def test_no_question_falls_back_to_what_was_said_to_them(self):
         self.assertEqual(watch.ask_words(said("Done. @kim.roe the plan is up. More soon."), "kim.roe", {}), "“the plan is up.”")
+
+
+class TheQuestionThatNamesThem(unittest.TestCase):
+    def test_the_question_put_to_them_is_the_one_quoted(self):
+        text = ("@Kim Roe @Dana Lee two open points from the review of the pull request, with the options we have for each of them "
+                "written out below so that you can pick one.\n\nI'd go with the first. Dana, does that work for the app? Kim, OK on the API side?")
+        self.assertEqual(watch.ask_words({"text": text}, "Kim Roe", {}), "“Kim, OK on the API side?”")
+        self.assertEqual(watch.ask_words({"text": text}, "Dana Lee", {}), "“Dana, does that work for the app?”")
 
 
 class WhoIsWho(unittest.TestCase):
@@ -138,6 +154,67 @@ class ThePlanCard(unittest.TestCase):
     def test_the_person_asked_replying_is_my_move(self):
         card = judged([said(PLAN), said("The rest are product questions.", by="Dana Lee")])
         self.assertEqual((card["move"], card["reason"]), ("mine", "answer"))
+
+
+class AMentionThatAnswers(unittest.TestCase):
+    """Someone else's ticket, on the board for a mention: a reply to what you asked says so, a question back asks you."""
+
+    def card(self, mention_text):
+        asked = said("@Dana Lee which plan holds the rankings?")
+        reply = said(mention_text, by="Dana Lee")
+        # Someone else's ticket that a chat of yours is about, with your plan on it: it stays yours to move.
+        one = issue([asked, reply], owner="Dana Lee", by_chat=True, by_mention=True,
+                    mention={"where": "comment", "by": "Dana Lee", "at": reply["at"], "text": reply["text"], "url": "c"})
+        people = watch.people_from({"ABC-1": one}, [], ME)
+        return watch.judge(one, [{"stage": "plan", "repo": "api"}], [], True, None, ME, people)[0]
+
+    def test_a_reply_to_your_question_is_an_answer(self):
+        card = self.card("@Sam Park the rankings plan is CrossChecker, and highlights sit behind DK+.")
+        self.assertEqual(card.get("answered"), "Dana Lee")
+        self.assertTrue(card["last"].startswith("Dana Lee answered you on the ticket"))
+        self.assertEqual(card["last"], "Dana Lee answered you on the ticket: “the rankings plan is CrossChecker, and highlights sit behind DK+.”")
+        self.assertEqual(card["next"], "Tell your chat that Dana Lee answered, and go on")
+
+    def test_a_question_back_still_asks_you(self):
+        card = self.card("@Sam Park the rankings plan is CrossChecker. Should highlights move too?")
+        self.assertFalse(card.get("answered"))
+        self.assertIn("answer dana lee", card["next"].lower())
+
+    def test_a_mention_you_never_asked_for_is_not_an_answer(self):
+        one = issue([said("@Sam Park heads up, this moved to CrossChecker.", by="Dana Lee")], mine=False, owner="Dana Lee",
+                    state_type="unstarted", by_mention=True,
+                    mention={"where": "comment", "by": "Dana Lee", "at": "2026-01-05T12:00:00Z", "text": "@Sam Park heads up.", "url": "c"})
+        card = watch.judge(one, [], [], True, None, ME, watch.people_from({"ABC-1": one}, [], ME))[0]
+        self.assertFalse(card.get("answered"))
+
+
+class AnAnswerOnYourOwnTicket(unittest.TestCase):
+    """Your ticket, being built: a comment that answers what you asked is an answer, not a question for you."""
+
+    def card(self, reply_text, ask="@Dana Lee two follow-ups: which plan holds the rankings? And highlights?"):
+        comments = ([said(ask)] if ask else []) + [said(reply_text, by="Dana Lee")]
+        one = issue(comments)
+        people = watch.people_from({"ABC-1": one}, [], ME)
+        return watch.judge(one, [{"stage": "building", "repo": "api", "pushed": True}], [], True, None, ME, people)[0]
+
+    def test_a_reply_to_your_question_is_an_answer(self):
+        card = self.card("@Sam Park\n\nCrossChecker is the rankings plan. Highlights sit behind DK+.")
+        self.assertEqual(card.get("answered"), "Dana Lee")
+        self.assertEqual(card["last"], "Dana Lee answered you on the ticket: “CrossChecker is the rankings plan.”")
+        self.assertEqual(card["next"], "Tell your chat that Dana Lee answered, and go on")
+        self.assertEqual((card["move"], card["reason"]), ("mine", "answer"))
+        # When it came, so the board can tell whether a chat has seen it.
+        self.assertTrue(card.get("answered_at"))
+
+    def test_a_question_back_still_asks_you(self):
+        card = self.card("@Sam Park CrossChecker is the rankings plan. Should highlights move too?")
+        self.assertFalse(card.get("answered"))
+        self.assertTrue(card["last"].startswith("Dana Lee asked on the ticket"))
+
+    def test_a_mention_you_never_asked_for_still_asks_you(self):
+        card = self.card("@Sam Park heads up, the rankings moved to CrossChecker.", ask=None)
+        self.assertFalse(card.get("answered"))
+        self.assertTrue(card["last"].startswith("Dana Lee asked on the ticket"))
 
 
 class AgentFacts(unittest.TestCase):
