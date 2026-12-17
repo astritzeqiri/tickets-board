@@ -4,7 +4,7 @@ A morning check of every ticket you have in flight, on a small local board.
 
 Code reads your ticket tracker, your pull requests and your local git, cross-checks them,
 judges every ticket by rule, and answers one question: **what should I work on today?**
-The AI agent you already use runs the check and writes the report, or the board checks by
+The AI agent you already use runs the refresh and writes the report, or the board refreshes by
 itself every few minutes. The result is saved on your machine and shown on the board:
 
 - **Your move**, with today's top three first and the reason each comes first
@@ -13,7 +13,7 @@ itself every few minutes. The result is saved on your machine and shown on the b
 - **Mismatches**, where the sources disagree (merged but the ticket is still "In Review",
   a pull request with no reviewer, a branch that was never pushed)
 
-The check only reads. It never comments, changes a ticket or a pull request, pushes or commits.
+The refresh only reads. It never comments, changes a ticket or a pull request, pushes or commits.
 The one thing that writes is **Take action**: you type what to do on a ticket's card, and it
 changes that ticket and nothing else (see [Take action](#take-action)).
 
@@ -24,7 +24,7 @@ Paste this to the AI agent you use, on the computer you want it on:
 > Set up https://github.com/astritzeqiri/tickets-board on this computer. Read its SETUP.md and follow it.
 
 The agent clones the repository, installs the skills, asks which tracker and pull-request
-host you use, helps you connect them, sets up your project and runs the first check. It
+host you use, helps you connect them, sets up your project and runs the first refresh. It
 asks before it installs anything else, and every sign-in is yours to do: it never handles
 a password or a token. [SETUP.md](SETUP.md) is the guide it follows.
 
@@ -38,10 +38,10 @@ To do it by hand instead, see [Set it up by hand](#set-it-up-by-hand).
 | Ticket tracker | Linear, through the agent's Linear connector or MCP server; Jira Cloud, with an API token. Each project picks its own |
 | Pull requests | GitHub (`gh`), Azure DevOps (a personal access token, or its MCP server) |
 | What is said about a ticket (optional) | Slack messages and Wispr Flow meeting notes that name it, through their MCP servers; a Slack message asking you about a ticket brings it onto the board |
-| Board's Check with agent button | Claude Code and Codex built in; any other agent by giving its command line |
+| The board's agent refresh | Claude Code and Codex built in; any other agent by giving its command line |
 | System | macOS or Linux, Python 3.8 or newer, git |
 
-The check reads the sources itself: Linear through the same MCP sign-in your agent uses,
+The refresh reads the sources itself: Linear through the same MCP sign-in your agent uses,
 Jira with your Atlassian email and an API token, GitHub through `gh`, and Azure DevOps with a
 token you paste on the board. No key is typed
 into a session. When the board cannot read a source, the agent's own connectors can stand in.
@@ -91,7 +91,7 @@ into a session. When the board cannot read a source, the agent's own connectors 
    On the first run it finds no project for the folder and asks four things: the folder
    that holds the project's repositories, a short name, the ticket prefixes (`ABC` for
    `ABC-123`), and where the pull requests live. It guesses each answer from the
-   repositories it finds. Then it runs the check and opens the board.
+   repositories it finds. Then it runs the refresh and opens the board.
 
 5. Open the board: <http://localhost:4777>. To start it by hand:
 
@@ -144,21 +144,21 @@ That is all the installer's skills do, so this works with any agent.
   keys: `j` and `k` move between tickets, `c` opens a ticket's session, `s` snoozes it for a day.
   The single-letter keys can be turned off in that list; the choice is kept in the browser.
 - **Hide** puts a mismatch away on later runs too; **Hide all** in the mismatches list does
-  every one. **Snooze**, under **More** in a ticket's details, takes a ticket off the board for
+  every one. **Snooze**, under the three dots beside a ticket's chevron, takes a ticket off the board for
   a day, a week, or until a date you pick. Each acts at once and offers **Undo** for a few seconds; a snoozed ticket can also be
   woken from the Snoozed list, and a hidden mismatch brought back from the mismatches list.
-- A source the last check could not read is named in a line under the header, with a way to
+- A source the last refresh could not read is named in a line under the header, with a way to
   its Settings.
-- **History** lists every change the check has seen, by day. Click a ticket's id to see only
+- **History** lists every change the refresh has seen, by day. Click a ticket's id to see only
   its changes.
 - Settings come in two places. **Settings** on the main page is for every project: the
-  accounts this machine signs in to, the automatic check, what the Check with agent button runs (Claude
+  accounts this machine signs in to, the automatic refresh, what an agent refresh runs (Claude
   Code or Codex, its model, effort and time limit), and what the New session menu offers. A
   project's own **Settings** tab says what that project reads (its tracker, ticket prefixes,
   Azure DevOps repositories and GitHub owners) and can change any of those defaults for that
   project alone; a setting it leaves alone follows the one for every project. Everything else
   in `board.json` is shown there and changed in the file.
-- Keys: `j` `k` move, `Enter` opens, `/` searches, `r` checks with the agent, `Esc` clears.
+- Keys: `j` `k` move, `Enter` opens, `/` searches, `r` refreshes, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
 `127.0.0.1` only and refuses requests from other sites.
@@ -175,13 +175,13 @@ quits. A ticket icon in the menu bar shows how it is doing:
 | Dot | Meaning |
 | --- | --- |
 | Green | The board is running |
-| Orange | An agent check is running |
+| Orange | An agent refresh is running |
 | Red | The board does not answer |
 
 The icon's menu opens the board, restarts it, or starts it when it is down. "Hide this
 icon" removes the icon until the next login; the board keeps running.
 
-The icon also sends a macOS notification when a check puts a ticket back with you: it was
+The icon also sends a macOS notification when a refresh puts a ticket back with you: it was
 waiting on someone else and now the move is yours, or a new ticket of yours needs you. A
 snoozed ticket stays quiet, and more than three at once come as one. Clicking it opens the
 board. macOS asks once whether "Ticket board" may send notifications; System Settings →
@@ -199,7 +199,7 @@ Command Line Tools (`xcode-select --install`). Without them the board still star
 login and the icon is left out.
 
 A login item does not see your shell's settings, so `autostart on` saves the `PATH` of
-the terminal it ran in, for the Check with agent button to find your agent, `gh` and `npx`. Run it
+the terminal it ran in, for an agent refresh to find your agent, `gh` and `npx`. Run it
 again after you install one of those somewhere new.
 
 ## Sessions about a ticket
@@ -247,9 +247,9 @@ A Claude desktop app started with its own data folder (`--user-data-dir`) is fou
 that folder is listed in `board.json`: `"claude_app_dirs": ["~/second-claude-profile"]`.
 Claude Code sessions of a second profile are found through `profile_dir`.
 
-## The automatic check
+## The automatic refresh
 
-[docs/how-it-works.md](docs/how-it-works.md) follows one check from start to finish: what
+[docs/how-it-works.md](docs/how-it-works.md) follows one refresh from start to finish: what
 starts it, what it reads, the rules, where an agent comes in, and what the board shows.
 
 The board can keep itself up to date, judging every ticket by rule, with no agent and no tokens.
@@ -259,34 +259,32 @@ tickets watch on
 ```
 
 Every two minutes the board reads the sources itself, as plain code, which costs nothing.
-A commit, a push, a new branch, a checkout or a plan written on this machine starts a check
-within seconds. Changes in Linear or a pull request wait for the next check, or **Check now**.
+A commit, a push, a new branch, a checkout or a plan written on this machine starts a refresh
+within seconds. Changes in Linear or a pull request wait for the next refresh, or **Refresh**.
 Each ticket gets a print of the facts it rests on, and the print says whether it changed.
 
 Then every ticket is judged by rule: code works out its stage, whose move it is, the
 reason chip and its two lines, from the facts alone. It reads who a comment mentions,
-whether it asks something, and quotes its first sentence. A check takes seconds and costs
+whether it asks something, and quotes its first sentence. A refresh takes seconds and costs
 nothing. The rules are `judge()` and `cross_check()` in `tickets/watch.py`; what they cover
-is in `docs/rules.md`. An agent judges only when you ask for one: **Check with agent** for
-every ticket, or **Check again**, **With the agent**, on one card. Its words stay on a ticket
-until the ticket changes.
+is in `docs/rules.md`. An agent judges only when you ask for one: **Refresh with agent**, in the menu beside Refresh, has it word
+every ticket. Its words stay on a ticket until the ticket changes.
 
 Either way, nothing is saved when nothing changed, and a changed ticket is marked new for the day.
-A project can judge its own way, or check on its own timer, from its Settings tab.
+A project can judge its own way, or refresh on its own timer, from its Settings tab.
 
-"Checked … ago" at the top of the board says when it last looked. The switch, and how
+"Refreshed … ago" at the top of the board says when it last looked. The switch, and how
 often it runs, are on the board's Settings page.
 
-You don't have to wait for the next check:
+You don't have to wait for the next refresh:
 
-- **Check now**, beside "Checked … ago", runs the check at once, even when it is off.
-- **Check again**, under **More** in a ticket's details, does the same, and judges that ticket again even if
+- **Refresh**, beside "Refreshed … ago", runs the refresh at once, even when the automatic one is off.
+- **Refresh**, under the three dots beside a ticket's chevron, does the same, and judges that ticket again even if
   nothing about it changed. Use it right after you move a ticket in Linear. From a terminal:
   `tickets watch --project acme --ticket ABC-1`, whose answer carries that ticket's facts,
   card, mismatches and history.
-- When the check judges by rule, Check again is a menu: **By rule**, which is free, or **With the
-  agent**, which has the agent read that ticket's comments and word its card for a few tokens.
-  From a terminal, add `--agent`.
+- To have the agent read one ticket's comments and word its card, for a few tokens, add `--agent`
+  to that command. On the board, the agent only refreshes every ticket at once.
 
 | Source | How it is read | What you do once |
 | --- | --- | --- |
@@ -297,7 +295,7 @@ You don't have to wait for the next check:
 | Wispr Flow (optional) | Its MCP server | Press **Connect** in Settings |
 | Slack (optional) | Slack's MCP server, with a user token of a Slack app of your own | Make the app, paste its token in Settings |
 
-**Linear: Connect** signs the check in to the same MCP server the agents use, and opens
+**Linear: Connect** signs the refresh in to the same MCP server the agents use, and opens
 its approval page in your browser. The board asks for read access only. MCP is only a way
 of calling a server, so plain code can do it: no agent or model takes part.
 
@@ -306,7 +304,7 @@ of calling a server, so plain code can do it: no agent or model takes part.
 scope, for the organization your projects use, and paste it in the Azure DevOps row of
 Settings. The board tries it against each organization before keeping it, and reads the
 pull requests with it from then on: no server to keep running, and no sign-in tab. When it
-expires, the check says so and the row asks for a new one.
+expires, the refresh says so and the row asks for a new one.
 
 The same from a terminal. The token is asked for, so it never lands in your shell history:
 
@@ -341,14 +339,14 @@ tickets connect github --project acme
 `tickets disconnect github --project acme` forgets it. Wispr Flow signs in through the browser,
 so its own sign-in is made on the board.
 
-**Slack and Wispr Flow** are optional. Once connected, the check searches each for the id of
+**Slack and Wispr Flow** are optional. Once connected, the refresh searches each for the id of
 every open ticket on the board, and a ticket's details show the newest messages and meetings that
 name it: who wrote it and where, the line that names the ticket, and a link to the message or the
-meeting's notes. Check with agent and Check again with the agent give them to the agent too, who reads a
+meeting's notes. An agent refresh gives them to the agent too, who reads a
 question or decision there as it reads a comment. The rules read one thing from Slack: your
 reply. When someone writes to you there about one of your tickets and you write back in that DM
 or thread, the message shows **You replied** with your words, and a question that person left on
-the ticket before it counts as answered, so the card stops asking you to answer. A check that
+the ticket before it counts as answered, so the card stops asking you to answer. A refresh that
 cannot read Slack or Wispr Flow goes on without them and says so.
 
 Slack does one thing more: **a Slack message that asks you about a ticket brings it onto the
@@ -364,7 +362,7 @@ thread, or comment on the ticket. Snooze it to put it away for a while, or **Dis
 its details when there is nothing more to do: it leaves the board until someone mentions you on
 it or asks you about it again. Dismiss works the same on a ticket that is there for a Linear or
 Jira mention, and so does `x` on its row. Dismissed by mistake? **Undo** right after, or **Dismissed**, beside Done recently, lists the last 30 days'
-dismissals; **Bring back** runs a check, and the ticket returns if the mention still waits for you. These searches, a few per
+dismissals; **Bring back** runs a refresh, and the ticket returns if the mention still waits for you. These searches, a few per
 prefix and one per unanswered ask, run at most every 10 minutes.
 
 - **Wispr Flow: Connect** under Accounts in Settings opens Wispr Flow in your browser to approve
@@ -381,7 +379,7 @@ prefix and one per unanswered ask, run at most every 10 minutes.
   against Slack's MCP server before keeping it. Your workspace may need an admin to approve
   the app.
 
-Each ticket is searched over the last 14 days, again at most every 10 minutes, and a check
+Each ticket is searched over the last 14 days, again at most every 10 minutes, and a refresh
 searches at most 10 tickets in each, so a busy board stays within their limits. The messages
 and meetings found are kept with the saved run on this machine and shown only on your board.
 `tickets disconnect slack` or `tickets disconnect wispr` forgets the token or sign-in, kept as
@@ -393,7 +391,7 @@ project's own** above).
 instead. That server forgets its sign-in when it stops, so the board keeps one running and
 asks for a sign-in each time the board starts; the token is the steadier way.
 
-Without MCP, each source has another way in, and the check uses it when it is there:
+Without MCP, each source has another way in, and the refresh uses it when it is there:
 
 - **Linear:** a personal API key in `LINEAR_API_KEY`, in the Keychain item
   `tickets-board-linear`, or in `~/.config/tickets-board/linear-key`. Create and save it
@@ -401,16 +399,16 @@ Without MCP, each source has another way in, and the check uses it when it is th
 - **Azure DevOps:** a token in `AZURE_DEVOPS_PAT` (used before the shared saved one, after a project's own), or `az login`.
 
 - `tickets watch status` says which sources this machine can read, and when each project
-  was last checked.
-- `tickets watch` runs one check now; `--dry-run` says what it would do and does nothing.
+  was last refreshed.
+- `tickets watch` runs one refresh now; `--dry-run` says what it would do and does nothing.
 - `tickets watch compare` lists where the agent's last answers and the rules disagree. Each
   ticket the agent judges keeps the rules' answer beside its own, under `rule`.
-- `tickets watch off` stops the automatic check. The board then changes only when you
-  press Check with agent.
+- `tickets watch off` stops the automatic refresh. The board then changes only when you
+  press Refresh.
 
-A source that cannot be read is named, and the check waits for it rather than judge on half
+A source that cannot be read is named, and the refresh waits for it rather than judge on half
 the facts. When the agent fails on a set of changes, it is tried on the same set again
-after half an hour, not on every check.
+after half an hour, not on every refresh.
 
 It only reads. It never changes a ticket or a pull request.
 
@@ -443,7 +441,7 @@ It does nothing else: no descriptions, labels, links, deletions, pull requests o
 `tickets act` on that one ticket, and nothing more: no MCP servers, no other commands,
 no saved session. `tickets act` refuses every other ticket. It writes with the project's Linear API key,
 or the Jira token, when there is one. Otherwise Linear needs a sign-in of its own that may
-change tickets, as the check's own only reads: the card offers **Connect Linear for Take
+change tickets, as the refresh's own only reads: the card offers **Connect Linear for Take
 action** until it is made. The card says **Done** only when `tickets act` changed something,
 and **Nothing changed** with the reason when it did not. A name that fits more than one person or status, or none, changes nothing:
 the card lists the choices. With Codex it runs in the `workspace-write` sandbox.
@@ -464,20 +462,21 @@ It does not read the ticket's description or a pull request's diff, and says so 
 question needs them. An answer links what it names: the pull request, a comment, a Slack
 message, a meeting, and any ticket id.
 
-The agent that answers has no tools, as in a check, and changes nothing itself. When what
+The agent that answers has no tools, as in a refresh, and changes nothing itself. When what
 you wrote is a change, it only asks you to confirm it; Take action makes the change after
 your yes. Each answer uses tokens.
 
-The conversation is saved per ticket (`asks-<project>.json` in the settings folder). A card's
-details then have an **Asked** row with your last message: a click opens the chat again with
-everything asked and answered so far. **Clear** in the chat forgets it. A long conversation
+The conversation is saved per ticket (`asks-<project>.json` in the settings folder). The first line
+of the box in a card's details then shows your last message: a click on it opens the chat again with
+everything asked and answered so far. Before anything is asked, that line opens an empty chat. **Clear** in the chat forgets it. A long conversation
 drops its oldest messages by itself: the newest 40 are kept, and the agent is given the
 newest 12 with each question, along with all the facts.
 
-## The Check with agent button
+## The agent refresh
 
-Check with agent asks an agent for a written check of every ticket, and shows its log and token
-use. It asks before it starts.
+An agent refresh has an agent judge and word every ticket, and shows its log and token
+use. **Refresh with agent**, in the menu beside the board's Refresh button, starts it, as does
+**Run an agent refresh…** in a project's settings; both ask first. While it runs, the board's header shows how far it is, with its log and a way to stop it.
 
 **Code gathers, the agent judges.** The board reads the tracker, the pull requests and git
 itself, then hands the agent one page of facts: each ticket's status, latest comments,
@@ -486,7 +485,7 @@ servers and no project instructions, reads what the comments mean, and answers w
 judgement and wording in one model call. Code fills in the rest and saves. The rules it
 judges by are in `tickets/judge.md`.
 
-On the project this was measured on, an agent check of 17 tickets went from 13 model calls and
+On the project this was measured on, an agent refresh of 17 tickets went from 13 model calls and
 about 750,000 tokens read to one call and about 10,000.
 
 `~/.config/tickets-board/board.json` says which agent runs:
@@ -511,18 +510,18 @@ about 750,000 tokens read to one call and about 10,000.
 | `new_chat` | What the **New session** menu offers, as a list of `claude`, `codex` (the apps), `claude-code`, `codex-cli`, `cursor-agent` (terminal). Default: whatever is installed on the machine. |
 | `default_chat` | The one of those that the **New session** button starts by itself; the others are in the menu on its chevron. Default: the first one the menu offers. A project can name its own in its Settings tab. |
 | `timeout_minutes` | The run is stopped after this long |
-| `watch`, `watch_minutes` | The automatic check on or off, and how often it runs (default every 2 minutes) |
+| `watch`, `watch_minutes` | The automatic refresh on or off, and how often it runs (default every 2 minutes) |
 
 `examples/` has a starting file for Claude Code, Codex and a custom command.
 
 **What the run may do.** Nothing but answer: Claude Code and Codex are started with no tools,
 no servers, no skills and no project instructions, and Codex in its read-only sandbox. When
-code cannot read a source, Check with agent stops and names it, rather than run the agent on
+code cannot read a source, an agent refresh stops and names it, rather than run the agent on
 half the facts. With a custom command, what the agent may do is whatever that command line
 allows: give it the narrowest mode the agent has.
 
-**What has been tested.** Claude Code runs the agent check end to end. The Codex command
-line starts and its output is parsed, but a check with Codex has not been run yet. Other
+**What has been tested.** Claude Code runs the agent refresh end to end. The Codex command
+line starts and its output is parsed, but a refresh with Codex has not been run yet. Other
 agents go through `command`; their output is shown in the log line by line, without token
 counts.
 
@@ -532,7 +531,7 @@ counts.
 | --- | --- |
 | Code | this repository |
 | Settings and saved runs | `~/.config/tickets-board` (`projects.json`, `board.json`, `state-<project>.json`, `history-<project>.jsonl`, `asks-<project>.json`) |
-| Run files and agent check logs | `~/.cache/tickets-board` |
+| Run files and agent refresh logs | `~/.cache/tickets-board` |
 
 `TICKETS_HOME`, `TICKETS_CACHE`, `TICKET_PROJECTS_FILE` and `TICKETS_BOARD_PORT` move any
 of them. Nothing personal is stored in the repository, and its `.gitignore` refuses the
@@ -567,8 +566,8 @@ git -C ~/tickets-board pull
 ```
 
 The board picks up a new page on reload, and starts itself again on updated code within
-about half a minute: once the update has settled and compiles, and never while a check or a
-agent check runs. A board started before this was added needs one restart by hand: `tickets stop`,
+about half a minute: once the update has settled and compiles, and never while a refresh or a
+agent refresh runs. A board started before this was added needs one restart by hand: `tickets stop`,
 then `tickets board`. With autostart on, `tickets stop` alone restarts it, and
 `tickets autostart on` rebuilds the menu bar icon when it changed.
 
@@ -592,14 +591,14 @@ the board. See [integrations/claude/README.md](integrations/claude/README.md).
 bin/tickets          the one command the skills call
 tickets/gather.py    git facts per ticket, and project setup
 tickets/stage.py     where a ticket stands in git
-tickets/state.py     saved runs, the board's server, the headless agent check
+tickets/state.py     saved runs, the board's server, the headless agent refresh
 tickets/chats.py     finds the sessions about each ticket in what the agents save
 tickets/board/       the board page (one file, no build step)
 skills/              the instructions the agent follows
-tickets/watch.py     the automatic check: reads the sources and sees what changed
-tickets/judge.md     the rules the check agent judges by
-docs/how-it-works.md the whole flow, from what starts a check to the board
-docs/rules.md        the rules the automatic check judges by, with no agent
+tickets/watch.py     the automatic refresh: reads the sources and sees what changed
+tickets/judge.md     the rules the agent judges by
+docs/how-it-works.md the whole flow, from what starts a refresh to the board
+docs/rules.md        the rules the automatic refresh judges by, with no agent
 tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
 integrations/claude/ optional Claude desktop app extras

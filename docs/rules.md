@@ -2,13 +2,13 @@
 
 For the whole flow around these rules, see [how-it-works.md](how-it-works.md).
 
-Every check judges every ticket by rule; an agent judges only when asked by hand (see
+Every refresh judges every ticket by rule; an agent judges only when asked by hand (see
 **What stays with the agent**). This page is what the rules do, and why. The code is `judge()`,
 `cross_check()` and `focus()` in `tickets/watch.py`.
 
-## How the check used to work
+## How the refresh used to work
 
-The automatic check ran in two halves:
+The automatic refresh ran in two halves:
 
 1. **Code reads and judges.** `gather()` in `tickets/watch.py` reads Linear, Azure DevOps,
    GitHub and git. `judge()` turns each ticket's facts into a stage, a move, a reason chip
@@ -20,7 +20,7 @@ The automatic check ran in two halves:
 The rules existed already. Taking the agent out meant closing the gaps where its answer
 differed from the rules' in a way that matters (most were about reading comments), writing
 `last` and `next` from templates. The setting that brought the agent back for every changed
-ticket (`"judge": "agent"`) is gone since: the rules judge every check.
+ticket (`"judge": "agent"`) is gone since: the rules judge every refresh.
 
 ## What the agent added
 
@@ -126,7 +126,7 @@ whose `parent` is that ticket. The Linear query already fetches the children.
 | O6 | **"Promises a deploy"**, **new:** someone else's comment with no `?` that says *I'll / we will / I can / I have to / we're going to …* within a few words of *deploy*, *release*, *roll it out* or *ship it*. Linear's own tags (`<user id="…" notify />`, images) are stripped before any comment is read or quoted. |
 | O3 | Blocks another open ticket and the move is mine → rank 0. |
 | O4 | Not assigned to me and not listed by a session → `theirs` / `owner`, waiting on the owner. A ticket listed by a session is judged as mine and keeps its "Not assigned to you" pill. |
-| O7 | **Mentioned, new:** a ticket assigned to someone else or to nobody, open, where someone mentioned me (in a comment or the description) in the last 14 days and I have not commented since (`by_mention`). With no branch or pull request of mine on it: `not_started` / `mine` / `answer`, rank 4, "Dana mentioned you on the ticket: “…”", next "Answer Dana", and a "Mentioned you" pill. The quote starts at the sentence that mentions me, since in a long comment that is the part said to me. With a branch or pull request of mine on it, its card stands and says the mention too: `last` opens with it and `next` adds "and answer Dana"; a move that was theirs becomes mine / `answer`. A mention that replies to an earlier comment of mine that @-mentioned its author, and asks nothing back (no `?`), is an answer (`answered`): "Dana answered you on the ticket: “…”", next "Tell your session that Dana answered, and go on", an "Answered you" bar, and its button, "Tell the session", copies a line asking the session to read that comment (with its link) and opens the ticket's session; with no session to open it reads "Read in Linear". On a ticket of mine with no session at all, the bar says "Dana answered: work on it in a new session", and the card's own New session button starts it. When a session of the ticket is at work, or was active after the answer came (`answered_at`), it already has the answer: the bar reads "Working on it", "Dana answered, and your session is on it", and the card's Open session button opens that session. It leaves the board at the first check after I reply. Linear's mentions come from my inbox (read or archived ones too); Jira's from a search for comments and descriptions that mention me, each checked for a real mention of my account. |
+| O7 | **Mentioned, new:** a ticket assigned to someone else or to nobody, open, where someone mentioned me (in a comment or the description) in the last 14 days and I have not commented since (`by_mention`). With no branch or pull request of mine on it: `not_started` / `mine` / `answer`, rank 4, "Dana mentioned you on the ticket: “…”", next "Answer Dana", and a "Mentioned you" pill. The quote starts at the sentence that mentions me, since in a long comment that is the part said to me. With a branch or pull request of mine on it, its card stands and says the mention too: `last` opens with it and `next` adds "and answer Dana"; a move that was theirs becomes mine / `answer`. A mention that replies to an earlier comment of mine that @-mentioned its author, and asks nothing back (no `?`), is an answer (`answered`): "Dana answered you on the ticket: “…”", next "Tell your session that Dana answered, and go on", an "Answered you" bar, and its button, "Tell the session", copies a line asking the session to read that comment (with its link) and opens the ticket's session; with no session to open it reads "Read in Linear". On a ticket of mine with no session at all, the bar says "Dana answered: work on it in a new session", and the card's own New session button starts it. When a session of the ticket is at work, or was active after the answer came (`answered_at`), it already has the answer: the bar reads "Working on it", "Dana answered, and your session is on it", and the card's Open session button opens that session. It leaves the board at the first refresh after I reply. Linear's mentions come from my inbox (read or archived ones too); Jira's from a search for comments and descriptions that mention me, each checked for a real mention of my account. |
 | O9 | **"Answered in Slack", new:** someone else's comment on the ticket is answered when that person wrote to me about the ticket in Slack (a DM, or a message naming me with @) and I wrote back there after the comment. B7, E5 and the question overlay (O1) then do not ask me to answer: with an open pull request the wait is the review, and `last` reads "Dana commented on the ticket: “…”, and you answered in Slack; PR 7 is waiting for a review"; in a plan it is `theirs` / `reply`, waiting on Dana. My reply names no ticket, so the first thing I wrote in that DM after their message, or in its thread anywhere else, is taken as it. |
 | O5 | A ticket on a session whose last turn ended in a question → "Waiting on your reply" (already code, `tickets/chats.py`). Not when the session's title leads with ⏳: that session is parked on someone else, whatever its last turn asked ("tell me when they reply"), so it does not move the ticket to "Your move". |
 
@@ -155,16 +155,16 @@ card waits for something else; otherwise its next step already says "Nudge Dana 
 
 ## What stays with the agent
 
-- **Check with agent** asks the agent for a written check of every ticket.
-- **Check again with the agent** on one ticket runs the agent for that ticket. **Check again by rule**
+- An **agent refresh** (**Refresh with agent**, in the menu beside Refresh) has the agent judge and word every ticket.
+- `tickets watch --project acme --ticket ABC-1 --agent` runs the agent for that one ticket. **Refresh** on a ticket
   judges it again by rule, even when nothing about it changed, and its words replace an agent's.
 - A ticket nothing changed on keeps its words, an agent's too, unless the rules now give the
   same facts a different stage, move, reason or `waiting_on` than when the words were written
   (the rules were fixed since): then it is judged again, so an old mistake does not stay.
 
-Words an agent wrote on Check with agent or Check again with the agent stay while their ticket does not change; the
+Words an agent wrote stay while their ticket does not change; the
 rules reword it at its next change. Words saved before the rules judged are replaced by the
-rules' words at the first check.
+rules' words at the first refresh.
 
 When the agent judges a ticket, the rules' `stage`, `move`, `reason` and `waiting_on` are
 saved beside its answer under `rule`. `tickets watch compare` lists where they disagree:
@@ -172,36 +172,36 @@ each line is a rule worth writing.
 
 ## Speed
 
-With no agent, a check is only the reads: about 8 seconds on a project with 7 repositories,
-5 worktrees and 27 tickets, down from 80. Each check's status (`watch-<project>.json`) keeps
+With no agent, a refresh is only the reads: about 8 seconds on a project with 7 repositories,
+5 worktrees and 27 tickets, down from 80. Each refresh's status (`watch-<project>.json`) keeps
 how long each source took, under `timings`. What keeps it short:
 
-- Git: each branch's history is indexed once per check, with every ticket named in a commit
+- Git: each branch's history is indexed once per refresh, with every ticket named in a commit
   subject, instead of a `git log --grep` per ticket per repository, and the repositories
   are read side by side (`stage.CACHE`, set by `gather.py`). A worktree is read with its
   repository, since they share branches: it adds only its plan files and its uncommitted
   work. Git went from 43 seconds to 4, plus the fetch. A repository where no ref, checkout
-  or plan changed since the last check keeps the rows read then, which leaves under a second
+  or plan changed since the last refresh keeps the rows read then, which leaves under a second
   beside the fetch.
 - Slack's searches and reaction lookups go out 5 at a time where they went 2 at a time and one
-  by one, and the tracker no longer waits for the Slack asks before it starts: a check that
+  by one, and the tracker no longer waits for the Slack asks before it starts: a refresh that
   searches Slack takes 5 seconds where it took 10.
 - GitHub's `gh` commands run side by side, at most 8 at a time: every list at once, then each
   open pull request's details. 2 seconds where it took 6.
-- Linear, git, Azure DevOps and GitHub are read side by side, so a check takes as long as
+- Linear, git, Azure DevOps and GitHub are read side by side, so a refresh takes as long as
   the git fetch, its slowest part. Azure's calls go out together: both lists, then every
   open pull request's details and threads. A call that fails for one pull request uses what
-  was last read for it, so one hiccup does not stop the check.
+  was last read for it, so one hiccup does not stop the refresh.
 - Linear's MCP server gets its calls side by side too, at most 8 at a time, where they used to
   go one after another: on a project with 28 tickets and 30 sessions, 2 seconds where it took 10.
-- The check runs every 2 minutes by default.
+- The refresh runs every 2 minutes by default.
 - A change on this machine starts one sooner: every 5 seconds the board looks at branch
   tips, remote-tracking branches (a push moves them), `HEAD`, `packed-refs` and the active
-  plan files, and checks a project as soon as they change, at most once every 20 seconds.
-  The check's own fetch moves the remote-tracking branches too, so they are looked at again
-  after every check and agent check, and only what changed between checks counts. A push made
-  while a check is running is left to the next one. The index is left out, since
+  plan files, and refreshes a project as soon as they change, at most once every 20 seconds.
+  The refresh's own fetch moves the remote-tracking branches too, so they are looked at again
+  after every refresh and agent refresh, and only what changed between refreshes counts. A push made
+  while a refresh is running is left to the next one. The index is left out, since
   `git status` touches it.
 
 A session's state (running, waiting on your reply) is read when the board loads, not by the
-check, so it is already live.
+refresh, so it is already live.

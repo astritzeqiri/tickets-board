@@ -1,9 +1,8 @@
 # How the board works
 
-This page follows one check from what starts it to what the board shows. Code does
+This page follows one refresh from what starts it to what the board shows. Code does
 nearly all of it: it reads the sources, judges every ticket by rule, and saves. An agent
-takes part only when you ask for one: Check with agent, or Check again with the agent on a
-ticket. The `/tickets` skill runs this same check from a session and writes the report.
+takes part only when you ask for one: an agent refresh, started from the menu beside Refresh. The `/tickets` skill runs this same refresh from a session and writes the report.
 
 The examples use the project `acme` and tickets `ABC-1`, `ABC-2`.
 
@@ -11,47 +10,47 @@ The examples use the project `acme` and tickets `ABC-1`, `ABC-2`.
 flowchart TD
     T1[Timer, every 2 minutes] --> C
     T2[Commit, push, branch or plan on this machine] --> C
-    T3[Check now] --> C
-    T4[Check again on a ticket] --> C
-    T5[Check with agent] --> R
+    T3[Refresh] --> C
+    T4[Refresh on a ticket] --> C
+    T5[Refresh with agent, in Refresh's menu] --> R
     T6[The /tickets skill in a session] --> C
-    T7[Check again with the agent on a ticket] --> C
+    T7[tickets watch with --ticket and --agent, from a terminal] --> C
 
-    C[The check] --> G
-    R[Check with agent] --> G
+    C[The refresh] --> G
+    R[The agent refresh] --> G
     G["Read the sources (code)<br/>sessions · Linear or Jira · git · Azure DevOps · GitHub"] --> B
     G --> TK["Search Slack and Wispr Flow (code, optional)<br/>messages and meetings that name an open ticket"]
     TK -. "shown with each ticket; your reply there answers a question" .-> B
     TK -. "read like comments" .-> A
     B["Judge every ticket by rule (code)<br/>stage · move · reason · words · mismatches · focus"] --> D{Was an agent asked for?}
-    D -- "no: the timer, a local change, Check now, Check again by rule" --> S
-    D -- "yes: Check with agent, Check again with the agent" --> A["The agent judges and words<br/>every ticket, or the one asked about (AI)"]
+    D -- "no: the timer, a local change, Refresh" --> S
+    D -- "yes: an agent refresh, or --agent from a terminal" --> A["The agent judges and words<br/>every ticket, or the one asked about (AI)"]
     A --> M[Code merges the answer, keeps the rules' answer beside it]
     M --> S[Save the state and the history]
     S --> P[The board page]
     CH[Sessions on this machine, read live] --> P
 ```
 
-## 1. What starts a check
+## 1. What starts a refresh
 
 | Trigger | When | Who judges |
 |---|---|---|
-| Timer | Every `watch_minutes` (default 2) while the automatic check is on | Rules |
+| Timer | Every `watch_minutes` (default 2) while the automatic refresh is on | Rules |
 | A change on this machine | Within about 5 seconds of a commit, push, new branch, checkout or plan file; at most once every 20 seconds per project | The same |
-| **Check now** | When you press it, even with the automatic check off | The same |
-| **Check again** on a ticket, by rule | When you press it | The same, and that ticket is judged again even if nothing changed |
-| **Check again** on a ticket, with the agent | When you press it | The agent, for that ticket |
-| **Check with agent** | When you press it | The agent, for every ticket |
-| The `/tickets` skill | When you ask your agent for a ticket check | The same as a check; the agent writes the report |
+| **Refresh** | When you press it, even with the automatic refresh off | The same |
+| **Refresh** on a ticket | When you pick it in the ticket's menu | The same, and that ticket is judged again even if nothing changed |
+| `tickets watch --project acme --ticket ABC-1 --agent` | From a terminal | The agent, for that ticket |
+| **Refresh with agent** | In the menu beside Refresh, or from a project's settings; it asks first | The agent, for every ticket |
+| The `/tickets` skill | When you ask your agent for a ticket check | The same as a refresh; the agent writes the report |
 
 The timer and the local trigger live in `watch_loop()` in `tickets/state.py`. Every 5
 seconds it takes a print of each project's repositories: the modification times of
 branch tips, remote-tracking branches, `HEAD`, `packed-refs` and the active plan files
-(`local_print()`). A print that differs from the last one starts a check. The check's own
+(`local_print()`). A print that differs from the last one starts a refresh. The refresh's own
 `git fetch` moves the remote-tracking branches too, so the print is taken again after
-every check and agent check (`settle_local()`); only what changed between checks counts.
+every refresh and agent refresh (`settle_local()`); only what changed between refreshes counts.
 
-Changes in Linear, Azure DevOps or GitHub can only be seen by the timer or **Check now**:
+Changes in Linear, Azure DevOps or GitHub can only be seen by the timer or **Refresh**:
 their webhooks need a public address, and the board runs on your machine.
 
 ## 2. Reading the sources
@@ -62,7 +61,7 @@ their webhooks need a public address, and the board runs on your machine.
 |---|---|---|
 | Sessions | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your sessions are about, by the id in a session's title, so a ticket assigned to someone else still shows when you have a session about it |
 | Linear | The project's own API key, else its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since, and the ones someone asked you about in Slack (below) |
-| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token: the project's own, else the one saved for its site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each checked for a mention of your account |
+| Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token: the project's own, else the one saved for its site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each refreshed for a mention of your account |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
 | Azure DevOps | The project's own token, else a personal access token saved on this machine (or `AZURE_DEVOPS_PAT`); else its MCP server, kept running by the board, or `az` | Your active and recently completed pull requests: reviewers and votes, unresolved threads, draft, conflicts |
 | GitHub | The `gh` command, signed in with `gh auth login`, or run with the project's own token as `GH_TOKEN` | The same, plus failing checks |
@@ -76,7 +75,7 @@ and works with nothing shared: for a project whose tickets, pull requests or tal
 workspace, organization or account. Own sign-ins are kept with the shared ones (the Keychain on
 macOS) as `<kind>:<project>`, such as `github-token:acme` and `wispr:acme`; `own_name()` in
 `tickets/watch.py` names them. Changing a Slack or Wispr Flow sign-in drops what was found with
-the old one, so the next check searches again.
+the old one, so the next refresh searches again.
 
 **Git, in more detail.** `gather.py` fetches every repository at once, then for each
 ticket works out a stage with `detect_stage()` in `tickets/stage.py`:
@@ -90,11 +89,11 @@ ticket works out a stage with `detect_stage()` in `tickets/stage.py`:
 | `staging` | A `stg-*` tag contains the merge commit (or, for a repository listed under `deploy_branches`, it is on the staging branch) |
 | `production` | A `prd-*` tag contains it (or it is on the production branch) |
 
-Four things keep this fast. Each branch's history is read once per check and indexed by
+Four things keep this fast. Each branch's history is read once per refresh and indexed by
 every ticket id in its commit subjects (`stage.CACHE`, `history_index()`). A worktree is
 read with its repository, since they share branches; it adds only its plan files and its
 uncommitted work. The repositories are read side by side. And a repository where nothing
-moved since the last check keeps the rows read then (`read_repo()`, kept in
+moved since the last refresh keeps the rows read then (`read_repo()`, kept in
 `git-<project>.json` in the cache folder): after the fetch, a print is taken of every ref
 (branches, origin's, tags), each checkout's branch and uncommitted files, and the active
 plans, and only a repository whose print changed is read again. Every repository is read
@@ -103,7 +102,7 @@ again once an hour, since its rows count days.
 A ticket's branch is the newest local branch that is also on origin. A local-only side
 branch counts only when there is no other. It is pushed when origin has every commit of it.
 
-**The four sources are read side by side**, so a check takes as long as its slowest one.
+**The four sources are read side by side**, so a refresh takes as long as its slowest one.
 Git is asked about the tickets the last run and the sessions know, which is nearly always every
 ticket Linear lists; an id Linear adds is read afterwards without a fetch, and a ticket git
 knows that Linear no longer lists counts as a leftover. GitHub reads the project's
@@ -112,14 +111,14 @@ request's threads. When one pull request's request fails, what was last read for
 in. Linear's MCP server is asked the same way, at most 8 requests at a time: the lists of your
 tickets, then the tickets your sessions and mentions name, then the comments, relations and
 sub-issues of the ones that changed. A ticket of yours that a session names and that was closed
-more than 3 days ago is asked about once in 6 hours, not on every check: the lists bring it
+more than 3 days ago is asked about once in 6 hours, not on every refresh: the lists bring it
 back at once if it is opened again. With a token it is plain HTTPS; a refused or expired token comes back as a sign-in page,
-and the check says so.
+and the refresh says so.
 
 **Slack and Wispr Flow** are searched for a project when it is connected for it (shared or its own)
 and not turned off in its `talk_off`. They are searched once the tracker has said which tickets are open, while
 git and the pull requests are still being read: one search per ticket id, each ticket again at
-most every 10 minutes (`TALK_EVERY`), at most 10 searches per source in a check. Slack's
+most every 10 minutes (`TALK_EVERY`), at most 10 searches per source in a refresh. Slack's
 searches, and the reactions on your own messages, go out at most 5 at a time
 (`SLACK_AT_ONCE`). What they
 found is kept in `slack-<project>.json` and `wispr-<project>.json` in the cache folder between
@@ -128,7 +127,7 @@ or lost is not a change by itself. The rules read one thing from it: your reply.
 
 **What you answered in Slack is answered.** For a Slack message from someone else about one of
 your tickets, in a DM with you or naming you with @, one more search (`from:me in:<the
-conversation>`, at most 5 conversations a check) says what you wrote there since. The first
+conversation>`, at most 5 conversations a refresh) says what you wrote there since. The first
 thing you wrote after it, in that DM or in the message's own thread, is your reply
 (`slack_reply()`); it is kept with the message and shown under it as **You replied**, and a
 reply once found is not asked for again. The rules then take a comment on the ticket by the
@@ -146,14 +145,14 @@ the message's thread, after it; a reply once seen is kept. The asks go to the tr
 mentions (`where: "slack"`), so a ticket not assigned to you is read and judged like one that
 mentions you (O7). One assigned to nobody stays until it has an owner; one someone else has
 leaves once you reply. The searches run at most every 10 minutes and are kept in
-`slack-asks-<project>.json`; when they fail, the check notes it and goes on without them.
+`slack-asks-<project>.json`; when they fail, the refresh notes it and goes on without them.
 
-**When a source cannot be read**, the check names it and saves nothing, rather than judge
-on half the facts. Git is required: without it the check stops. Slack and Wispr Flow are the
-exception: they are not needed to judge a ticket, so the check goes on without them, names them
-under "Could not check", and each ticket keeps what they said at the last check.
+**When a source cannot be read**, the refresh names it and saves nothing, rather than judge
+on half the facts. Git is required: without it the refresh stops. Slack and Wispr Flow are the
+exception: they are not needed to judge a ticket, so the refresh goes on without them, names them
+under "Could not check", and each ticket keeps what they said at the last refresh.
 
-Each check's status, in `watch-<project>.json` in the cache folder, records how long each
+Each refresh's status, in `watch-<project>.json` in the cache folder, records how long each
 source took, under `timings`. On a project with 7 repositories, 5 worktrees and 27 tickets:
 Linear about 5 seconds, git about 7 including the fetch, GitHub about 6, Azure about 1.5,
 all at once: about 8 seconds in all.
@@ -236,15 +235,15 @@ facts; the agent only judges and writes. It never changes a ticket or a pull req
 
 | Path | What starts it | What the agent gets | Tools |
 |---|---|---|---|
-| **Check with agent** | The Check with agent button | Every ticket | None |
-| **Check again with the agent** | Check again, With the agent, on a ticket | That ticket, judged again even if nothing changed; the others as one short line each | None |
+| **Agent refresh** | Refresh with agent, in the menu beside Refresh | Every ticket | None |
+| **One ticket, with the agent** | `tickets watch --project acme --ticket ABC-1 --agent` | That ticket, judged again even if nothing changed; the others as one short line each | None |
 
-When code cannot read a source, the agent is not run: the check stops and names the source.
+When code cannot read a source, the agent is not run: the refresh stops and names the source.
 
 **The brief.** `agent_brief()` builds one page: the rules in `tickets/judge.md`, today's
 date and who you are, then a line per ticket with what Linear says, its latest comments,
 its git rows, its pull requests, the newest Slack messages and meetings that name it when
-those are connected, `before` (what the last check said) and `rule` (what the rules make of
+those are connected, `before` (what the last refresh said) and `rule` (what the rules make of
 it). The agent runs headless in an empty temporary folder, with no tools, no MCP servers, no
 skills and no project instructions (`judge_command()`), and answers with one JSON object:
 each ticket's stage, move, reason, waiting_on, last, next, a short title and a prompt; the
@@ -263,26 +262,26 @@ chips. Then:
   (`waits_for_an_answer()`). A merge settles what was asked before it, a reply in Slack answers
   what it replies to, and `tickets/judge.md` tells the agent both. A card the agent already
   worded as a question goes the same way once your reply is found;
-- the agent's words stay while the ticket does not change. The next check that sees a
+- the agent's words stay while the ticket does not change. The next refresh that sees a
   change, or finds that the rules now answer differently, rewords it by rule.
 
-**The `/tickets` skill** (`skills/tickets/SKILL.md`) runs this same check from inside an
+**The `/tickets` skill** (`skills/tickets/SKILL.md`) runs this same refresh from inside an
 agent's session: `tickets watch`, then `tickets state show --full` for the saved run, from
 which the agent writes the report and renames the sessions. It reads nothing itself, so a
-morning check costs a few thousand tokens for the report. Only when the check cannot read
+morning check costs a few thousand tokens for the report. Only when the refresh cannot read
 a source, and the agent has a tool for it, does the agent gather with its own tools
 (`skills/tickets/GATHER.md`), the old way, which reads hundreds of thousands. `/ticket-check`
 does the same for one ticket with `tickets watch --ticket`, whose answer carries that
 ticket's facts, card, mismatches and history.
 
 **A question about one ticket.** Whatever is typed in the Ask box in a card's details opens a chat
-(`start_ask()`). `prepare()` reads the sources as a check does, saving nothing, and
+(`start_ask()`). `prepare()` reads the sources as a refresh does, saving nothing, and
 `ask_brief()` builds the page: the rules in `tickets/ask.md`, the ticket as `asked_about()`
 tells it (every comment and Slack message that was read, at more length than a judgement
 gets), its card, sub-issues, mismatches and history, then the conversation so far. The agent
-runs as it does for a check, with no tools, and its answer is shown as it is written. The
+runs as it does for a refresh, with no tools, and its answer is shown as it is written. The
 facts are kept five minutes for the follow-ups. When the sources cannot be read, or the
-ticket is closed, what the last check kept of it stands in, and the page says so. The
+ticket is closed, what the last refresh kept of it stands in, and the page says so. The
 conversation is saved per ticket in `asks-<project>.json`.
 
 When the message is a change to the ticket, the agent answers with what it understood as a
@@ -292,7 +291,7 @@ runs that line through Take action (`confirm_ask()`), and what it did is added t
 conversation.
 
 **What each costs.** The board records every agent run's tokens, shown under Usage in
-Settings. Check with agent on a whole project is one model call of about 10,000 tokens; one
+Settings. An agent refresh of a whole project is one model call of about 10,000 tokens; one
 ticket is about 5,000. Rules cost nothing.
 
 ## 6. The board
@@ -302,7 +301,7 @@ every 30 seconds, and at once when a check it started ends.
 
 When the page loads it reads the sessions again, live: which sessions are about each ticket, and
 whether each is running, stopped with a question, or ended its last turn waiting on your
-reply. So a session's state does not wait for a check.
+reply. So a session's state does not wait for a refresh.
 
 | Column | Tickets |
 |---|---|
@@ -311,11 +310,12 @@ reply. So a session's state does not wait for a check.
 | Not started | Move `not_started` |
 | Done recently | Move `done`: closed in the last 3 days |
 
-The header shows when the last check ran, the mismatch count, and **Check now**. A ticket's
+The header shows when the last refresh ran, the mismatch count, and **Refresh** with its menu. A ticket's
 details lead with the last thing that happened, then one line of facts with its links, and
-what Slack and the meetings say behind a count. Under them are the box for an
-instruction or a question to the agent, the new session
-menu with its prompt, and **More**: **Check again** (by rule or with the agent) and snooze.
+what Slack and the meetings say behind a count. Under them is one box: the conversation about the ticket so far, a field for an
+instruction or a question to the agent, two starting questions, Comment, and the new session
+menu with its prompt. **Refresh** and snooze are under the three dots
+beside the card's chevron, open or closed; that menu also opens the chat and the comment box, without opening the card.
 
 ## 7. Settings that change the flow
 
@@ -327,9 +327,9 @@ New session button starts by itself is the project's to choose.
 
 | Key | Default | Effect |
 |---|---|---|
-| `watch` | off | The automatic check |
-| `watch_minutes` | 2 | How often the timer runs a check |
-| `agent`, `model`, `effort` | `claude` | Which agent Check with agent and Check again with the agent use |
+| `watch` | off | The automatic refresh |
+| `watch_minutes` | 2 | How often the timer runs a refresh |
+| `agent`, `model`, `effort` | `claude` | Which agent an agent refresh uses |
 
 Two more change what a project reads, both on its Settings page under **How each source is
 read**:
@@ -344,7 +344,7 @@ read**:
 
 | File | Part |
 |---|---|
-| `tickets/state.py` | The board's server, the timer and local trigger, `auto_check`, Check with agent, saving |
+| `tickets/state.py` | The board's server, the timer and local trigger, `auto_check`, the agent refresh, saving |
 | `tickets/watch.py` | Reading Linear, Azure DevOps, GitHub, Slack and Wispr Flow; the rules (`judge`, `cross_check`, `focus`); the agent's brief and merge |
 | `tickets/gather.py` | Git facts per ticket |
 | `tickets/stage.py` | A ticket's stage from git, shared with the chat-title hook |

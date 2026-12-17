@@ -801,7 +801,7 @@ def main():
         except watch.Unreadable as error:
             print("Not saved: %s" % error, file=sys.stderr)
             return 1
-        print("Saved. The check searches Slack for each open ticket's id with it.")
+        print("Saved. The refresh searches Slack for each open ticket's id with it.")
     elif verb == "connect" and source in named:
         # The browser comes back to the board, so the board has to be running.
         try:

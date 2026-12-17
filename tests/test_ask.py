@@ -52,7 +52,7 @@ class Brief(unittest.TestCase):
 
     def test_a_ticket_that_could_not_be_read_now_is_told_from_the_last_check(self):
         text = brief(None, [{"role": "you", "text": "Where is it?"}])
-        self.assertIn("at the last check (2026-12-17T09:00:00Z), not now", text)
+        self.assertIn("at the last refresh (2026-12-17T09:00:00Z), not now", text)
 
     def test_the_conversation_is_told_in_order(self):
         text = brief({"id": "ABC-1"}, [{"role": "you", "text": "Where is it?"}, {"role": "agent", "text": "In review."},

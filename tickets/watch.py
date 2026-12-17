@@ -2762,7 +2762,7 @@ def gather(project, old):
             sources[tracker] = "read"
             problems += notes
         except Unreadable as error:
-            problems.append("%s: %s. Tickets, statuses and comments are as the last check left them." % (TRACKER_NAMES[tracker], error))
+            problems.append("%s: %s. Tickets, statuses and comments are as the last refresh left them." % (TRACKER_NAMES[tracker], error))
             sources[tracker] = str(error)
             issues, me = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}, None
         for issue in issues.values():
@@ -2813,11 +2813,11 @@ def gather(project, old):
                 sources[key] = "read"
             except Unreadable as error:
                 prs_known = False
-                problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
+                problems.append("%s: %s. Its pull requests are as the last refresh left them." % (label, error))
                 sources[key] = str(error)
             except Exception as error:       # anything else is reported as the source failing, not lost in a thread
                 prs_known = False
-                problems.append("%s: %s. Its pull requests are as the last check left them." % (label, error))
+                problems.append("%s: %s. Its pull requests are as the last refresh left them." % (label, error))
                 sources[key] = str(error)
 
         # None for a source that could not be read: each ticket then keeps what it said at the last check.
@@ -2828,7 +2828,7 @@ def gather(project, old):
                 sources[key] = "read"
             except Exception as error:      # Unreadable, or anything else: it is named, and the check goes on
                 talk[key] = None
-                problems.append("%s: %s. What it says about each ticket is as the last check left it." % (TALKERS[key], error))
+                problems.append("%s: %s. What it says about each ticket is as the last refresh left it." % (TALKERS[key], error))
                 sources[key] = str(error)
     return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "talk": talk, "timings": timings}, problems, sources
 
@@ -3150,12 +3150,12 @@ def ask_brief(project, me, ticket_id, facts, state, could_not_check, talk, today
         # Not read now (closed, or a source is down): what the last check kept of it.
         facts = {key: saved[key] for key in ("title", "linear_status", "comments", "facts", "slack", "meetings") if saved.get(key)}
         facts["id"] = ticket_id
-        facts["read"] = "at the last check (%s), not now" % (state.get("at") or "never")
+        facts["read"] = "at the last refresh (%s), not now" % (state.get("at") or "never")
     kids = [{"id": other_id, **{key: other[key] for key in ("title", "linear_status", "stage", "move", "waiting_on", "last") if other.get(key)}}
             for other_id, other in tickets.items() if other.get("parent") == ticket_id]
     today = today or utc_now()
     dump = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
-    parts = [rules, "", "Today is %s, a %s. The person is %s. Project: %s. The board last checked at %s."
+    parts = [rules, "", "Today is %s, a %s. The person is %s. Project: %s. The board last refreshed at %s."
              % (today.strftime("%Y-%m-%d"), today.strftime("%A"), me or "the assignee", project, state.get("at") or "no time yet"),
              "", "FACTS", "", "ticket: " + dump(facts), "card: " + dump(card)]
     if kids:

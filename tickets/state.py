@@ -679,7 +679,7 @@ def checked(key, value):
         return value
     if key == "watch_minutes":
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 720:
-            raise ValueError("the automatic check runs every 1 to 720 minutes")
+            raise ValueError("the automatic refresh runs every 1 to 720 minutes")
         return int(value)
     if key == "default_chat":
         if value not in [one["id"] for one in STARTERS]:
@@ -879,7 +879,7 @@ def step_for(name, given):
     command = command if isinstance(command, str) else " ".join(command)
     shell = name in ("Bash", "shell")
     if shell and (" gather" in command or "gather.py" in command):
-        return "Checking the project" if "--which" in command else "Collecting git facts"
+        return "Refreshing the project" if "--which" in command else "Collecting git facts"
     if shell and (" state " in command or "state.py" in command):
         return "Saving the run" if " save " in command else "Reading the last run"
     if shell and "gh " in command:
@@ -1198,7 +1198,7 @@ def drive(job, config, command, changes, stdin_text, cwd):
 
 
 def work(project, job):
-    """Check with agent: code reads the sources, and the agent judges and words every ticket."""
+    """Agent refresh: code reads the sources, and the agent judges and words every ticket."""
     config = board_config(project)
     os.makedirs(RUNS, exist_ok=True)
     job["agent"] = config["label"]
@@ -1207,7 +1207,7 @@ def work(project, job):
     why = work_lean(project, job, config)
     if why is not None:
         job.update(status="failed", finished=now(),
-                   error="Could not read everything (%s), so nothing was asked or saved. Fix it in Settings, then press Check with agent again." % why)
+                   error="Could not read everything (%s), so nothing was asked or saved. Fix it in Settings, then press Run the agent refresh again." % why)
 
 
 def prepare(project, recheck=None):
@@ -1277,7 +1277,7 @@ def work_lean(project, job, config, ready=None, only=None):
     job["steps"].append("Saving the run")
     if load(project).get("at") != old.get("at"):
         # An automatic check saved while the agent was thinking. The agent's words are newer in meaning: save them over it.
-        note(job, "output", "An automatic check saved meanwhile; the agent's run is saved over it.")
+        note(job, "output", "An automatic refresh saved meanwhile; the agent's run is saved over it.")
     saved = save(project, merged)
     job["summary"] = short_text(answer.get("summary")) or "Saved %d tickets; the agent judged %d." % (len(merged["tickets"]), judged)
     note(job, "agent", job["summary"])
@@ -1664,7 +1664,7 @@ def ask_facts(project, ticket):
     facts = watch.asked_about(ticket, one, (ready["old"].get("tickets") or {}).get(ticket)) if one else None
     could_not = list(ready["run"].get("could_not_check") or [])
     if not one:
-        could_not.append("%s is not in the open list any more, so only what the last check kept of it is known" % ticket)
+        could_not.append("%s is not in the open list any more, so only what the last refresh kept of it is known" % ticket)
     found = (facts, could_not, ready["facts"].get("me"))
     ASK_FACTS[(project, ticket)] = (time.time(),) + found
     return found
@@ -1806,7 +1806,7 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
         result["error"] = "%s: %s" % (error.__class__.__name__, error)
         return done()
     if ticket and ticket not in (ready["detail"].get("tickets") or {}):
-        result["note"] = "%s is not in the open list any more, so only the check ran" % ticket
+        result["note"] = "%s is not in the open list any more, so only the refresh ran" % ticket
         by_agent = False
     result.update(judge="agent" if by_agent else "rules", sources=ready["sources"], tickets=len(ready["run"]["tickets"]),
                   changed=ready["changed"], timings=ready["facts"].get("timings"))
@@ -1835,10 +1835,10 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
     with JOBS_LOCK:
         job = JOBS.get(project)
         if job and job["status"] == "running":
-            result["agent"] = "an agent check is already running"
+            result["agent"] = "an agent refresh is already running"
             return done()
         job = {"project": project, "status": "running", "started": now(), "finished": None, "auto": True,
-               "steps": ["Checking %s again" % ticket], "calls": 0, "error": None, "log": [],
+               "steps": ["Refreshing %s" % ticket], "calls": 0, "error": None, "log": [],
                "agent": config["label"], "model": config.get("model") or "default", "effort": config.get("effort") or "default"}
         JOBS[project] = job
     try:
@@ -2034,9 +2034,9 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>Ticket board</title>
 
 
 SIGN_INS = {"linear": "Linear", "wispr": "Wispr Flow", "linear-write": "Linear for Take action"}
-SIGNED_IN = {"linear": "The automatic check reads your tickets from now on.",
-             "linear-write": "Take action can change the tickets you ask it to from now on. The check still only reads.",
-             "wispr": "The automatic check looks for your open tickets in your meeting notes from now on."}
+SIGNED_IN = {"linear": "The automatic refresh reads your tickets from now on.",
+             "linear-write": "Take action can change the tickets you ask it to from now on. The refresh still only reads.",
+             "wispr": "The automatic refresh looks for your open tickets in your meeting notes from now on."}
 
 
 def page(title, text):
@@ -2202,6 +2202,7 @@ class Board(BaseHTTPRequestHandler):
                 state["now"] = now()
                 state["starters"] = starters(board_config())
                 state["default_chat"] = default_chat(board_config(project))
+                state["agent"] = board_config(project).get("agent")
                 state["watch"] = watch_summary(project)
                 state["acts"] = acts(project)
                 state["asks"] = asks(project)
@@ -2347,7 +2348,7 @@ def stop(force):
         return {"board": URL, "running": False}
     refreshing = busy()
     if refreshing and not force:
-        return {"error": "an agent check is running for %s; wait for it, or pass --force to end it" % ", ".join(refreshing)}
+        return {"error": "an agent refresh is running for %s; wait for it, or pass --force to end it" % ", ".join(refreshing)}
     import autostart
     kept = autostart.loaded(autostart.BOARD)
     try:

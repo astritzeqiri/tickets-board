@@ -17,7 +17,7 @@ it for people.
 - **Never handle a secret.** Do not ask for, type, store or print a password, token or API
   key. Every sign-in below is done by the person, in their browser or their terminal. Give
   them the command and wait.
-- **The check only reads.** Never comment on or change a ticket or a pull request, and
+- **The refresh only reads.** Never comment on or change a ticket or a pull request, and
   never push or commit in the person's repositories, during setup or the first run.
 - **Do not guess a missing source.** A source that is not connected is skipped and
   reported. Do not reach it another way.
@@ -95,16 +95,16 @@ Ask once, in one message, and skip what they already told you:
 
 1. Which ticket tracker? (**Linear** or **Jira** Cloud; for Jira, its site, such as acme.atlassian.net.)
 2. Where do the pull requests live? (**GitHub**, **Azure DevOps**, both, or neither.)
-3. Which agent should the board's **Check with agent** button run in the background? (Default: the
+3. Which agent should the board's agent refresh run in the background? (Default: the
    agent you are, when it is Claude Code or Codex.)
 
-If their tracker is neither, say plainly that the check will then only have git and the
+If their tracker is neither, say plainly that the refresh will then only have git and the
 pull requests to go on, and ask whether to continue. The tracker is recorded per project in
 step 7 (`--jira <site>` for Jira); a project that names none reads Linear.
 
 ## 5. Connect the sources
 
-The check reads with the board's own connections, not the agent's: Linear needs one press
+The refresh reads with the board's own connections, not the agent's: Linear needs one press
 of **Connect** under Accounts in the board's Settings, on its main page (or `tickets connect linear`, which opens the
 sign-in in the person's browser), Azure DevOps a personal access token with the Code (Read)
 scope, made at `https://dev.azure.com/<organization>/_usersSettings/tokens` (Settings links
@@ -112,7 +112,7 @@ the page) and pasted there (or `tickets connect azure --token`, which asks for i
 GitHub `gh auth login`. Jira needs the person's Atlassian email and an API token they make at
 id.atlassian.com/manage-profile/security/api-tokens, typed by them under Accounts in the
 board's Settings once the project names its site. Those are done in step 9, once the board runs. Connecting the agent
-itself, below, is what lets it read a source the board cannot, and what the full agent check
+itself, below, is what lets it read a source the board cannot, and what the full agent refresh
 uses; it is optional.
 
 For each source the person uses, first check whether it already works. Only when it does
@@ -165,7 +165,7 @@ themselves (or run `tickets connect slack`, which asks for it). Never read or ty
 Write down which sources work now, which need a restart of the agent, and which were
 left out. You need this for the report.
 
-## 6. Choose what the Check with agent button runs
+## 6. Choose what an agent refresh runs
 
 The file is `~/.config/tickets-board/board.json`. The installer created it with a default.
 Replace its whole content with the matching file from `examples/`, then change what the
@@ -176,10 +176,10 @@ person asked for:
 - **Codex**: `examples/board.codex.json`.
 - **Anything else**: `examples/board.custom.json`. Put the agent's own non-interactive
   command line in `command`, with `{prompt}` where the instructions go, and choose the
-  narrowest permission mode it has: the agent check only answers a page of facts, and needs
+  narrowest permission mode it has: the agent refresh only answers a page of facts, and needs
   no tools. If you do not know that agent's non-interactive flags, read its
   help output; do not invent flags. If it has no non-interactive mode, leave the default
-  and say in the report that the Check with agent button will not work, while everything else does.
+  and say in the report that an agent refresh will not work, while everything else does.
 
 The README's table explains every key. Leave a key out to get its default.
 
@@ -187,7 +187,7 @@ If the person starts the Claude desktop app with its own data folder (a `--user-
 option in their shortcut or alias), add that folder as `"claude_app_dirs": ["<folder>"]`
 so the board can find that app's sessions. Ask; do not search their disk for it.
 
-The agent check needs no sources of the agent's own: the board reads the tracker, the pull
+The agent refresh needs no sources of the agent's own: the board reads the tracker, the pull
 requests and git itself and hands the agent one page of facts.
 
 Check:
@@ -211,14 +211,14 @@ Wherever a skill says `tickets`, run `~/tickets-board/bin/tickets`.
 Check: `~/tickets-board/bin/tickets gather --which`, run from that folder, names the
 project.
 
-## 8. Run the first check
+## 8. Run the first refresh
 
 From the same folder, follow [skills/tickets/SKILL.md](skills/tickets/SKILL.md) to the
-end. It runs the check as code, reads the saved run, writes the report and starts the board.
+end. It runs the refresh as code, reads the saved run, writes the report and starts the board.
 
-The check needs the board's connections (step 5's first paragraph). When it says a source
+The refresh needs the board's connections (step 5's first paragraph). When it says a source
 could not be read, start the board (`tickets board`), have the person connect that source
-on its Settings page, and run the check again. The skill offers to read with your own
+on its Settings page, and run the refresh again. The skill offers to read with your own
 tools this once when you have them; that is the slow way, and fine for a first run.
 
 Check:
@@ -238,11 +238,11 @@ Tell the person, briefly:
 - where the code and the settings are (`~/tickets-board`, `~/.config/tickets-board`);
 - which agents got the skills, and that a restart of the agent makes `/tickets` appear;
 - each source: working, needs a sign-in or restart, or left out;
-- what the Check with agent button runs, or that it is not set up;
-- that the board can check by itself (`tickets watch on`): code looks every two minutes and
-  judges each ticket by rule, for free. An agent is asked only by hand, with Check with agent
-  or Check again on a card. Turn the
-  check on only if the person says yes. Also that Linear needs one press of **Connect** under
+- what an agent refresh runs, or that it is not set up;
+- that the board can refresh by itself (`tickets watch on`): code looks every two minutes and
+  judges each ticket by rule, for free. An agent is asked only by hand, with
+  **Refresh with agent** in the menu beside Refresh. Turn the
+  refresh on only if the person says yes. Also that Linear needs one press of **Connect** under
   Accounts in the board's Settings, on its main page (or `tickets connect linear`), and Azure DevOps a personal
   access token with the Code (Read) scope, pasted in Settings (or
   `tickets connect azure --token`, which asks for it). The approval and the token are
@@ -250,7 +250,7 @@ Tell the person, briefly:
 - the board's address, and that `tickets board` starts it again after a reboot. On a Mac,
   offer `tickets autostart on` (the board starts at login, with a menu bar icon), and run
   it only if the person says yes, since it adds two login items;
-- today's focus from the first check; or, if the check could not run, why, and that the
+- today's focus from the first refresh; or, if the refresh could not run, why, and that the
   board stays empty until one does;
 - anything that failed, with the output.
 
@@ -266,9 +266,9 @@ hook needs their yes.
 | `tickets: command not found` | `~/.local/bin` is not on the `PATH`. Use `~/tickets-board/bin/tickets`; the installed skills already carry the full path. |
 | `the board did not start; is port 4777 taken?` | Another program uses the port. Set `TICKETS_BOARD_PORT` to a free port for the `tickets board` command, and give the address it prints. |
 | `/tickets` is unknown to the agent | Restart the agent. If it has no skills folder, tell it to read `skills/tickets/SKILL.md` and follow it. |
-| The board is empty | No check has been saved for that project yet. Run step 8. |
-| Check with agent fails | Open **Log** on the board; the last lines say why. Most often the board could not read a source, which it names, or the program in `board.json` is not found. |
-| A repository's stage is wrong | The check reads deploys from `stg-*` and `prd-*` tags. A repository that deploys by branch needs a `deploy_branches` entry in `projects.json` (see `examples/projects.json`). |
+| The board is empty | No refresh has been saved for that project yet. Run step 8. |
+| An agent refresh fails | Open **Log** on the board; the last lines say why. Most often the board could not read a source, which it names, or the program in `board.json` is not found. |
+| A repository's stage is wrong | The refresh reads deploys from `stg-*` and `prd-*` tags. A repository that deploys by branch needs a `deploy_branches` entry in `projects.json` (see `examples/projects.json`). |
 
 ## Updating later
 
