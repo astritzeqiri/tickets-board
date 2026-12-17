@@ -19,7 +19,9 @@ Do not improvise an install from the README.
 - The skills must stay agent-neutral: name a tool by what it does, and mark anything that
   only one agent has as that agent's only.
 - The check only reads. Nothing here may comment on, change or create a ticket or a pull
-  request, or push or commit in a person's repositories.
+  request, or push or commit in a person's repositories. The one exception is Take action
+  (`tickets/act.py`, `skills/ticket-take-action`): it changes the one ticket a person names,
+  only in the ways they ask, and never a pull request or a repository. Keep it that narrow.
 - Run the tests after a change to how comments are read: `python3 -m unittest discover tests`.
   A new rule for reading comments gets a test there, with made-up names.
 - Try changes against a scratch copy, never the person's real data:

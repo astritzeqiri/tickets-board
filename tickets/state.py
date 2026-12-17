@@ -1342,6 +1342,123 @@ def start_refresh(project):
     return job
 
 
+# ---- Take action: what you type on a ticket's card, done by the agent with the ticket-take-action skill ----
+# The one place the board changes a ticket, and only the ticket whose card it was typed on: the agent may run
+# nothing but `tickets act`, and TICKETS_ACT_ONLY makes that command refuse every other ticket.
+
+ACTS = {}                # (project, ticket) -> the run, kept until the board restarts or the result is closed
+ACTS_LOCK = threading.Lock()
+ACT_SKILL = os.path.join(paths.REPO, "skills", "ticket-take-action", "SKILL.md")
+ACT_PROMPT = """Read {skill} and follow it for ticket {ticket} of the project "{project}". Wherever it says `tickets`, run {bin}.
+
+What the person typed on the ticket's card on the tickets board:
+<request>
+{text}
+</request>
+
+You run headless: nobody can answer you, so never ask a question. When the request is unclear, or a name fits more than one person or status, change nothing and say what was unclear.
+Run each command plainly, with its full path, such as: {bin} act show {ticket} --project {project}
+No cd, &&, pipes or other commands joined to it: anything but the plain form is refused here.
+End with one short line saying what you did, or why you did nothing."""
+ACT_TOOLS = ["Read(%s)" % rule_path(ACT_SKILL), "Bash(%s act:*)" % paths.BIN, "Bash(tickets act:*)"]
+
+
+def act_command(config, prompt):
+    """The agent with nothing it could use but the skill and `tickets act`: no servers, no other settings, no saved chat."""
+    agent = config["agent"]
+    if config.get("command") or agent not in ("claude", "codex"):
+        raise ValueError("Take action runs Claude Code or Codex; set one as the agent in Settings")
+    binary = os.path.expanduser(config.get("binary") or agent)
+    profile = os.path.expanduser(config["profile_dir"]) if config.get("profile_dir") else None
+    if agent == "claude":
+        command = [binary, "-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", "Read,Bash",
+                   "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--no-session-persistence"]
+        if config.get("model"):
+            command += ["--model", config["model"]]
+        if config.get("effort"):
+            command += ["--effort", config["effort"]]
+        return command + ["--allowedTools"] + ACT_TOOLS, {"CLAUDE_CONFIG_DIR": profile} if profile else {}
+    # Codex has no list of allowed commands: the sandbox lets it write only the board's own files, as on Refresh.
+    command = [binary, "exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
+               "-c", "sandbox_workspace_write.network_access=true", "--add-dir", paths.HOME, "-C", paths.HOME]
+    if config.get("model"):
+        command += ["-m", config["model"]]
+    if config.get("effort"):
+        command += ["-c", 'model_reasoning_effort="%s"' % config["effort"]]
+    return command + [prompt], {"CODEX_HOME": profile} if profile else {}
+
+
+def acts(project):
+    """The Take action runs of a project, by ticket, as the board shows them."""
+    with ACTS_LOCK:
+        return {ticket: {key: value for key, value in job.items() if key not in ("log", "_usage", "answer", "pid")}
+                for (name, ticket), job in ACTS.items() if name == project}
+
+
+def run_act(project, ticket, job, config, prompt):
+    try:
+        command, changes = act_command(config, prompt)
+        changes = dict(changes, TICKETS_ACT_ONLY=ticket)
+        ran = drive(job, dict(config, timeout_minutes=min(10, float(config.get("timeout_minutes") or 10))),
+                    command, changes, None, paths.HOME)
+        if job["status"] == "running":
+            code = ran[0] if ran else 1
+            last = [line.strip() for line in (job.get("answer") or "").strip().splitlines() if line.strip()]
+            job["summary"] = last[-1][:400] if last else None
+            refused = job.get("refused") or []
+            if code == 0 and not job.get("error"):
+                job.update(status="done", finished=now())
+            else:
+                job.update(status="failed", finished=now(),
+                           error=job.get("error") or (job["summary"] or "%s stopped with code %s." % (config["label"], code)))
+            if refused:
+                job["error"] = (job.get("error") or "") + (" " if job.get("error") else "") + "Refused here: " + "; ".join(refused)[:300]
+    except ValueError as error:
+        job.update(status="failed", error=str(error), finished=now())
+    finally:
+        if job["status"] == "running":
+            job.update(status="failed", error="The run stopped unexpectedly.", finished=now())
+        record_usage(project, dict(job, mode="act"))
+        log(project, now(), ticket, "take action: %s (%s)" % (job["text"][:120], job["status"]))
+        try:
+            check_now(project, ticket)     # so the card shows what changed without waiting for the next check
+        except ValueError:
+            pass
+
+
+def start_act(project, ticket, text):
+    check_name(project)
+    if not isinstance(ticket, str) or not TICKET.match(ticket):
+        raise ValueError("a ticket looks like ABC-1")
+    ticket = ticket.upper()
+    text = " ".join(text.split()) if isinstance(text, str) else ""
+    if not text:
+        raise ValueError("say what to do with the ticket")
+    if len(text) > 1000:
+        raise ValueError("keep it under 1000 characters")
+    config = board_config(project)
+    act_command(config, "")       # says now, not after the run, when the agent cannot do this
+    prompt = ACT_PROMPT.format(skill=ACT_SKILL, ticket=ticket, project=project, bin=paths.BIN, text=text.replace("</request>", ""))
+    with ACTS_LOCK:
+        job = ACTS.get((project, ticket))
+        if job and job["status"] == "running":
+            raise ValueError("an action on %s is still running" % ticket)
+        job = {"project": project, "ticket": ticket, "text": text, "status": "running", "started": now(), "finished": None,
+               "steps": [], "calls": 0, "error": None, "summary": None, "log": [], "agent": config["label"],
+               "model": config.get("model") or "default"}
+        ACTS[(project, ticket)] = job
+    threading.Thread(target=run_act, args=(project, ticket, job, config, prompt), daemon=True).start()
+    return acts(project)
+
+
+def close_act(project, ticket):
+    with ACTS_LOCK:
+        job = ACTS.get((project, ticket))
+        if job and job["status"] != "running":
+            del ACTS[(project, ticket)]
+    return acts(project)
+
+
 # ---- The automatic check: code sees what changed, and the agent is asked only then (watch.py) ----
 
 WATCHING = {}            # project -> the ticket being rechecked, or None for a whole check
@@ -1804,6 +1921,7 @@ class Board(BaseHTTPRequestHandler):
                 state["now"] = now()
                 state["starters"] = starters(board_config())
                 state["watch"] = watch_summary(project)
+                state["acts"] = acts(project)
                 entry = project_entry(project)
                 state["tracker"] = {"kind": tracker(entry), "site": (entry.get("jira") or {}).get("site")}
                 return self.send(200, state)
@@ -1852,7 +1970,7 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/connect", "/api/disconnect", "/api/watch/run"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -1882,6 +2000,12 @@ class Board(BaseHTTPRequestHandler):
                     return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/refresh":
                 return self.send(200, start_refresh(body.get("project")))
+            if path == "/api/act":
+                if not isinstance(body, dict):
+                    raise ValueError("send an object")
+                if body.get("close"):
+                    return self.send(200, close_act(check_name(body.get("project")), str(body.get("ticket") or "").upper()))
+                return self.send(200, start_act(body.get("project"), body.get("ticket"), body.get("text")))
             if path == "/api/watch/run":
                 return self.send(200, check_now(body.get("project"), body.get("ticket"), body.get("agent") is True))
             if path == "/api/refresh/cancel":

@@ -6,6 +6,7 @@
   tickets gather --add NAME --root PATH ...   save a project
   tickets state show|save|dismiss|restore|snooze|wake --project NAME ...
   tickets chats [--project NAME]              the chats about each ticket, from every agent's saved sessions
+  tickets act show|do ID ...                  read one ticket, or change it when asked (the ticket-take-action skill)
   tickets board                               start the board if needed, print its address
   tickets stop                                stop the board
   tickets serve                               run the board in this terminal
@@ -76,6 +77,8 @@ def main():
         script = [os.path.join(CODE, "state.py")] + rest
     elif name == "chats":
         script = [os.path.join(CODE, "chats.py")] + rest
+    elif name == "act":
+        script = [os.path.join(CODE, "act.py")] + rest
     elif name == "board":
         script = [os.path.join(CODE, "state.py"), "serve", "--ensure"]
     elif name == "serve":

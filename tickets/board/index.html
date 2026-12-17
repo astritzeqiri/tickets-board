@@ -339,6 +339,20 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .col.mine .item:not(.sub) .more { margin-left: 34px; }
 .flag { display: flex; gap: 10px; align-items: baseline; color: var(--warn); }
 /* A warning keeps two lines before it is cut, so its point survives in a narrow column. */
+/* Take action: what you typed on a card, while the agent does it and after. */
+.actline { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 12.5px; line-height: 1.4; min-width: 0; color: var(--dim); }
+.actline .spin { width: 10px; height: 10px; border-width: 1.5px; flex: none; margin-top: 4px; }
+.actline .pip { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; margin-top: 6px; }
+.actline .grow { min-width: 0; overflow-wrap: anywhere; }
+.actline b { font-weight: 600; }
+.actline.is-running { color: var(--accent); }
+.actline.is-done { color: var(--good); }
+.actline.is-failed { color: var(--warn); }
+.actline .asked { color: var(--text); }
+.actline button { margin-left: auto; flex: none; }
+.takeact { display: flex; gap: 6px; margin-top: 10px; }
+.takeact input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; caret-color: var(--accent); }
+.takeact input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .flagline { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; color: var(--warn); font-size: 12.5px; line-height: 1.4; min-width: 0; }
 .flagline .ico { margin-top: 2px; }
 .flagline span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
@@ -935,6 +949,34 @@ function Chat({ chat, primary, compact, now }) {
     <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label long">Resume in ${name}</span><span class="label short">Resume</span>` : chat.title}</button>`);
 }
 
+// Take action: what you typed on a card, as it runs and after: what the agent did, or why it did nothing.
+function ActLine({ run, onClose }) {
+  if (!run) return null;
+  const text = run.status === "running" ? html`<b>Doing</b> <span class="asked">${run.text}</span>…`
+    : run.status === "done" ? html`<b>Done:</b> <span class="asked">${run.summary || run.text}</span>`
+    : html`<b>Not done:</b> <span class="asked">${run.error || run.summary || "the agent stopped"}</span>`;
+  return html`<div class=${"actline is-" + run.status} role="status" title=${"You asked: " + run.text + (run.finished ? "\n" + when(run.finished) : "")} onClick=${stop}>
+    ${run.status === "running" ? html`<span class="spin"></span>` : html`<span class="pip"></span>`}<span class="grow">${text}</span>
+    ${run.status !== "running" && onClose && html`<button class="small plain" onClick=${onClose}>Close</button>`}
+  </div>`;
+}
+// The box in a card's details: say what to do with the ticket, and the agent does it in the background.
+function TakeAction({ id, run, onAct }) {
+  const [text, setText] = useState("");
+  const busy = run && run.status === "running";
+  const send = async (event) => {
+    event.preventDefault();
+    if (!text.trim() || busy) return;
+    if (await onAct(id, text.trim())) setText("");
+  };
+  return html`<form class="takeact" onSubmit=${send} onClick=${stop}>
+    <input value=${text} onInput=${(event) => setText(event.target.value)} maxLength="1000" disabled=${busy}
+      placeholder=${busy ? "Working on your last request…" : "What to do: mark done, assign to Dana, comment…"}
+      aria-label=${"What to do with " + id} title="The agent changes this ticket in the tracker, or hides or snoozes it on the board. A name it cannot place changes nothing. (a)" />
+    <button class="small" type="submit" disabled=${busy || !text.trim()}>Do it</button>
+  </form>`;
+}
+
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
 // yours), and one quiet line of facts. Everything else waits behind a click.
 // What a sub-issue is doing, in a word, for the list in a compact row's details.
@@ -959,7 +1001,7 @@ const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.t
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, onAct, closeAct }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -1053,6 +1095,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
         ${!sub && !compact && action && next && !alert && html`<div class="next"><${Reason} ticket=${ticket} />${next}</div>`}
         ${!sub && !compact && waiting && html`<div class=${"next wait" + (stale ? " stale" : "")} title=${stale ? "More than two working days" : null}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />Waiting on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div>`}
         ${!sub && !compact && facts}
+        <${ActLine} run=${actRun} onClose=${closeAct && (() => closeAct(id))} />
         ${sub && html`<div class="subline"><${Link} url=${ticket.url} cls="id">${id}<//><span class="title">${ticket.title}</span>${notMine}${ticket.move === "theirs" && html`<${Reason} ticket=${ticket} />`}<${State} chat=${live} now=${now} short idle=${working} /><${Flag} flags=${flags} /></div>`}
       </div>
       <div class="do">
@@ -1088,6 +1131,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
           ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
         </div><//>`}
       </div>
+      ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} />`}
       <div class="acts">
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
         ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
@@ -1164,7 +1208,7 @@ const Row = ({ label, mark, children, at, now, what }) => html`<div class="row">
   <div class="label">${mark && html`<${Mark} kind=${mark} plain />`}${label}<${Stamp} at=${at} now=${now} what=${what} /></div>
   <div class="value">${children}</div>${at ? html`<${Stamp} at=${at} now=${now} what=${what} />` : html`<span class="stamp"></span>`}</div>`;
 
-function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed }) {
+function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct }) {
   const [showDone, setShowDone] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
   const { repo } = React.useContext(Filter);
@@ -1174,7 +1218,9 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   // A mention or Slack ask you dismissed: the ticket leaves at once, unless a chat or work of yours keeps it.
   const dismissedMention = (id) => tickets[id].by_mention && tickets[id].mention_key && (state.decisions.dismissed || {})[tickets[id].mention_key]
     && !tickets[id].by_chat && !tickets[id].branch && !(tickets[id].links || []).length;
-  const asleep = new Set([...snoozed.map(([id]) => id), ...Object.keys(tickets).filter(dismissedMention)]);
+  // A ticket you asked Take action to ignore is dismissed by its id: it leaves the board until you bring it back.
+  const ignored = (id) => !!(state.decisions.dismissed || {})[id];
+  const asleep = new Set([...snoozed.map(([id]) => id), ...Object.keys(tickets).filter(dismissedMention), ...Object.keys(tickets).filter(ignored)]);
   // A ticket is being worked on when a chat about it is at work or waits for you. A chat that only shares the
   // ticket's branch may be about something else, so it does not count.
   const about = (id) => (tickets[id].move === "done" ? [] : (tickets[id].chats || []).filter((chat) => chat.by !== "branch" && !chat.archived));
@@ -1296,14 +1342,15 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (key === "owner") return { verb, on: what, links: own };
     return { verb, on: what, links: named.length ? named : byPr.length ? byPr : own };
   };
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} onAct=${onAct} closeAct=${closeAct} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   // Mentions and Slack asks you dismissed in the last 30 days, newest first, to bring one back after a mistake. One
   // that a newer mention or ask has brought back since is left out: its card is on the board again.
   const monthAgo = new Date(Date.parse(state.now) - 30 * 86400000).toISOString();
   const dismissedMentions = Object.entries(state.decisions.dismissed || {})
-    .map(([key, one]) => [key, one, (/^mention:([^:]+):/.exec(key) || [])[1]])
-    .filter(([key, one, id]) => id && (one.at || "") > monthAgo && (!tickets[id] || tickets[id].mention_key === key))
+    .map(([key, one]) => [key, one, (/^mention:([^:]+):/.exec(key) || [])[1] || (/^[A-Z][A-Z0-9]*-\d+$/.test(key) ? key : undefined)])
+    // A whole ticket you ignored stays listed however old, as nothing else brings it back.
+    .filter(([key, one, id]) => id && (key === id || ((one.at || "") > monthAgo && (!tickets[id] || tickets[id].mention_key === key))))
     .sort((a, b) => ((b[1].at || "") > (a[1].at || "") ? 1 : -1));
   const bringBack = async (key) => { await decide("restore", key); if (checkNow) checkNow(); };
   const doneRows = groups.done.map((id) => html`<${DoneRow} key=${id} id=${id} ticket=${tickets[id]} moved=${moved[id]} onSeen=${() => seen(id)}>
@@ -2419,6 +2466,13 @@ function App() {
         const go = row.querySelector(":scope > .top > .do .start, :scope > .top > .do button.small") || (card && card.querySelector(".call"));
         if (go) { event.preventDefault(); go.click(); }
       }
+      if (row && event.key === "a") {
+        // a: the Take action box in the row's details, opened first when they are closed.
+        event.preventDefault();
+        const box = () => row.querySelector(":scope > .more .takeact input");
+        if (!box()) { const chev = row.querySelector(":scope > .top .chev"); if (chev) chev.click(); }
+        setTimeout(() => { if (box()) box().focus(); }, 0);
+      }
       if (row && event.key === "s" && row.dataset.snooze && decideRef.current) decideRef.current("snooze", row.dataset.id, daysOn(1));
       if (row && event.key === "x" && row.dataset.mention && decideRef.current) decideRef.current("dismiss", row.dataset.mention, undefined, row.dataset.title);
       if (event.key === "j" || event.key === "k") {
@@ -2493,6 +2547,23 @@ function App() {
     return () => clearInterval(timer);
   }, [checking, project]);
   useEffect(() => { setChecking(null); setState(null); }, [project]);
+
+  // Take action: the agent does what was typed on a card in the background; the board looks again every 2 seconds until it ends.
+  const takeAction = async (ticket, text) => {
+    setError("");
+    try { const acts = await api("/api/act", { project, ticket, text }); setState((now) => (now ? { ...now, acts } : now)); return true; }
+    catch (problem) { setError(String(problem.message || problem)); return false; }
+  };
+  const closeAct = async (ticket) => {
+    try { const acts = await api("/api/act", { project, ticket, close: true }); setState((now) => (now ? { ...now, acts } : now)); }
+    catch (problem) { setError(String(problem.message || problem)); }
+  };
+  const acting = !!(state && Object.values(state.acts || {}).some((run) => run.status === "running"));
+  useEffect(() => {
+    if (!acting) return undefined;
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+    return () => clearInterval(timer);
+  }, [acting, refresh]);
 
   // Dismiss, hide and snooze act at once and offer Undo for a few seconds. Only "Until a date…" asks, for the date.
   const [pending, setPending] = useState(null);
@@ -2596,6 +2667,7 @@ function App() {
         <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next and previous ticket</span>
         <span><kbd>Enter</kbd></span><span>Open or close the ticket's details</span>
         <span><kbd>c</kbd></span><span>Open the ticket's chat, or the New chat menu</span>
+        <span><kbd>a</kbd></span><span>Tell the agent what to do with the ticket (Take action)</span>
         <span><kbd>s</kbd></span><span>Snooze the ticket for a day</span>
         <span><kbd>x</kbd></span><span>Dismiss the ticket's mention</span>
         <span><kbd>r</kbd></span><span>Refresh with the agent (asks first; uses tokens)</span>
@@ -2631,7 +2703,7 @@ function App() {
       </div>`}
       ${state && !never && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} many=${many} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
-        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} />`}
+        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} onAct=${takeAction} closeAct=${closeAct} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
     <//>
     <//>

@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""tickets act: read one ticket, or change it, in the tracker its project reads (Linear or Jira).
+
+  tickets act show ABC-1 [--project NAME]
+      the ticket's title, status, assignee and priority, and what each can be set to
+
+  tickets act do ABC-1 [--project NAME] [--status NAME] [--assignee NAME|me|none]
+                       [--priority urgent|high|medium|low|none] [--comment TEXT]
+                       [--ignore] [--snooze YYYY-MM-DD]
+      change it, and print what changed. --ignore and --snooze change only the board.
+
+This is the one part of the repository that writes to a ticket, and only when a person asked: the
+ticket-take-action skill calls it, and the board runs that skill when someone types what to do on a
+ticket's card. With TICKETS_ACT_ONLY set, it refuses every ticket but that one.
+
+A name that fits more than one person or status, or none, changes nothing: the answer lists the
+choices instead, so the agent can say which were meant rather than guess.
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths  # noqa: E402
+import watch  # noqa: E402
+
+TICKET = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
+PRIORITIES = ["none", "urgent", "high", "medium", "low"]   # Linear's numbers are the index
+LINEAR = "https://api.linear.app/graphql"
+
+
+class Refused(Exception):
+    """A change that was not made, and why. `choices` lists what could have been meant."""
+
+    def __init__(self, text, choices=None):
+        Exception.__init__(self, text)
+        self.choices = choices or []
+
+
+def projects():
+    with open(paths.projects_file()) as handle:
+        return json.load(handle).get("projects", {})
+
+
+def project_for(ticket, wanted=None):
+    """The project named, else the one whose ticket prefixes hold this ticket's."""
+    listed = projects()
+    if wanted:
+        if wanted not in listed:
+            raise Refused("there is no project called %s" % wanted)
+        return watch.load_project(wanted)
+    prefix = ticket.split("-")[0].upper()
+    found = [name for name, one in listed.items() if prefix in [p.upper() for p in one.get("ticket_prefixes") or []]]
+    if len(found) != 1:
+        raise Refused("no project lists the prefix %s; pass --project" % prefix if not found
+                      else "several projects list the prefix %s; pass --project" % prefix, sorted(found))
+    return watch.load_project(found[0])
+
+
+def pick(wanted, options, what):
+    """The one option `wanted` names: an exact match (case ignored), else the only one it starts or is part of."""
+    text = (wanted or "").strip().lower()
+    if not text:
+        raise Refused("say which %s" % what, options)
+    exact = [one for one in options if one.lower() == text]
+    if len(exact) == 1:
+        return exact[0]
+    near = [one for one in options if one.lower().startswith(text)] or [one for one in options if text in one.lower()]
+    if len(near) == 1:
+        return near[0]
+    if not near:
+        raise Refused("no %s is called %r" % (what, wanted), options)
+    raise Refused("%r fits more than one %s" % (wanted, what), near)
+
+
+def send(url, headers, body=None, method=None):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(url, data=data, method=method or ("POST" if data else "GET"),
+                                     headers=dict({"Content-Type": "application/json", "Accept": "application/json",
+                                                   "User-Agent": "tickets-board"}, **headers))
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            text = response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        detail = error.read(300).decode("utf-8", "replace").strip().replace("\n", " ")
+        raise Refused("the tracker answered %d %s" % (error.code, detail[:200]))
+    except (urllib.error.URLError, OSError) as error:
+        raise Refused("the tracker could not be reached (%s)" % getattr(error, "reason", error))
+    return json.loads(text) if text.strip() else {}
+
+
+# ---- Linear, with an API key ----
+
+class LinearKey:
+    def __init__(self, key):
+        self.key = key
+
+    def ask(self, query, variables=None):
+        answer = send(LINEAR, {"Authorization": self.key}, {"query": query, "variables": variables or {}})
+        if answer.get("errors"):
+            raise Refused("Linear refused: %s" % str(answer["errors"][0].get("message"))[:200])
+        return answer.get("data") or {}
+
+    def issue(self, ticket):
+        data = self.ask("""query($id: String!) { issue(id: $id) {
+          id identifier title url priority state { name } assignee { name displayName }
+          team { id states { nodes { id name type } } members(first: 250) { nodes { id name displayName active } } } } }""",
+                        {"id": ticket})
+        issue = data.get("issue")
+        if not issue:
+            raise Refused("Linear has no ticket %s" % ticket)
+        return issue
+
+    def people(self, issue):
+        return [one for one in issue["team"]["members"]["nodes"] if one.get("active", True)]
+
+    def show(self, ticket):
+        issue = self.issue(ticket)
+        return {"id": issue["identifier"], "title": issue["title"], "url": issue["url"], "tracker": "Linear",
+                "status": issue["state"]["name"], "assignee": (issue.get("assignee") or {}).get("name"),
+                "priority": PRIORITIES[issue.get("priority") or 0],
+                "statuses": [one["name"] for one in issue["team"]["states"]["nodes"]],
+                "people": sorted(one["name"] for one in self.people(issue)), "priorities": PRIORITIES}
+
+    def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
+        issue = self.issue(ticket)
+        change, done = {}, []
+        if status:
+            states = {one["name"]: one["id"] for one in issue["team"]["states"]["nodes"]}
+            name = pick(status, list(states), "status")
+            change["stateId"] = states[name]
+            done.append("status: %s → %s" % (issue["state"]["name"], name))
+        if assignee:
+            before = (issue.get("assignee") or {}).get("name") or "nobody"
+            if assignee.lower() in ("none", "nobody", "unassigned"):
+                change["assigneeId"] = None
+                done.append("assignee: %s → nobody" % before)
+            else:
+                if assignee.lower() == "me":
+                    me = self.ask("query { viewer { id name } }")["viewer"]
+                    person = {"id": me["id"], "name": me["name"]}
+                else:
+                    people = self.people(issue)
+                    names = {}
+                    for one in people:
+                        names.setdefault(one["name"], one)
+                        if one.get("displayName"):
+                            names.setdefault(one["displayName"], one)
+                    person = names[pick(assignee, sorted(names), "person on the team")]
+                change["assigneeId"] = person["id"]
+                done.append("assignee: %s → %s" % (before, person["name"]))
+        if priority:
+            name = pick(priority, PRIORITIES, "priority")
+            change["priority"] = PRIORITIES.index(name)
+            done.append("priority: %s → %s" % (PRIORITIES[issue.get("priority") or 0], name))
+        if change:
+            got = self.ask("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }",
+                           {"id": issue["id"], "input": change})
+            if not (got.get("issueUpdate") or {}).get("success"):
+                raise Refused("Linear did not save the change")
+        if comment:
+            got = self.ask("mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }",
+                           {"input": {"issueId": issue["id"], "body": comment}})
+            if not (got.get("commentCreate") or {}).get("success"):
+                raise Refused("Linear did not save the comment" + (" (the other changes were saved)" if change else ""))
+            done.append("commented")
+        return {"id": issue["identifier"], "url": issue["url"], "done": done}
+
+
+# ---- Linear, through its MCP server (signed in with tickets connect linear) ----
+
+class LinearMcp:
+    def __init__(self):
+        import mcp
+        self.server = mcp.linear()
+
+    def call(self, tool, arguments):
+        import mcp
+        try:
+            return self.server.call(tool, arguments)
+        except mcp.Failed as error:
+            raise Refused("Linear: %s" % error)
+
+    def issue(self, ticket):
+        issue = self.call("get_issue", {"id": ticket})
+        if not isinstance(issue, dict) or not issue.get("id"):
+            raise Refused("Linear has no ticket %s" % ticket)
+        return issue
+
+    def statuses(self, issue):
+        team = issue.get("team") or issue.get("teamId")
+        team = team.get("name") if isinstance(team, dict) else team
+        got = self.call("list_issue_statuses", {"team": team}) if team else []
+        got = got.get("statuses") if isinstance(got, dict) else got
+        return [one.get("name") for one in got or [] if isinstance(one, dict) and one.get("name")]
+
+    def show(self, ticket):
+        issue = self.issue(ticket)
+        status = issue.get("status") or issue.get("state")
+        assignee = issue.get("assignee")
+        priority = issue.get("priority")
+        return {"id": issue.get("identifier") or ticket, "title": issue.get("title"), "url": issue.get("url"), "tracker": "Linear",
+                "status": status.get("name") if isinstance(status, dict) else status,
+                "assignee": assignee.get("name") if isinstance(assignee, dict) else assignee,
+                "priority": (priority.get("name") if isinstance(priority, dict) else priority),
+                "statuses": self.statuses(issue), "priorities": PRIORITIES,
+                "people": "Linear matches the name you give; there is no list here"}
+
+    def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
+        issue = self.issue(ticket)
+        change, done = {"id": ticket}, []
+        if status:
+            options = self.statuses(issue)
+            name = pick(status, options, "status") if options else status
+            change["state"] = name
+            done.append("status → %s" % name)
+        if assignee:
+            change["assignee"] = None if assignee.lower() in ("none", "nobody", "unassigned") else assignee
+            done.append("assignee → %s" % (change["assignee"] or "nobody"))
+        if priority:
+            name = pick(priority, PRIORITIES, "priority")
+            change["priority"] = PRIORITIES.index(name)
+            done.append("priority → %s" % name)
+        if len(change) > 1:
+            self.call("save_issue", change)
+        if comment:
+            self.call("save_comment", {"issueId": ticket, "body": comment})
+            done.append("commented")
+        return {"id": ticket, "url": issue.get("url"), "done": done}
+
+
+# ---- Jira ----
+
+class Jira:
+    def __init__(self, project):
+        self.site = watch.jira_site((project.get("jira") or {}).get("site"))
+        login = watch.jira_login(self.site, project["name"]) if self.site else None
+        if not login:
+            raise Refused("Jira is not connected for %s: connect it in Settings" % project["name"])
+        self.base = watch.jira_base(self.site)
+        self.auth = {"Authorization": "Basic " + base64.b64encode(("%s:%s" % login).encode()).decode()}
+
+    def ask(self, path, body=None, method=None):
+        return send(self.base + path, self.auth, body, method)
+
+    def issue(self, ticket):
+        return self.ask("/rest/api/3/issue/%s?fields=summary,status,assignee,priority" % ticket)
+
+    def people(self, ticket):
+        got = self.ask("/rest/api/3/user/assignable/search?issueKey=%s&maxResults=200" % ticket)
+        return [one for one in got if isinstance(one, dict) and one.get("active", True)]
+
+    def show(self, ticket):
+        issue = self.issue(ticket)
+        fields = issue.get("fields") or {}
+        moves = self.ask("/rest/api/3/issue/%s/transitions" % ticket).get("transitions") or []
+        return {"id": issue["key"], "title": fields.get("summary"), "url": "https://%s/browse/%s" % (self.site, issue["key"]),
+                "tracker": "Jira", "status": (fields.get("status") or {}).get("name"),
+                "assignee": (fields.get("assignee") or {}).get("displayName"),
+                "priority": (fields.get("priority") or {}).get("name"),
+                "statuses": sorted({(one.get("to") or {}).get("name") or one.get("name") for one in moves}),
+                "people": sorted(one.get("displayName") for one in self.people(ticket)),
+                "priorities": [one.get("name") for one in self.ask("/rest/api/3/priority")]}
+
+    def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
+        # Every name is settled before anything is sent, so a name that fits nobody changes nothing.
+        issue = self.issue(ticket)
+        fields = issue.get("fields") or {}
+        steps, done = [], []
+        if status:
+            moves = self.ask("/rest/api/3/issue/%s/transitions" % ticket).get("transitions") or []
+            by_name = {}
+            for one in moves:
+                by_name.setdefault((one.get("to") or {}).get("name") or one.get("name"), one["id"])
+            name = pick(status, sorted(by_name), "status this ticket can move to")
+            steps.append(("/rest/api/3/issue/%s/transitions" % ticket, {"transition": {"id": by_name[name]}}, None))
+            done.append("status: %s → %s" % ((fields.get("status") or {}).get("name"), name))
+        if assignee:
+            before = (fields.get("assignee") or {}).get("displayName") or "nobody"
+            if assignee.lower() in ("none", "nobody", "unassigned"):
+                account, name = None, "nobody"
+            elif assignee.lower() == "me":
+                me = self.ask("/rest/api/3/myself")
+                account, name = me["accountId"], me.get("displayName")
+            else:
+                people = {one["displayName"]: one["accountId"] for one in self.people(ticket)}
+                name = pick(assignee, sorted(people), "person who can take this ticket")
+                account = people[name]
+            steps.append(("/rest/api/3/issue/%s/assignee" % ticket, {"accountId": account}, "PUT"))
+            done.append("assignee: %s → %s" % (before, name))
+        if priority:
+            names = [one.get("name") for one in self.ask("/rest/api/3/priority")]
+            name = pick(priority, names, "priority")
+            steps.append(("/rest/api/3/issue/%s" % ticket, {"fields": {"priority": {"name": name}}}, "PUT"))
+            done.append("priority: %s → %s" % ((fields.get("priority") or {}).get("name"), name))
+        if comment:
+            paragraphs = [{"type": "paragraph", "content": [{"type": "text", "text": part}]}
+                          for part in comment.split("\n\n") if part.strip()]
+            steps.append(("/rest/api/3/issue/%s/comment" % ticket, {"body": {"type": "doc", "version": 1, "content": paragraphs}}, None))
+            done.append("commented")
+        for number, (path, body, method) in enumerate(steps):
+            try:
+                self.ask(path, body, method)
+            except Refused as error:
+                raise Refused("%s%s" % (error, " (made before it: %s)" % "; ".join(done[:number]) if number else ""))
+        return {"id": issue["key"], "url": "https://%s/browse/%s" % (self.site, issue["key"]), "done": done}
+
+
+def tracker_for(project):
+    if project.get("tracker") == "jira":
+        return Jira(project)
+    key = watch.linear_key(project["name"])
+    if key:
+        return LinearKey(key)
+    if watch.linear_connected():
+        return LinearMcp()
+    raise Refused("Linear is not connected: press Connect in Settings, or run `tickets connect linear`")
+
+
+def board_only(project, ticket, ignore, snooze):
+    """--ignore and --snooze: the board's own decisions, as its Dismiss and Snooze buttons make them."""
+    import state
+    done = []
+    if ignore:
+        state.decide(project["name"], "dismiss", ticket, note="ignored with Take action")
+        done.append("ignored on the board")
+    if snooze:
+        state.decide(project["name"], "snooze", ticket, until=snooze)
+        done.append("snoozed on the board until %s" % snooze)
+    return done
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="tickets act", description="Read or change one ticket.")
+    parser.add_argument("what", choices=["show", "do"])
+    parser.add_argument("ticket")
+    parser.add_argument("--project")
+    parser.add_argument("--status")
+    parser.add_argument("--assignee")
+    parser.add_argument("--priority")
+    parser.add_argument("--comment")
+    parser.add_argument("--ignore", action="store_true")
+    parser.add_argument("--snooze")
+    args = parser.parse_args(argv)
+    ticket = args.ticket.upper()
+    try:
+        if not TICKET.match(ticket):
+            raise Refused("a ticket looks like ABC-1")
+        only = (os.environ.get("TICKETS_ACT_ONLY") or "").upper()
+        if only and ticket != only:
+            raise Refused("this run may act only on %s" % only)
+        if args.snooze and not re.match(r"^\d{4}-\d{2}-\d{2}$", args.snooze):
+            raise Refused("--snooze takes a date, YYYY-MM-DD")
+        project = project_for(ticket, args.project)
+        if args.what == "show":
+            answer = tracker_for(project).show(ticket)
+            answer["project"] = project["name"]
+        else:
+            changes = [args.status, args.assignee, args.priority, args.comment]
+            if not any(changes) and not args.ignore and not args.snooze:
+                raise Refused("nothing to do: give --status, --assignee, --priority, --comment, --ignore or --snooze")
+            answer = {"id": ticket, "done": []}
+            if any(changes):
+                answer = tracker_for(project).do(ticket, args.status, args.assignee, args.priority, args.comment)
+            answer["done"] += board_only(project, ticket, args.ignore, args.snooze)
+            answer["project"] = project["name"]
+        print(json.dumps(answer, ensure_ascii=False, indent=1))
+        return 0
+    except Refused as error:
+        print(json.dumps({"refused": str(error), "choices": error.choices[:60]}, ensure_ascii=False, indent=1))
+        return 1
+    except (OSError, ValueError, KeyError) as error:
+        print(json.dumps({"refused": "could not read the settings: %s" % error}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

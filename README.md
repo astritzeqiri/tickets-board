@@ -14,6 +14,8 @@ itself every few minutes. The result is saved on your machine and shown on the b
   a pull request with no reviewer, a branch that was never pushed)
 
 The check only reads. It never comments, changes a ticket or a pull request, pushes or commits.
+The one thing that writes is **Take action**: you type what to do on a ticket's card, and it
+changes that ticket and nothing else (see [Take action](#take-action)).
 
 ## Set it up with your agent
 
@@ -56,8 +58,8 @@ into a chat. When the board cannot read a source, the agent's own connectors can
    ~/tickets-board/install.py
    ```
 
-   The installer finds the agents on the machine and writes three skills (`tickets`,
-   `tickets-setup` and `ticket-check`) into each one's skills folder. It also links the `tickets` command into
+   The installer finds the agents on the machine and writes four skills (`tickets`,
+   `tickets-setup`, `ticket-check` and `ticket-take-action`) into each one's skills folder. It also links the `tickets` command into
    `~/.local/bin` and creates the settings folder `~/.config/tickets-board`. It changes no
    agent's own settings. `--agent codex` limits it to the agents you name, and
    `--skills-dir PATH` adds any other folder an agent reads skills from.
@@ -393,6 +395,27 @@ the facts. When the agent fails on a set of changes, it is tried on the same set
 after half an hour, not on every check.
 
 It only reads. It never changes a ticket or a pull request.
+
+## Take action
+
+Open a card's details (or press `a` on its row), type what to do, and press **Do it**:
+"mark it done", "assign it to Marko", "high priority and tell them it blocks the release",
+"ignore it", "snooze it until Monday". The board's agent does it in the background with the
+`ticket-take-action` skill. The card says *Doing…* while it runs, then what changed, or
+why nothing did. You never open a chat.
+
+It can set the status, the assignee and the priority, comment, and, on the board only,
+ignore the ticket (it moves under **Dismissed**, where **Bring back** returns it) or snooze it.
+It does nothing else: no descriptions, labels, links, deletions, pull requests or git.
+
+**What the run may do.** With Claude Code the agent may read the skill and run
+`tickets act` on that one ticket, and nothing more: no MCP servers, no other commands,
+no saved chat. `tickets act` refuses every other ticket. It reads and writes the tracker
+with the sign-in the board already uses: the Linear API key or Linear connection, or the
+Jira token. A name that fits more than one person or status, or none, changes nothing:
+the card lists the choices. With Codex it runs in the `workspace-write` sandbox, as Refresh does.
+
+In any chat, `/ticket-take-action ABC-1 mark it done` does the same.
 
 ## The Refresh button
 
