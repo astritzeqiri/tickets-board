@@ -1977,11 +1977,16 @@ function Accounts({ project, setError, children }) {
   const own = (key, one) => {
     const switches = html`${one.off === "off" && html` <button onClick=${() => turn(key, true)}>Turn off for this project</button>`}
       ${one.off === "on" && html` <button onClick=${() => turn(key, false)}>Turn on for this project</button>`}`;
-    if (one.own === "saved") return html` <button onClick=${() => setAsking({ title: "Forget " + project + "'s own " + (SOURCE_NAMES[key] || key) + " " + ownWord(key) + "?",
-      text: project + " goes back to the shared " + ownWord(key) + ". To use its own again, you paste a new one.", act: "Forget it", run: () => forgetOwn(key) })}>Use the shared ${ownWord(key)}</button>${switches}`;
-    if (one.own !== "offer") return switches;
-    if (key === "wispr") return html`${waiting !== key && html` <button onClick=${() => signInOwn(key)}>Sign in for this project</button>`}${switches}`;
-    if (ownOpen !== key) return html` <button onClick=${() => setOwnOpen(key)}>Use its own ${ownWord(key)}</button>${switches}`;
+    const name = SOURCE_NAMES[key] || key;
+    // A project's own sign-in can be replaced with a new one, or removed so the project reads with the one in
+    // Settings for all projects again.
+    const remove = one.own === "saved" && html` <button onClick=${() => setAsking({ title: "Remove " + project + "'s own " + name + " " + ownWord(key) + "?",
+      text: one.shared_ready ? project + " then reads " + name + " with the " + ownWord(key) + " in Settings for all projects. To give it its own again, you paste a new one."
+        : "Settings for all projects has no " + name + " " + ownWord(key) + ", so " + project + " stops reading " + name + " until you add one there or here.",
+      act: "Remove it", run: () => forgetOwn(key) })}>Remove</button>`;
+    if (one.own !== "offer" && one.own !== "saved") return switches;
+    if (key === "wispr") return html`${waiting !== key && html` <button onClick=${() => signInOwn(key)}>${one.own === "saved" ? "Sign in again" : "Sign in for this project"}</button>`}${remove}${switches}`;
+    if (ownOpen !== key) return html` <button onClick=${() => setOwnOpen(key)}>${one.own === "saved" ? "Replace " + ownWord(key) : "Use a different " + ownWord(key) + " here"}</button>${remove}${switches}`;
     const given = typed["own:" + key] || {};
     const ready = given.token && (key !== "jira" || given.email);
     return html`<span class="tokens">
@@ -2023,7 +2028,7 @@ function Accounts({ project, setError, children }) {
       <span class=${"hint" + (one.ready || one.connect || one.token || one.own ? "" : " path")}>${one.how}${one.link && html` <a href=${one.link} target="_blank" rel="noopener">${one.link.replace(/^https:\/\//, "")}</a>`}</span>
       ${(failed[id] || (id !== key && failed[key])) && html`<span class="rowerror" role="alert">${failed[id] || failed[key]}</span>`}
       ${tokenOpen === id && one.ready && one.token === "offer" && key === "azure" && html`<span class="hint">Read for every project instead of the az command. Make one with the Code (Read) scope at${one.token_link && html` <a href=${one.token_link} target="_blank" rel="noopener">${one.token_link.replace(/^https:\/\//, "")}</a>`}</span>`}
-      ${ownOpen === key && one.own === "offer" && html`<span class="hint">${"Used for this project only, before the shared one. "
+      ${ownOpen === key && (one.own === "offer" || one.own === "saved") && html`<span class="hint">${(one.own === "saved" ? "Replaces the one " + project + " has now. " : "Only " + project + " reads with it; other projects keep the one in Settings for all projects. ")
         + (key === "linear" ? "Make a personal API key, with read access, at"
           : key === "slack" ? "Paste the User OAuth Token (xoxp-) of a Slack app made from examples/slack-app.json, with its MCP Server turned on under Agents, installed to that workspace:"
           : key === "github" ? "Make a token that can read the pull requests of this project's owners at"

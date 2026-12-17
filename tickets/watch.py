@@ -2957,13 +2957,14 @@ def project_readiness(project):
         if key == "azure":
             link = next((azure_token_page(one) for one in azure_organizations(project)), None)
         if own_saved(key, project):
-            row = dict(row, ready=True, own="saved", how="%s for this project only, not the shared one" % what)
+            row = dict(row, ready=True, own="saved", own_link=link, shared_ready=bool(base.get("ready")),
+                       how="%s of this project's own, used instead of the one in Settings for all projects" % what)
         else:
             row = dict(row, own="offer", own_link=link)
             if not row.get("ready"):
                 row["how"] = "not connected for all projects. Connect it in Settings for all projects, or give this project %s of its own" % what
             else:
-                row["how"] = "shared: " + row["how"]
+                row["how"] = "as in Settings for all projects: " + row["how"]
         if key in TALKERS:
             row["optional"] = True
             if key in off:
