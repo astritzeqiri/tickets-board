@@ -220,6 +220,10 @@ button.kidtitle:hover, .meta button.partof:hover { text-decoration: underline; }
 /* The main page: one tile per project, with how its tickets stand in the last check. */
 h1 a { color: inherit; }
 h1 a:hover { text-decoration: none; opacity: .75; }
+/* The logo: the tab icon's ticket beside the name, with "board" quieter so the eye lands on "Ticket". */
+.brand { display: inline-flex; align-items: center; gap: 9px; letter-spacing: -.01em; white-space: nowrap; }
+.brand svg { flex: none; width: 24px; height: 24px; }
+.brand .quiet { font-weight: 400; color: var(--dim); }
 .home-title { margin: 4px 0 18px; }
 .home-title h2 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .home-title p { margin: 2px 0 0; color: var(--dim); }
@@ -688,6 +692,11 @@ function Mark({ url, kind, plain }) {
   return plain
     ? html`<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d=${MARKS[kind]} /></svg>`
     : html`<svg class="mark" viewBox="0 0 24 24" role="img" aria-label=${MARK_NAMES[kind]}><title>${MARK_NAMES[kind]}</title><path d=${MARKS[kind]} /></svg>`;
+}
+// The logo in every header: the same ticket as the tab icon, then the name. The page with all projects is home, so there it is no link.
+function Brand({ home }) {
+  const logo = html`<span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#185fa5" /><path fill="#fff" d="M6 10a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3.2a2.8 2.8 0 0 0 0 5.6V22a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-3.2a2.8 2.8 0 0 0 0-5.6z" /><path fill="none" stroke="#185fa5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m11.4 16.3 3.2 3.2 6-6.6" /></svg><span>Ticket <span class="quiet">board</span></span></span>`;
+  return html`<h1>${home ? logo : html`<a href="/" title="All projects">${logo}</a>`}</h1>`;
 }
 // Small drawn icons in one stroke weight, where a text glyph used to stand in.
 const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.5ZM8 7v2.8M8 11.6v.1", refresh: "M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.9h-2.9",
@@ -2082,7 +2091,7 @@ function GlobalSettings() {
   };
   // The project you came from, for a way back to it.
   const last = (() => { try { return localStorage.getItem("tickets-board:last") || ""; } catch (problem) { return ""; } })();
-  const header = html`<header><h1><a href="/" title="All projects">Tickets</a></h1><span class="dim">Settings for all projects</span>
+  const header = html`<header><${Brand} /><span class="dim">Settings for all projects</span>
     <span class="grow"></span>${last && html`<a class="button" href=${projectPath(last)}><${Icon} name="chevron" cls="left" />Back to ${last}</a>`}</header>`;
   if (!data || !form) return html`${header}<main>${error ? html`<${ErrorBanner} error=${error} onClose=${() => setError("")} />` : html`<p class="dim">Loading…</p>`}</main>`;
   const run = data.refresh;
@@ -2678,7 +2687,7 @@ function Home() {
   const waiting = list.reduce((sum, one) => sum + one.counts.mine, 0);
   return html`<${React.Fragment}>
     <header>
-      <h1>Tickets</h1>
+      <${Brand} home />
       <span class="grow"></span>
       <a class="button" href="/settings">Settings</a>
     </header>
@@ -2974,7 +2983,7 @@ function App() {
 
   return html`<${React.Fragment}>
     <header class="boardhead">
-      <h1><a href="/" title="All projects">Tickets</a></h1>
+      <${Brand} />
       ${!projects || projects.length > 1
         ? html`<select class="project" aria-label="Project" value=${project} onChange=${(event) => { if (!leaveOk()) return; setState(null); setProject(event.target.value); }}>
             ${(projects || [project]).map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
