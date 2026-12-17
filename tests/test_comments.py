@@ -173,7 +173,7 @@ class AMentionThatAnswers(unittest.TestCase):
         self.assertEqual(card.get("answered"), "Dana Lee")
         self.assertTrue(card["last"].startswith("Dana Lee answered you on the ticket"))
         self.assertEqual(card["last"], "Dana Lee answered you on the ticket: “the rankings plan is CrossChecker, and highlights sit behind DK+.”")
-        self.assertEqual(card["next"], "Tell your chat that Dana Lee answered, and go on")
+        self.assertEqual(card["next"], "Tell your session that Dana Lee answered, and go on")
 
     def test_a_question_back_still_asks_you(self):
         card = self.card("@Sam Park the rankings plan is CrossChecker. Should highlights move too?")
@@ -201,7 +201,7 @@ class AnAnswerOnYourOwnTicket(unittest.TestCase):
         card = self.card("@Sam Park\n\nCrossChecker is the rankings plan. Highlights sit behind DK+.")
         self.assertEqual(card.get("answered"), "Dana Lee")
         self.assertEqual(card["last"], "Dana Lee answered you on the ticket: “CrossChecker is the rankings plan.”")
-        self.assertEqual(card["next"], "Tell your chat that Dana Lee answered, and go on")
+        self.assertEqual(card["next"], "Tell your session that Dana Lee answered, and go on")
         self.assertEqual((card["move"], card["reason"]), ("mine", "answer"))
         # When it came, so the board can tell whether a chat has seen it.
         self.assertTrue(card.get("answered_at"))

@@ -371,7 +371,7 @@ def folders(project, state):
     for key, ticket in tickets.items():
         known = found[key] or found.get(parent[key])
         ticket["folder"] = known or fallback
-        # When nothing says where the work is, the New chat menu asks.
+        # When nothing says where the work is, the New session menu asks.
         ticket["folder_known"] = bool(known) or single
 
 
@@ -490,30 +490,9 @@ RUNS = paths.CACHE
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 SKILL = os.path.join(paths.REPO, "skills", "tickets", "SKILL.md")
-PROMPT = """Read {skill} and run that ticket check for the project "{project}". Wherever it says `tickets`, run {bin} (pass --project {project} to `gather`).
-
-You were started by the Check with agent button of the ticket board and run headless. Nobody can answer you, so never ask a question: decide and go on. Differences from the skill as written:
-- Skip the chat-titles step. For the Chats source use only `{bin} chats --project {project}`.
-- Use whichever tools this agent has for the ticket tracker and the pull requests; their names may carry a prefix here.
-- Remember this run: write the run JSON to {run_file}, then save it with: {bin} state save --project {project} --file {run_file}
-- The board is already running. Do not start it or open it.
-- Run each command plainly, with its full path, such as: {bin} gather --which --project {project}
-  No cd, &&, pipes or other commands joined to it: anything but the plain form may be refused here.
-- This run only reads. Never comment, change a ticket or a pull request, push or commit.
-- If a source fails, carry on and name it in could_not_check.
-- Never use `state dismiss`, `restore`, `snooze` or `wake`.
-End with one line saying how many tickets were saved and what changed."""
-
 DEFAULTS = {"agent": "claude", "binary": None, "command": None, "model": None, "effort": None,
-            "profile_dir": None, "mcp_config": None, "allowed_tools": [], "timeout_minutes": 25,
-            "new_chat": None, "default_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 2,
-            # rules: the automatic check judges and words every ticket by rule, and no agent runs.
-            # agent: the agent judges and words the tickets that changed. Check with agent and Check again with the agent use the agent either way.
-            "judge": "rules",
-            # lean: code gathers the facts and the agent only judges and writes. full: the agent gathers by itself.
-            "refresh_mode": "lean",
-            # all: the agent writes every ticket. changed: only the tickets whose facts changed; the rest keep their words.
-            "refresh_scope": "changed"}
+            "profile_dir": None, "timeout_minutes": 25,
+            "new_chat": None, "default_chat": None, "chat_links": "auto", "watch": False, "watch_minutes": 2}
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 
 
@@ -545,7 +524,7 @@ def board_config(project=None):
 # ---- The projects file, and what one project sets for itself ----
 
 # What a project may set for itself instead of using what board.json says for every project.
-PROJECT_KEYS = ("watch", "watch_minutes", "judge", "agent", "model", "effort", "refresh_mode", "refresh_scope", "timeout_minutes",
+PROJECT_KEYS = ("watch", "watch_minutes", "agent", "model", "effort", "timeout_minutes",
                 "default_chat")
 # The ticket tracker a project reads. A project that names none reads Linear, as every project did before.
 TRACKERS = {"linear": "Linear", "jira": "Jira"}
@@ -592,9 +571,6 @@ def tracker(entry):
 # ---- Settings page: what board.json says, and the few values the page may change ----
 
 EFFORTS = ("", "low", "medium", "high")
-JUDGES = ("rules", "agent")
-MODES = ("lean", "full")
-SCOPES = ("all", "changed")
 # Everything else in board.json (the program's path, a custom command line, extra tools, folders) decides
 # what this machine runs or reads, so it is shown on the page and changed only in the file.
 PER_AGENT = ("binary", "profile_dir", "model", "effort")
@@ -619,8 +595,6 @@ def settings(project):
     what it sets for itself (`own`) and what it ends up with (`refresh` and `watch` there)."""
     config = board_config()
     binary = os.path.expanduser(config.get("binary") or (config["command"][0] if config.get("command") else config["agent"]))
-    mcp = config.get("mcp_config") or "mcp.json"
-    mcp = os.path.expanduser(mcp) if os.path.isabs(os.path.expanduser(mcp)) else os.path.join(paths.HOME, mcp)
     try:
         with open(paths.projects_file()) as handle:
             known = json.load(handle).get("projects", {})
@@ -635,9 +609,6 @@ def settings(project):
             "command": config.get("command"), "program": shutil.which(binary) or binary, "found": bool(shutil.which(binary)),
             "model": config.get("model") or "", "effort": config.get("effort") or "",
             "timeout_minutes": config.get("timeout_minutes") or 25, "profile_dir": config.get("profile_dir"),
-            "mode": config.get("refresh_mode") if config.get("refresh_mode") in MODES else "lean",
-            "scope": config.get("refresh_scope") if config.get("refresh_scope") in SCOPES else "all",
-            "mcp_config": mcp if os.path.exists(mcp) else None, "allowed_tools": config.get("allowed_tools") or [],
             "agents": [{"id": name, "label": label, "installed": bool(shutil.which(name))} for name, label in AGENTS.items()],
             "efforts": list(EFFORTS),
             "last": {key: job.get(key) for key in ("status", "started", "finished", "tokens", "cost_usd", "model", "effort", "agent", "mode", "auto") if job.get(key) is not None},
@@ -650,8 +621,7 @@ def settings(project):
             "sources": found[1]["sources"] if found else {},
         },
         "project": project_settings(project, known) if project else None,
-        "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
-                  "judge": "rules" if judge_by_rules(config) else "agent"},
+        "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2)},
         "trackers": [{"id": key, "label": label} for key, label in TRACKERS.items()],
         "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [], "tracker": tracker(one), "jira_site": (one.get("jira") or {}).get("site") or "", "own": project_overrides(name),
                       "azure_devops": ["%s/%s" % (entry.get("project"), entry.get("repository")) for entry in one.get("azure_devops") or []],
@@ -679,11 +649,8 @@ def project_settings(project, known):
         "own": project_overrides(project),
         "refresh": {"agent": config["agent"], "label": config["label"], "model": config.get("model") or "",
                     "effort": config.get("effort") or "", "timeout_minutes": config.get("timeout_minutes") or 25,
-                    "mode": config.get("refresh_mode") if config.get("refresh_mode") in MODES else "lean",
-                    "scope": config.get("refresh_scope") if config.get("refresh_scope") in SCOPES else "all",
                     "program": shutil.which(binary) or binary, "found": bool(shutil.which(binary))},
-        "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
-                  "judge": "rules" if judge_by_rules(config) else "agent"},
+        "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2)},
     }
 
 
@@ -706,18 +673,6 @@ def checked(key, value):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 120:
             raise ValueError("the time limit must be 1 to 120 minutes")
         return int(value)
-    if key == "refresh_mode":
-        if value not in MODES:
-            raise ValueError("refresh_mode is lean or full")
-        return value
-    if key == "refresh_scope":
-        if value not in SCOPES:
-            raise ValueError("refresh_scope is all or changed")
-        return value
-    if key == "judge":
-        if value not in JUDGES:
-            raise ValueError("judge is rules or agent")
-        return value
     if key == "watch":
         if not isinstance(value, bool):
             raise ValueError("watch is on or off")
@@ -749,7 +704,7 @@ def save_settings(body):
             kept[before] = {key: given.pop(key) for key in PER_AGENT if key in given}
             given.update(kept.pop(agent, {}))
             given["agent"] = agent
-    for key in ("model", "effort", "timeout_minutes", "refresh_mode", "refresh_scope", "judge", "watch", "watch_minutes"):
+    for key in ("model", "effort", "timeout_minutes", "watch", "watch_minutes"):
         if key in body:
             given[key] = checked(key, body[key])
     if "new_chat" in body:
@@ -856,7 +811,7 @@ def save_project(body):
     return True
 
 
-# What the board's New chat menu can start a ticket's chat with. An app is opened by its own link,
+# What the board's New session menu can start a ticket's chat with. An app is opened by its own link,
 # with the prompt filled in and the ticket's folder chosen; a terminal agent gets a command to paste.
 STARTERS = [
     {"id": "claude", "label": "Claude", "kind": "app", "mark": "claude"},
@@ -872,7 +827,7 @@ APPS = {
 
 
 def starters(config):
-    """The New chat menu: what "new_chat" in board.json lists, else what is installed on this machine."""
+    """The New session menu: what "new_chat" in board.json lists, else what is installed on this machine."""
     wanted = config.get("new_chat")
     if isinstance(wanted, list):
         return [one for name in wanted for one in STARTERS if one["id"] == name]
@@ -889,7 +844,7 @@ def starters(config):
 
 
 def default_chat(config):
-    """The agent the New chat button starts by itself: "default_chat" where the menu offers it, else the menu's first."""
+    """The agent the New session button starts by itself: "default_chat" where the menu offers it, else the menu's first."""
     offered = [one["id"] for one in starters(config)]
     wanted = config.get("default_chat")
     return wanted if wanted in offered else (offered[0] if offered else None)
@@ -901,64 +856,21 @@ def rule_path(path):
     return "~" + path[len(home):] if path.startswith(home + os.sep) else "/" + path
 
 
-def claude_allowed(config):
-    # All the run may do: read, run this repository's command and read-only gh, read the tracker and
-    # the pull requests, and write its result into RUNS. Anything else is refused, as nobody can be asked.
-    return [
-        "Read", "Glob", "Grep", "Write(%s/**)" % rule_path(RUNS), "Edit(%s/**)" % rule_path(RUNS),
-        "Bash(%s gather:*)" % paths.BIN, "Bash(%s state:*)" % paths.BIN,
-        "Bash(tickets gather:*)", "Bash(tickets state:*)",
-        "Bash(gh search prs:*)", "Bash(gh pr view:*)",
-        "mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__list_comments", "mcp__claude_ai_Linear__get_issue",
-        "mcp__linear__list_issues", "mcp__linear__list_comments", "mcp__linear__get_issue",
-        "mcp__azure-devops__repo_pull_request", "mcp__azure-devops__repo_pull_request_thread",
-    ] + [tool for tool in config.get("allowed_tools") or [] if isinstance(tool, str)]
-
-
 def build_command(config, prompt, cwd, values):
-    """(command, environment changes, prompt for standard input or None) for the configured agent."""
-    agent = config["agent"]
-    binary = os.path.expanduser(config.get("binary") or agent)
-    profile = os.path.expanduser(config["profile_dir"]) if config.get("profile_dir") else None
-    env = {}
-    if config.get("command"):
-        parts = [str(part) for part in config["command"]]
-        if not parts:
-            raise ValueError("board.json: command is empty")
-        takes_prompt = any("{prompt}" in part for part in parts)
-        filled = []
-        for part in parts:
-            for key, value in dict(values, prompt=prompt, cwd=cwd).items():
-                part = part.replace("{%s}" % key, value)
-            filled.append(os.path.expanduser(part) if part.startswith("~") else part)
-        return filled, env, None if takes_prompt else prompt
-    if agent == "claude":
-        command = [binary, "-p", prompt, "--output-format", "stream-json", "--verbose"]
-        mcp = config.get("mcp_config") or "mcp.json"
-        mcp = mcp if os.path.isabs(os.path.expanduser(mcp)) else os.path.join(paths.HOME, mcp)
-        if os.path.exists(os.path.expanduser(mcp)):
-            command += ["--mcp-config", os.path.expanduser(mcp)]
-        if config.get("model"):
-            command += ["--model", config["model"]]
-        if config.get("effort"):
-            command += ["--effort", config["effort"]]
-        command += ["--add-dir", paths.REPO, paths.HOME, RUNS, "--allowedTools"] + claude_allowed(config)
-        if profile:
-            env["CLAUDE_CONFIG_DIR"] = profile
-        return command, env, None
-    if agent == "codex":
-        # The sandbox lets it write only the settings and run folders; the network is for git, gh and the tracker.
-        command = [binary, "exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
-                   "-c", "sandbox_workspace_write.network_access=true",
-                   "--add-dir", paths.HOME, "--add-dir", RUNS, "-C", cwd]
-        if config.get("model"):
-            command += ["-m", config["model"]]
-        if config.get("effort"):
-            command += ["-c", 'model_reasoning_effort="%s"' % config["effort"]]
-        if profile:
-            env["CODEX_HOME"] = profile
-        return command + [prompt], env, None
-    raise ValueError("board.json: no built-in way to run '%s'; give its command line as \"command\"" % agent)
+    """(command, environment changes, prompt for standard input or None) for an agent given as its own command line.
+    Claude Code and Codex are started by `judge_command` and `act_command`, which know their flags."""
+    if not config.get("command"):
+        raise ValueError("board.json: no built-in way to run '%s'; give its command line as \"command\"" % config["agent"])
+    parts = [str(part) for part in config["command"]]
+    if not parts:
+        raise ValueError("board.json: command is empty")
+    takes_prompt = any("{prompt}" in part for part in parts)
+    filled = []
+    for part in parts:
+        for key, value in dict(values, prompt=prompt, cwd=cwd).items():
+            part = part.replace("{%s}" % key, value)
+        filled.append(os.path.expanduser(part) if part.startswith("~") else part)
+    return filled, {}, None if takes_prompt else prompt
 
 
 def step_for(name, given):
@@ -1146,6 +1058,11 @@ def read_claude(job, event):
                 note(job, "agent", brief(part["text"], 1200))
             if part.get("type") == "tool_use":
                 called(job, part.get("name", ""), part.get("input"))
+    elif event.get("type") == "stream_event":
+        # Only with --include-partial-messages: the answer as it is written, for the chat about a ticket.
+        delta = (event.get("event") or {}).get("delta") or {}
+        if delta.get("type") == "text_delta":
+            job["partial"] = job.get("partial", "") + (delta.get("text") or "")
     elif event.get("type") == "user":
         content = (event.get("message") or {}).get("content")
         for part in content if isinstance(content, list) else []:
@@ -1210,8 +1127,9 @@ READERS = {"claude": read_claude, "codex": read_codex}
 SYSTEM = "You judge the state of software tickets from facts you are given, and answer with one JSON object."
 
 
-def judge_command(config, prompt, cwd, values):
-    """The agent with nothing loaded but the question: no tools, no servers, no skills, no project instructions."""
+def judge_command(config, prompt, cwd, values, system=None, partial=False):
+    """The agent with nothing loaded but the question: no tools, no servers, no skills, no project instructions.
+    `partial`: Claude Code also sends its answer as it writes it, for a chat that shows it arriving."""
     agent = config["agent"]
     if config.get("command") or agent not in ("claude", "codex"):
         return build_command(config, prompt, cwd, values)
@@ -1219,7 +1137,9 @@ def judge_command(config, prompt, cwd, values):
     profile = os.path.expanduser(config["profile_dir"]) if config.get("profile_dir") else None
     if agent == "claude":
         command = [binary, "-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config",
-                   "--disable-slash-commands", "--setting-sources", "", "--no-session-persistence", "--system-prompt", SYSTEM]
+                   "--disable-slash-commands", "--setting-sources", "", "--no-session-persistence", "--system-prompt", system or SYSTEM]
+        if partial:
+            command.append("--include-partial-messages")
         if config.get("model"):
             command += ["--model", config["model"]]
         if config.get("effort"):
@@ -1278,48 +1198,38 @@ def drive(job, config, command, changes, stdin_text, cwd):
 
 
 def work(project, job):
+    """Check with agent: code reads the sources, and the agent judges and words every ticket."""
     config = board_config(project)
     os.makedirs(RUNS, exist_ok=True)
     job["agent"] = config["label"]
     job["model"] = config.get("model") or "default"
     job["effort"] = config.get("effort") or "default"
-    if config.get("refresh_mode", "lean") != "full":
-        why = work_lean(project, job, config)
-        if why is None:
-            return
-        # The full run would gather everything with the agent's own tools: many times the tokens. It runs only
-        # when asked for, with refresh_mode "full"; otherwise the refresh stops and says what to fix.
+    why = work_lean(project, job, config)
+    if why is not None:
         job.update(status="failed", finished=now(),
                    error="Could not read everything (%s), so nothing was asked or saved. Fix it in Settings, then press Check with agent again." % why)
-        return
-    work_full(project, job, config)
 
 
-def judge_by_rules(config):
-    return config.get("judge") not in JUDGES or config.get("judge") == "rules"
-
-
-def prepare(project, rules_only=False, recheck=None):
-    """Read every source in code and work out what changed. No agent takes part.
+def prepare(project, recheck=None):
+    """Read every source in code and judge every ticket by rule. No agent takes part.
     `recheck`: a ticket the rules judge and word again even when nothing about it changed."""
     import watch
     described = watch.load_project(project)
     old = load(project)
     facts, problems, sources = watch.gather(described, old)
     detail = {}
-    run, _ = watch.build(described, facts, problems, old, detail, rules_only=rules_only, recheck=recheck)
+    run, _ = watch.build(described, facts, problems, old, detail, recheck=recheck)
     before = old.get("tickets") or {}
     return {"project": described, "old": old, "facts": facts, "sources": sources, "run": run, "detail": detail,
             # Slack and Wispr Flow are not needed to judge a ticket, so a check never waits for them.
             "unread": sorted(name for name, how in sources.items()
                              if how != "read" and not how.startswith("not used") and name not in watch.TALKERS),
-            "changed": [ticket_id for ticket_id, one in (detail.get("tickets") or {}).items() if not one["unchanged"] or ticket_id not in before],
-            # Only these have words the rules cannot read: a new comment by someone else, or a new review thread.
-            "reading": [ticket_id for ticket_id, one in (detail.get("tickets") or {}).items() if one.get("reads")]}
+            "changed": [ticket_id for ticket_id, one in (detail.get("tickets") or {}).items() if not one["unchanged"] or ticket_id not in before]}
 
 
-def work_lean(project, job, config, ready=None, scope=None):
-    """Code gathers the facts, the agent judges and writes, code saves. Returns why not, when the facts cannot all be read."""
+def work_lean(project, job, config, ready=None, only=None):
+    """Code gathers the facts, the agent judges and writes, code saves. Returns why not, when the facts cannot all be read.
+    `only`: the one ticket the agent is asked about; the rest stay as the rules judged them."""
     import tempfile
     import watch
     job["mode"] = "lean"
@@ -1328,21 +1238,16 @@ def work_lean(project, job, config, ready=None, scope=None):
         note(job, "start", "Reading the tracker, the pull requests and git as plain code")
         try:
             ready = prepare(project)
-        except Exception as error:   # whatever stops code from gathering, the agent can still try by itself
+        except Exception as error:   # whatever stops code from gathering is said, and the agent is not run
             return str(error)
         if ready["unread"]:
             return "could not read %s" % ", ".join(ready["unread"])
     described, old, facts, sources, run, detail = (ready[key] for key in ("project", "old", "facts", "sources", "run", "detail"))
-    scope = scope or (config.get("refresh_scope") if config.get("refresh_scope") in SCOPES else "all")
-    prompt, asked = watch.agent_brief(described, old, facts, run, detail, scope)
+    prompt, asked = watch.agent_brief(described, old, facts, run, detail, only)
     job["calls"] = len(sources)
     note(job, "result", "%d tickets read; %d for the agent, %d judged by rule" % (len(run["tickets"]), asked, len(run["tickets"]) - asked))
     if asked == 0:
-        saved = not watch.same(run, old) and load(project).get("at") == old.get("at")
-        if saved:
-            save(project, run)
-        job.update(status="done", finished=now(), summary=("The rules saved what changed; " if saved else "Nothing changed since the last check; ")
-                   + "no ticket had a new comment to read, so the agent was not run.",
+        job.update(status="done", finished=now(), summary="There is no ticket to judge, so the agent was not run.",
                    tokens={"fresh_in": 0, "cached_in": 0, "out": 0, "turns": 0}, cost_usd=0)
         note(job, "agent", job["summary"])
         return None
@@ -1384,37 +1289,6 @@ def work_lean(project, job, config, ready=None, scope=None):
 
 def short_text(value):
     return " ".join(value.split())[:600] if isinstance(value, str) else ""
-
-
-def work_full(project, job, config):
-    job["mode"] = "full"
-    run_file = os.path.join(RUNS, "run-%s.json" % project)
-    state = load(project)
-    folders(project, state)
-    cwd = state.get("folder") if state.get("folder") and os.path.isdir(state["folder"]) else None
-    if not cwd:
-        try:
-            with open(paths.projects_file()) as handle:
-                cwd = os.path.expanduser(json.load(handle)["projects"][project]["root"])
-        except (OSError, ValueError, KeyError):
-            cwd = os.path.expanduser("~")
-    values = {"skill": SKILL, "project": project, "bin": paths.BIN, "run_file": run_file,
-              "state_file": state_path(project)}
-    saved_before = state.get("at")
-    try:
-        command, changes, stdin_text = build_command(config, PROMPT.format(**values), cwd, values)
-    except ValueError as error:
-        job.update(status="failed", error="could not start %s: %s" % (config["label"], error), finished=now())
-        return
-    note(job, "start", "%s, headless, in %s, profile %s" % (config["label"], cwd, config.get("profile_dir") or "default"))
-    ended = drive(job, config, command, changes, stdin_text, cwd)
-    if ended is None or job["status"] != "running":
-        return
-    if load(project).get("at") != saved_before and not job.get("error"):
-        job.update(status="done", finished=now())
-    else:
-        reason = job.get("error") or job.get("summary") or " ".join(ended[1]) or "exit code %s" % ended[0]
-        job.update(status="failed", error="The run ended without saving. " + reason, finished=now())
 
 
 def stop_job(job, why):
@@ -1477,7 +1351,7 @@ def act_command(config, prompt):
         if config.get("effort"):
             command += ["--effort", config["effort"]]
         return command + ["--allowedTools"] + ACT_TOOLS, {"CLAUDE_CONFIG_DIR": profile} if profile else {}
-    # Codex has no list of allowed commands: the sandbox lets it write only the board's own files, as on Check with agent.
+    # Codex has no list of allowed commands: the sandbox lets it write only the board's own files.
     command = [binary, "exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
                "-c", "sandbox_workspace_write.network_access=true", "--add-dir", paths.HOME, "-C", paths.HOME]
     if config.get("model"):
@@ -1632,14 +1506,266 @@ def close_act(project, ticket):
     return acts(project)
 
 
+# ---- Ask: a chat about one ticket. The agent answers from what the check reads, with no tools, and changes nothing ----
+
+ASKS = {}                # (project, ticket) -> the turn being answered, while it runs
+ASK_FACTS = {}           # (project, ticket) -> (when read, the ticket's facts, what could not be checked, who the person is)
+ASKS_LOCK = threading.Lock()
+ASK_SYSTEM = "You answer one person's questions about one of their software tickets, from facts you are given."
+ASK_FRESH = 300          # seconds the facts read for one question serve the next ones
+ASK_KEEP = 40            # messages a saved conversation holds: older ones are dropped as new ones come
+ASK_TOLD = 12            # the newest of them the agent is given with a question; the facts are given whole each time
+
+
+def asks_path(project):
+    return os.path.join(paths.HOME, "asks-%s.json" % check_name(project))
+
+
+def load_asks(project):
+    """The saved conversations of a project: {ticket: [{"role": "you" or "agent", "text", "at"}, ...]}."""
+    try:
+        with open(asks_path(project)) as handle:
+            found = json.load(handle)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_asks(project, talks):
+    os.makedirs(paths.HOME, exist_ok=True)
+    scratch = asks_path(project) + ".tmp"
+    with open(scratch, "w") as handle:
+        json.dump(talks, handle, ensure_ascii=False, indent=1)
+    os.replace(scratch, asks_path(project))
+
+
+def newest(talk, limit):
+    """The last `limit` messages of a conversation, starting at a question: an answer is not kept without what it answers."""
+    talk = talk[-limit:]
+    while talk and talk[0].get("role") != "you":
+        talk = talk[1:]
+    return talk
+
+
+def ask_said(project, ticket, role, text, **more):
+    """Add one message to a ticket's saved conversation."""
+    with ASKS_LOCK:
+        talks = load_asks(project)
+        talk = talks.setdefault(ticket, [])
+        talk.append(dict({"role": role, "text": text, "at": now()}, **more))
+        talks[ticket] = newest(talk, ASK_KEEP)
+        write_asks(project, talks)
+
+
+def asks(project):
+    """Which tickets of a project have a conversation, for their cards: how long it is, its last question, and whether an answer is being written."""
+    with ASKS_LOCK:
+        talks = load_asks(project)
+        running = {ticket for (name, ticket), job in ASKS.items() if name == project and job["status"] == "running"}
+    found = {}
+    for ticket, messages in talks.items():
+        if messages:
+            mine = [one["text"] for one in messages if one.get("role") == "you"]
+            found[ticket] = {"count": len(messages), "last": (mine[-1] if mine else "")[:200], "at": messages[-1].get("at"), "running": ticket in running}
+    return found
+
+
+ACTION_LINE = re.compile(r"^[ \t>*`]*ACTION:[ \t]*(.+?)[ \t`*]*$", re.MULTILINE)
+YES = re.compile(r"^(yes|y|yep|yeah|ok|okay|sure|do it|go ahead|go|confirm|confirmed|correct|right|please do|yes please|yes,? do it)[.! ]*$", re.IGNORECASE)
+
+
+def split_action(answer):
+    """(what the person reads, the change the agent asks them to confirm or None): the agent ends its answer with a
+    line `ACTION: …` when it understood the last message as a change to the ticket."""
+    found = ACTION_LINE.findall(answer or "")
+    text = ACTION_LINE.sub("", answer or "").strip()
+    return text, (" ".join(found[-1].split())[:1000] or None) if found else None
+
+
+def pending_action(talk):
+    """The change the agent last asked to confirm, when nothing was said since."""
+    last = talk[-1] if talk else {}
+    return last.get("action") if last.get("role") == "agent" and not last.get("confirmed") else None
+
+
+def follow_act(project, ticket, job, act):
+    """Wait for a confirmed change to end, and say in the conversation what it did."""
+    try:
+        while act.get("status") == "running":
+            time.sleep(0.4)
+        changed = "; ".join(act.get("changed") or [])
+        if act.get("status") == "done":
+            text = "Done: %s" % (changed or act.get("summary") or act.get("text"))
+        elif act.get("status") == "unchanged":
+            text = "Nothing changed: %s" % (act.get("summary") or "the agent did not say why")
+        else:
+            text = "Not done: %s" % (act.get("error") or act.get("summary") or "the agent stopped")
+        ask_said(project, ticket, "agent", text, result=act.get("status"), **({"failed": True} if act.get("status") == "failed" else {}))
+    finally:
+        job.update(status="done", finished=now())
+        ASK_FACTS.pop((project, ticket), None)      # the ticket changed: the next question reads it again
+        with ASKS_LOCK:
+            ASKS.pop((project, ticket), None)
+
+
+def confirm_ask(project, ticket):
+    """The person said yes to the change the agent asked about: Take action carries it out, and the conversation says what it did."""
+    check_name(project)
+    ticket = str(ticket or "").upper()
+    with ASKS_LOCK:
+        job = ASKS.get((project, ticket))
+        if job and job["status"] == "running":
+            raise ValueError("the last message about %s is still being answered" % ticket)
+        action = pending_action(load_asks(project).get(ticket) or [])
+    if not action:
+        raise ValueError("nothing is waiting for a yes")
+    start_act(project, ticket, action)           # refuses here when Take action cannot run, and nothing is marked
+    with ACTS_LOCK:
+        act = ACTS.get((project, ticket)) or {}
+    with ASKS_LOCK:
+        talks = load_asks(project)
+        if talks.get(ticket):
+            talks[ticket][-1]["confirmed"] = now()
+            write_asks(project, talks)
+        job = {"project": project, "ticket": ticket, "status": "running", "started": now(), "finished": None,
+               "steps": ["Doing it"], "partial": "", "agent": act.get("agent")}
+        ASKS[(project, ticket)] = job
+    threading.Thread(target=follow_act, args=(project, ticket, job, act), daemon=True).start()
+    return ask_view(project, ticket)
+
+
+def ask_view(project, ticket):
+    """One ticket's conversation as the board shows it, with the answer being written, as far as it has come."""
+    check_name(project)
+    if not isinstance(ticket, str) or not TICKET.match(ticket):
+        raise ValueError("a ticket looks like ABC-1")
+    ticket = ticket.upper()
+    with ASKS_LOCK:
+        messages = load_asks(project).get(ticket) or []
+        job = ASKS.get((project, ticket))
+    view = {"ticket": ticket, "messages": messages, "running": bool(job and job["status"] == "running")}
+    if view["running"]:
+        view.update(partial=split_action(job.get("partial") or "")[0], step=job["steps"][-1] if job["steps"] else "", agent=job.get("agent"))
+    return view
+
+
+def ask_facts(project, ticket):
+    """The ticket read now, as the agent is told about it, kept a few minutes so the next question does not wait.
+    (None, why, who) when it cannot be read now: the saved card then stands in."""
+    import watch
+    kept = ASK_FACTS.get((project, ticket))
+    if kept and time.time() - kept[0] < ASK_FRESH:
+        return kept[1:]
+    try:
+        ready = prepare(project)
+    except Exception as error:      # a source that is down must not leave the question unanswered
+        return None, ["the sources could not be read now (%s)" % short_text(str(error))[:200]], None
+    one = (ready["detail"].get("tickets") or {}).get(ticket)
+    facts = watch.asked_about(ticket, one, (ready["old"].get("tickets") or {}).get(ticket)) if one else None
+    could_not = list(ready["run"].get("could_not_check") or [])
+    if not one:
+        could_not.append("%s is not in the open list any more, so only what the last check kept of it is known" % ticket)
+    found = (facts, could_not, ready["facts"].get("me"))
+    ASK_FACTS[(project, ticket)] = (time.time(),) + found
+    return found
+
+
+def run_ask(project, ticket, job, config):
+    import tempfile
+    import watch
+    cwd = None
+    try:
+        facts, could_not, me = ask_facts(project, ticket)
+        state = load(project)
+        state["history_rows"] = [{key: row.get(key) for key in ("at", "change")} for row in history(project, 1000) if row.get("ticket") == ticket][:25]
+        with ASKS_LOCK:
+            talk = load_asks(project).get(ticket) or []
+        prompt = watch.ask_brief(project, me, ticket, facts, state, could_not, newest([one for one in talk if not one.get("failed")], ASK_TOLD))
+        job["steps"].append("%s is answering" % config["label"])
+        cwd = tempfile.mkdtemp(prefix="tickets-board-")      # outside every project, so no project's instructions are loaded
+        command, changes, stdin_text = judge_command(config, prompt, cwd, {"project": project, "bin": paths.BIN}, system=ASK_SYSTEM, partial=True)
+        ended = drive(job, dict(config, timeout_minutes=min(5, float(config.get("timeout_minutes") or 5))), command, changes, stdin_text, cwd)
+        if job["status"] == "running":
+            answer = (job.get("answer") or job.get("partial") or "").strip()
+            if answer and not job.get("error"):
+                job.update(status="done", finished=now())
+                answer, action = split_action(answer)
+                ask_said(project, ticket, "agent", answer or "Shall I do that?", agent=config["label"], **({"action": action} if action else {}))
+            else:
+                job.update(status="failed", finished=now(), error=job.get("error") or "%s stopped with code %s and no answer."
+                           % (config["label"], ended[0] if ended else "?"))
+    except Exception as error:      # whatever went wrong is said in the chat, not left as a turn that never ends
+        job.update(status="failed", error=str(error) or error.__class__.__name__, finished=now())
+    finally:
+        if cwd:
+            shutil.rmtree(cwd, ignore_errors=True)
+        if job["status"] == "running":
+            job.update(status="failed", error="The run stopped unexpectedly.", finished=now())
+        if job["status"] != "done":
+            ask_said(project, ticket, "agent", "No answer: " + short_text(job.get("error") or "the agent stopped"), failed=True)
+        record_usage(project, dict(job, mode="ask"))
+        with ASKS_LOCK:
+            ASKS.pop((project, ticket), None)
+
+
+def start_ask(project, ticket, text):
+    """Ask the agent something about one ticket. The answer is written in the background; `ask_view` shows it arriving."""
+    check_name(project)
+    if not isinstance(ticket, str) or not TICKET.match(ticket):
+        raise ValueError("a ticket looks like ABC-1")
+    ticket = ticket.upper()
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise ValueError("ask something about the ticket")
+    if len(text) > 2000:
+        raise ValueError("keep the question under 2000 characters")
+    if ticket not in load(project)["tickets"]:
+        raise ValueError("%s is not on the board for %s" % (ticket, project))
+    with ASKS_LOCK:
+        waiting = pending_action(load_asks(project).get(ticket) or [])
+    if waiting and YES.match(text) and not ((project, ticket) in ASKS and ASKS[(project, ticket)]["status"] == "running"):
+        # A typed yes to the change the agent asked about is the same as pressing Do it.
+        view = confirm_ask(project, ticket)
+        with ASKS_LOCK:
+            talks = load_asks(project)
+            talks[ticket].append({"role": "you", "text": text, "at": now()})
+            write_asks(project, talks)
+        return ask_view(project, ticket) if view else view
+    config = board_config(project)
+    judge_command(config, "", paths.HOME, {})       # says now, not after the run, when no agent is set up to answer
+    with ASKS_LOCK:
+        job = ASKS.get((project, ticket))
+        if job and job["status"] == "running":
+            raise ValueError("the last question about %s is still being answered" % ticket)
+        job = {"project": project, "ticket": ticket, "status": "running", "started": now(), "finished": None,
+               "steps": ["Reading the ticket"], "calls": 0, "error": None, "summary": None, "log": [], "partial": "",
+               "agent": config["label"], "model": config.get("model") or "default", "effort": config.get("effort") or "default"}
+        ASKS[(project, ticket)] = job
+    ask_said(project, ticket, "you", text)
+    threading.Thread(target=run_ask, args=(project, ticket, job, config), daemon=True).start()
+    return ask_view(project, ticket)
+
+
+def clear_ask(project, ticket):
+    """Forget a ticket's conversation. Not while an answer is being written."""
+    check_name(project)
+    ticket = str(ticket or "").upper()
+    with ASKS_LOCK:
+        job = ASKS.get((project, ticket))
+        if job and job["status"] == "running":
+            raise ValueError("an answer about %s is still being written" % ticket)
+        talks = load_asks(project)
+        if talks.pop(ticket, None) is not None:
+            write_asks(project, talks)
+    ASK_FACTS.pop((project, ticket), None)
+    return ask_view(project, ticket)
+
+
 # ---- The automatic check: code sees what changed, and the agent is asked only then (watch.py) ----
 
 WATCHING = {}            # project -> the ticket being rechecked, or None for a whole check
 WATCH_LOCK = threading.Lock()
 TICKET = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
-
-
-AGENT_PAUSE = 30 * 60     # after the agent failed on a set of changes, how long before it is tried on the same set
 
 
 def about(project, ticket, run, ready):
@@ -1656,9 +1782,9 @@ def about(project, ticket, run, ready):
 
 
 def auto_check(project, dry_run=False, ticket=None, agent=False):
-    """One automatic check: read everything in code; the rules judge what changed, or the agent does with "judge": "agent".
-    With `ticket`, that ticket is judged again even when code saw no change in it, by rule unless `agent` is set
-    or the check judges with the agent anyway. The answer then carries that ticket (`about`)."""
+    """One check: read everything in code, and judge every ticket by rule. With `ticket`, that ticket is judged again
+    even when code saw no change in it: by rule, or by the agent with `agent`. The answer then carries that ticket
+    (`about`)."""
     import watch
     started = time.time()
     result = {"project": project, "checked_at": now(), "saved": False, "changed": [], "agent": None}
@@ -1673,76 +1799,56 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
                 json.dump({key: value for key, value in result.items() if key != "about"}, handle, indent=1)
         return result
 
-    config = board_config(project)
-    rules_only = judge_by_rules(config) and not (ticket and agent)
-    result["judge"] = "rules" if rules_only else "agent"
+    by_agent = bool(ticket and agent)
     try:
-        ready = prepare(project, rules_only=rules_only, recheck=ticket if rules_only else None)
+        ready = prepare(project, recheck=None if by_agent else ticket)
     except Exception as error:      # a broken source must not end the loop
         result["error"] = "%s: %s" % (error.__class__.__name__, error)
         return done()
-    if ticket:
-        one = (ready["detail"].get("tickets") or {}).get(ticket)
-        if one is None:
-            result["note"] = "%s is not in the open list any more, so only the check ran" % ticket
-        elif not rules_only:
-            # Asked for by hand: the agent reads it again even though code saw nothing new.
-            one["unchanged"], one["reads"] = False, True
-            if ticket not in ready["changed"]:
-                ready["changed"].append(ticket)
-            if ticket not in ready["reading"]:
-                ready["reading"].append(ticket)
-    result.update(sources=ready["sources"], tickets=len(ready["run"]["tickets"]), changed=ready["changed"],
-                  reading=ready["reading"], timings=ready["facts"].get("timings"))
+    if ticket and ticket not in (ready["detail"].get("tickets") or {}):
+        result["note"] = "%s is not in the open list any more, so only the check ran" % ticket
+        by_agent = False
+    result.update(judge="agent" if by_agent else "rules", sources=ready["sources"], tickets=len(ready["run"]["tickets"]),
+                  changed=ready["changed"], timings=ready["facts"].get("timings"))
     if ready["unread"]:
         # Judging on half the facts would only be a guess, so it waits for the source to come back.
         result["waiting"] = "could not read %s" % ", ".join(ready["unread"])
         return done()
     run, old = ready["run"], ready["old"]
-    if rules_only:
+    if not by_agent:
         if dry_run:
-            result["would"] = "nothing: the rules see no change" if watch.same(run, old) else "save what the rules found; no agent"
+            result["would"] = "nothing: the rules see no change" if watch.same(run, old) else "save what the rules found"
         elif not watch.same(run, old) and load(project).get("at") == old.get("at"):
             save(project, run)
             result["saved"] = True
         if ticket and not dry_run:
             result["about"] = about(project, ticket, run, ready)
         return done()
-    if not ready["reading"]:
-        # Nothing with words to read: a status, a commit, a push or a vote is judged by rule, and saved without the agent.
-        if dry_run:
-            result["would"] = "nothing: no ticket changed" if watch.same(run, old) else "save what the rules found; nothing new to read, so no agent"
-        elif not watch.same(run, old) and load(project).get("at") == old.get("at"):
-            save(project, run)
-            result["saved"] = True
-        return done()
     if dry_run:
-        result["would"] = "ask the agent to read %s" % ", ".join(ready["reading"])
+        result["would"] = "ask the agent to read %s" % ticket
         return done()
-    last = watch.last_status(project)
-    failed = watch.parse_time(last.get("agent_failed_at"))
-    if not ticket and failed and last.get("failed_for") == sorted(ready["reading"]) and (watch.utc_now() - failed).total_seconds() < AGENT_PAUSE:
-        result.update(agent="waiting", error=last.get("error"), agent_failed_at=last["agent_failed_at"], failed_for=last["failed_for"])
-        return done()
+    # Asked for by hand: the agent reads it again even though code saw nothing new.
+    ready["detail"]["tickets"][ticket]["unchanged"] = False
+    if ticket not in ready["changed"]:
+        ready["changed"].append(ticket)
+    config = board_config(project)
     with JOBS_LOCK:
         job = JOBS.get(project)
         if job and job["status"] == "running":
             result["agent"] = "an agent check is already running"
             return done()
         job = {"project": project, "status": "running", "started": now(), "finished": None, "auto": True,
-               "steps": ["Checking %s again" % ticket if ticket and ready["reading"] == [ticket] else "New comments on %s" % ", ".join(ready["reading"])],
-               "calls": 0, "error": None, "log": [],
+               "steps": ["Checking %s again" % ticket], "calls": 0, "error": None, "log": [],
                "agent": config["label"], "model": config.get("model") or "default", "effort": config.get("effort") or "default"}
         JOBS[project] = job
     try:
-        work_lean(project, job, config, ready=ready, scope="changed")
+        work_lean(project, job, config, ready=ready, only=ticket)
     finally:
         finish(project, job)
     result.update(agent=job["status"], saved=job["status"] == "done")
     if job["status"] != "done":
-        result.update(error=job.get("error"), agent_failed_at=now(), failed_for=sorted(ready["reading"]))
-    if ticket:
-        result["about"] = about(project, ticket, load(project) if job["status"] == "done" else run, ready)
+        result["error"] = job.get("error")
+    result["about"] = about(project, ticket, load(project) if job["status"] == "done" else run, ready)
     return done()
 
 
@@ -1794,7 +1900,6 @@ def watch_summary(project):
     config = board_config(project if project and NAME.match(project) else None)
     last = watch.last_status(project) if project and NAME.match(project) else {}
     return {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2),
-            "judge": "rules" if judge_by_rules(config) else "agent",
             "running": project in WATCHING, "rechecking": WATCHING.get(project),
             "checked_at": last.get("checked_at"), "error": last.get("error"),
             "saved": last.get("saved"), "changed": last.get("changed") or [], "sources": last.get("sources") or {},
@@ -1882,7 +1987,7 @@ def restart_on_new_code():
     if time.time() - CODE_SEEN[1] < CODE_SETTLES:
         return
     with WATCH_LOCK:
-        if WATCHING or any(job["status"] == "running" for job in JOBS.values()):
+        if WATCHING or any(job["status"] == "running" for job in list(JOBS.values()) + list(ASKS.values())):
             return
         if not code_reads():
             CODE_SEEN[1] = time.time()      # look again once it has settled anew
@@ -2099,6 +2204,7 @@ class Board(BaseHTTPRequestHandler):
                 state["default_chat"] = default_chat(board_config(project))
                 state["watch"] = watch_summary(project)
                 state["acts"] = acts(project)
+                state["asks"] = asks(project)
                 import act
                 state["act_ready"] = act.readiness(project)
                 entry = project_entry(project)
@@ -2137,6 +2243,8 @@ class Board(BaseHTTPRequestHandler):
                 check_everything()
                 return self.send(200, page("%s is connected" % SIGN_INS.get(source.split(":")[0], name),
                                            SIGNED_IN.get(source.split(":")[0], "") + " You can close this tab."), "text/html")
+            if url.path == "/api/ask":
+                return self.send(200, ask_view(query.get("project", [""])[0], query.get("ticket", [""])[0]))
             if url.path == "/api/act/options":
                 return self.send(200, act_options(query.get("project", [""])[0], query.get("ticket", [""])[0]))
             if url.path == "/api/history":
@@ -2151,7 +2259,7 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act", "/api/ask"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -2190,6 +2298,14 @@ class Board(BaseHTTPRequestHandler):
                     return self.send(200, act_direct(body.get("project"), body.get("ticket"), body.get("status"), body.get("comment"),
                                                      body.get("assignee")))
                 return self.send(200, start_act(body.get("project"), body.get("ticket"), body.get("text")))
+            if path == "/api/ask":
+                if not isinstance(body, dict):
+                    raise ValueError("send an object")
+                if body.get("clear"):
+                    return self.send(200, clear_ask(body.get("project"), body.get("ticket")))
+                if body.get("confirm"):
+                    return self.send(200, confirm_ask(body.get("project"), body.get("ticket")))
+                return self.send(200, start_ask(body.get("project"), body.get("ticket"), body.get("text")))
             if path == "/api/watch/run":
                 return self.send(200, check_now(body.get("project"), body.get("ticket"), body.get("agent") is True))
             if path == "/api/refresh/cancel":

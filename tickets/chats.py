@@ -104,7 +104,7 @@ class Finder:
         return path if not name.startswith(".") and os.path.isdir(path) else None
 
     def note(self, agent, cwd, at=None, name=None):
-        """Remember that an agent has worked in one of the project's folders: the New chat menu lists those first."""
+        """Remember that an agent has worked in one of the project's folders: the New session menu lists those first."""
         path = self.place(cwd)
         if not path:
             return

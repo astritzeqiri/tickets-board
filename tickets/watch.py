@@ -18,12 +18,12 @@ and Azure DevOps through their MCP servers once connected (`tickets connect`), o
 key, `az` or a token, and Jira with an email and API token saved on the board. Each project
 reads the tracker its entry names ("tracker": Linear unless it says "jira"). Each ticket gets a print of the facts it rests on.
 Slack and Wispr Flow, once connected, are searched for each open ticket's id; what they say is shown with the
-ticket and given to the agent, and the rules do not use it.
+ticket and given to the agent. The rules read one thing from it: a question you answered in Slack is answered.
 
   nothing changed   nothing is saved and no agent runs
-  a ticket changed  the rules judge and word it; with "judge": "agent", the check agent does
+  a ticket changed  the rules judge and word it
 
-So an agent runs only when asked for, and only about what changed. A source that cannot be read
+An agent runs only when asked for: Check with agent for every ticket, Check again with the agent for one. A source that cannot be read
 is named, and the check waits for it rather than guess. It only reads: it never changes a
 ticket or a pull request.
 
@@ -33,6 +33,7 @@ reading, fill in what needs no judgement, and stand in when the agent leaves a t
 import base64
 import concurrent.futures
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -57,7 +58,6 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 LANDED = ("merged", "staging", "production")
 OPEN_STATES = ("started", "unstarted", "backlog", "triage")
 PRIORITY = {"Urgent": 1, "High": 2, "Medium": 3, "Low": 4}
-ADOPT_WITHIN = 45 * 60      # an agent's check this fresh is kept as it is, word for word
 FAR_BEHIND = 100            # commits behind main before a pull request is called out
 QUIET_DAYS = 5
 # A ticket you have a chat about is on the board even when Linear assigns it to someone else or nobody,
@@ -1464,6 +1464,7 @@ SLACK_MENTION = re.compile(r"@(U[A-Z0-9]{6,})\b")      # a mention whose name Sl
 # with the Slack app's reactions:read scope; a token made before it had that scope goes on without them.
 SLACK_REACTIONS = "slack_get_reactions"
 SLACK_REACTIONS_PER_CHECK = 15
+SLACK_REPLIES_PER_CHECK = 5  # conversations asked what you wrote in them, to find your reply to a message there
 SLACK_AT_ONCE = 5           # how many requests one check has out to Slack at a time
 SLACK_ON_IT = re.compile(r"^(loading|spinner|spinning|eyes|eyes[_-].*|.*[_-]eyes|hourglass|hourglass_flowing_sand|looking|reviewing|"
                          r"in[_-]progress|in[_-]review|working[_-]on[_-]it|on[_-]it|wip|construction|loading[_-].*|.*[_-]loading)$")
@@ -1586,16 +1587,13 @@ def slack_results(text, ticket_id, me, known):
         one = {"at": at, "by": person, "me": bool(me) and person == me, "where": where,
                "text": about_ticket(words, ticket_id) or short(" ".join(words.split()), 200) if ticket_id else words,
                "url": link.group(1) if link else None}
-        if ticket_id:
-            # Where it is, to read the reactions on a message of yours.
-            one.update(channel=channel.group(2) if channel else None, ts=stamp)
-        else:
-            # For slack_asks: the conversation and thread, to tell whether you replied there, and whether it names you.
-            thread = re.search(r"thread_ts=([0-9.]+)", field("Permalink"))
-            one.update(channel=channel.group(2) if channel else None, kind=channel.group(1).strip() if channel else "",
-                       ts=stamp, thread=thread.group(1) if thread else stamp,
-                       names_me=bool(me) and ("<@%s" % me in body or "@%s" % me in body
-                                              or bool(known.get(me)) and "@" + known[me] in words))
+        # Where it is, to read the reactions on a message of yours: the conversation and thread, to tell whether you
+        # replied there, and whether it names you.
+        thread = re.search(r"thread_ts=([0-9.]+)", field("Permalink"))
+        one.update(channel=channel.group(2) if channel else None, kind=channel.group(1).strip() if channel else "",
+                   ts=stamp, thread=thread.group(1) if thread else stamp,
+                   names_me=bool(me) and ("<@%s" % me in body or "@%s" % me in body
+                                          or bool(known.get(me)) and "@" + known[me] in words))
         found.append(one)
     return found
 
@@ -1607,6 +1605,26 @@ def slack_find(server, ticket_id, since, me, known):
     if not isinstance(got, dict) or not isinstance(got.get("results"), str):
         raise mcp.Failed("its search answered in a shape this does not know")
     return slack_results(got["results"], ticket_id, me, known)
+
+
+def slack_mine(server, channel, since, me, known):
+    """What you wrote in one conversation since a time, as slack_results gives it, with each message's whole text."""
+    got = server.call(SLACK_SEARCH, {"query": "from:me in:<#%s>" % channel, "after": str(int(since)), "limit": 20, "sort": "timestamp",
+                                     "content_types": "messages", "include_context": False, "include_bots": False})
+    if not isinstance(got, dict) or not isinstance(got.get("results"), str):
+        raise mcp.Failed("its search answered in a shape this does not know")
+    return slack_results(got["results"], None, me, known)
+
+
+def slack_reply(message, mine):
+    """Your reply to someone's Slack message, from what you wrote in its conversation (`mine`): the first thing you
+    wrote after it, in the DM it is in, or in its own thread anywhere else. None while you have not."""
+    after_it = [one for one in mine
+                if float(one["ts"]) > float(message["ts"]) and (message.get("kind") == "DM" or one.get("thread") == message.get("thread"))]
+    if not after_it:
+        return None
+    first = min(after_it, key=lambda one: float(one["ts"]))
+    return {"at": first["at"], "text": short(" ".join((first.get("text") or "").split()), 300), "url": first.get("url")}
 
 
 def slack_reaction_kind(emoji):
@@ -1723,7 +1741,14 @@ def read_talk(source, project, ids):
                 raise failed[0]
             for ticket_id, answer in zip(due, answers):
                 if not isinstance(answer, mcp.Failed):      # one that failed keeps what it said, and is asked again next check
-                    kept[ticket_id] = {"at": now, "found": sorted(answer, key=lambda one: one.get("at") or "", reverse=True)[:TALK_SHOWN]}
+                    # A reply of yours, once found, is kept: the message it answers stays answered.
+                    replies = {(one.get("channel"), one.get("ts")): one["reply"]
+                               for one in (kept.get(ticket_id) or {}).get("found") or [] if one.get("reply")}
+                    found = sorted(answer, key=lambda one: one.get("at") or "", reverse=True)[:TALK_SHOWN]
+                    for one in found:
+                        if (one.get("channel"), one.get("ts")) in replies:
+                            one["reply"] = replies[(one.get("channel"), one.get("ts"))]
+                    kept[ticket_id] = {"at": now, "found": found}
             if source == "slack":
                 # Reactions on your own messages about the tickets just searched: someone may be on it, or done.
                 mine = [one for ticket_id in due for one in (kept.get(ticket_id) or {}).get("found") or []
@@ -1748,6 +1773,23 @@ def read_talk(source, project, ids):
                         one["reactions"] = reactions
                     else:
                         one.pop("reactions", None)
+                # Whether you answered: a message from someone else, in a DM with you or naming you, is answered once you
+                # wrote after it in that DM, or in its thread. One search per conversation says what you wrote there.
+                open_ones = [one for ticket_id in due for one in (kept.get(ticket_id) or {}).get("found") or []
+                             if me and not one.get("me") and not one.get("reply") and one.get("channel") and one.get("ts")
+                             and (one.get("kind") == "DM" or one.get("names_me"))]
+                places = sorted({one["channel"] for one in open_ones})[:SLACK_REPLIES_PER_CHECK]
+                oldest = {place: min(float(one["ts"]) for one in open_ones if one["channel"] == place) for place in places}
+                with concurrent.futures.ThreadPoolExecutor(max_workers=SLACK_AT_ONCE) as pool:
+                    wrote = dict(zip(places, pool.map(quietly(lambda place: slack_mine(server, place, oldest[place], me, known)), places)))
+                for one in open_ones:
+                    mine_there = wrote.get(one["channel"])
+                    if isinstance(mine_there, mcp.SignIn):
+                        raise mine_there
+                    if isinstance(mine_there, list):       # a search that failed leaves the message as it is, to ask again
+                        reply = slack_reply(one, mine_there)
+                        if reply:
+                            one["reply"] = reply
                 # Who wrote or is mentioned, where Slack's answer gave only an id: asked of their profile, a few each check.
                 unknown = sorted({person for entry in kept.values() for one in entry.get("found") or []
                                   for person in [one.get("by")] + SLACK_MENTION.findall(one.get("text") or "")
@@ -1776,9 +1818,8 @@ def read_talk(source, project, ids):
                 one["by"] = "you" if one.get("me") else known.get(one.get("by")) or "someone"
                 one["text"] = SLACK_MENTION.sub(lambda got: "@" + ("you" if got.group(1) == me else known.get(got.group(1), got.group(1))),
                                                 one.get("text") or "")
-                one.pop("me", None)
-                one.pop("channel", None)
-                one.pop("ts", None)
+                for key in ("me", "channel", "ts", "kind", "thread", "names_me"):
+                    one.pop(key, None)
         if found:
             said[ticket_id] = found
     return said
@@ -1845,9 +1886,7 @@ def slack_asks(project):
             def replied(key):
                 # A DM is one conversation; in a channel or a group, only a reply in the message's own thread answers it.
                 one = where[key]
-                got = search("from:me in:<#%s>" % one["channel"]) if one["channel"] else []
-                return any(float(reply["ts"]) > float(one["ts"]) and (one["kind"] == "DM" or reply["thread"] == one["thread"])
-                           for reply in got)
+                return bool(one["channel"]) and slack_reply(one, slack_mine(server, one["channel"], since, me, known)) is not None
 
             # Whether you replied is asked of the newest few each time; a reply, once seen, is kept.
             unknown = sorted((ask["key"] for ask in found.values() if not ask["replied"]),
@@ -1957,8 +1996,10 @@ def people_from(issues, prs, me, talk=None):
     return found
 
 
+@functools.lru_cache(maxsize=4096)
 def plain(text):
-    """A comment's words: no code, images, links or Markdown marks."""
+    """A comment's words: no code, images, links or Markdown marks. Kept per text, since every rule that reads a
+    comment starts here."""
     text = re.sub(r"```.*?```", " ", text or "", flags=re.DOTALL)
     text = re.sub(r"</?[a-z][a-z0-9-]*\b[^>]*>", " ", text)       # <user id="…" notify />, <linear-image>: Linear's own tags
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
@@ -1988,6 +2029,17 @@ def named(text, people):
     return out
 
 
+def own_handles(name):
+    """Every way a person may be written after an @: their handles, and their name as it is."""
+    return handles(name) | ({name.lower()} if name else set())
+
+
+def mention_handles(text, people):
+    """The handles a plain text @-mentions: the ones written as handles, and those of the people named in full."""
+    found = {handle.lower().rstrip(".") for handle in MENTION.findall(text)}
+    return found | {handle for name in named(text, people) for handle in handles(name)}
+
+
 def asked(comment, people, me=None):
     """The people a comment asks something of: who it @-mentions, leaving out those only copied in (`CC: @x`)."""
     sentences = re.split(r"(?<=[.!?])\s", plain(comment["text"]))
@@ -1996,7 +2048,7 @@ def asked(comment, people, me=None):
 
 def same_person(one, other):
     """True when two names, or a name and a handle, are likely the same person: `Dana Lee` and `dana.lee`."""
-    return bool((handles(one) | {(one or "").lower()}) & (handles(other) | {(other or "").lower()}) - {""})
+    return bool(own_handles(one) & own_handles(other))
 
 
 def my_ask(comments, people, me=None):
@@ -2029,7 +2081,7 @@ def my_ask(comments, people, me=None):
 
 def mentioned(comment, people, me=None):
     """The people a comment @-mentions, by name where it is known, leaving out the person themself."""
-    mine = handles(me) | ({me.lower()} if me else set())
+    mine = own_handles(me)
     text = plain(comment["text"])
     full = named(text, people)
     out = [name for name in full if not handles(name) & mine]
@@ -2071,12 +2123,10 @@ def said_to(comment, who, people):
     # A list's numbers would end a sentence at "1.": what follows them is the sentence.
     # A line ends a sentence too: a heading such as "**Questions**" has no full stop.
     lines = [re.sub(r"(?<!\S)\d{1,2}[.)](?=\s)", " ", plain(line)) for line in (comment["text"] or "").splitlines()]
-    theirs = handles(who) | ({who.lower()} if who else set())
+    theirs = own_handles(who)
     sentences = [one for line in lines if line.strip() for one in re.split(r"(?<=[.!?])\s", " ".join(line.split()))]
     for at, sentence in enumerate(sentences):
-        found = {handle.lower().rstrip(".") for handle in MENTION.findall(sentence)}
-        found |= {handle for name in named(sentence, people) for handle in handles(name)}
-        if found & theirs:
+        if mention_handles(sentence, people) & theirs:
             return sentences, at
     return sentences, None
 
@@ -2111,10 +2161,8 @@ def asks_me(comment, me, people, question=False):
     if not comment or comment["me"]:
         return False
     text = plain(comment["text"])
-    mine = handles(me) | ({me.lower()} if me else set())
-    found = {handle.lower().rstrip(".") for handle in MENTION.findall(text)}
-    found |= {handle for name in named(text, people) for handle in handles(name)}
-    if found & mine:
+    found = mention_handles(text, people)
+    if found & own_handles(me):
         return asks(text) if question else True
     return asks(text) and not found
 
@@ -2148,6 +2196,17 @@ def promises_deploy(comment):
     return not asks(text) and bool(PROMISES_DEPLOY.search(text))
 
 
+def answered_in_slack(comment, slack):
+    """Your reply in Slack that answers someone's comment on the ticket: they wrote to you about the ticket there,
+    and you wrote back after the comment. Returns that reply (`at`, `text`, `url`), or None."""
+    if not comment or comment["me"]:
+        return None
+    replies = [message["reply"] for message in slack or []
+               if isinstance(message.get("reply"), dict) and message.get("by") != "you"
+               and same_person(message.get("by"), comment["by"]) and after(message["reply"].get("at"), comment["at"])]
+    return max(replies, key=lambda reply: reply.get("at") or "") if replies else None
+
+
 def after(one, other):
     """True when time `one` is later than time `other`; an unknown time is never later."""
     one, other = parse_time(one), parse_time(other)
@@ -2158,9 +2217,38 @@ def clean_title(title):
     return TAG.sub("", title or "").strip() or title
 
 
-def judge(issue, rows, prs, prs_known, before, me, people=None):
+def pr_troubles(pr, row):
+    """What is wrong with an open pull request that is the person's to put right, by the key its mismatch has, in the
+    order a card names them. The card says the first that no weightier rule comes before; the mismatches say the rest."""
+    found = []
+    if pr["checks"] == "failing":
+        found.append("checks-failing")
+    if pr["conflicts"]:
+        found.append("conflicts")
+    if row and row.get("behind_main", 0) >= FAR_BEHIND:
+        found.append("behind-main")
+    if row and row.get("pushed") is False:
+        found.append("unpushed")
+    if not pr["reviewers"] and not pr["draft"]:
+        found.append("no-reviewer")
+    return found
+
+
+def review_is_stale(pr):
+    """True when an open pull request has waited more than two working days with no vote at all."""
+    return working_days_since(pr["created"]) > 2 and all(one["vote"] == "none" for one in pr["reviewers"])
+
+
+NUDGE = "Nudge %s for a review"     # the next step on a card whose review is stale
+
+# The mismatch a card's reason already says, so it is not said twice: by reason, the first of these that is there.
+SAID_ON_CARD = {"checks": ("checks-failing",), "conflicts": ("conflicts", "behind-main"), "push": ("unpushed",), "reviewer": ("no-reviewer",)}
+
+
+def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
     """One ticket: its stage, whose move it is, and what to say. Returns the ticket and its rank for today.
-    `people` maps @-handles to names, so a comment's mentions can be read (`people_from`)."""
+    `people` maps @-handles to names, so a comment's mentions can be read (`people_from`). `slack` is what Slack
+    says about the ticket: a question on the ticket that you answered there is answered."""
     people = people or {}
     known = issue.get("known", True)
     row = main_row(rows)
@@ -2172,6 +2260,9 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
     comment = issue["comments"][-1] if issue["comments"] else None
     quote = excerpt(comment, people) if comment else ""
     said = (": " + quote) if quote else ""
+    # The newest comment is someone else's, and you answered them in Slack: it does not wait for you any more.
+    in_slack = answered_in_slack(comment, slack)
+    and_answered = ", and you answered in Slack" if in_slack else ""
     # Your own last comments may ask someone something: whom, and the sentence that asks them.
     ask, asked_whom = my_ask(issue["comments"], people, me)
     ask_quote = ask_words(ask, asked_whom[0], people) if ask else ""
@@ -2208,6 +2299,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
         approved = [one["name"] for one in reviewers if one["vote"] == "approved"]
         pending = [one["name"] for one in reviewers if one["vote"] == "none"]
         label = "PR %s" % pr["id"]
+        wrong = pr_troubles(pr, row)
         if pr["draft"]:
             move, last, step, rank, reason = "mine", "%s is a draft" % label, "Mark it ready for review", 4, "draft"
         elif against:
@@ -2216,15 +2308,16 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             count = pr["open_threads"]
             move, last, rank, reason = "mine", "%s has %d unresolved comment%s" % (label, count, "" if count == 1 else "s"), 1, "feedback"
             step = "Answer the review comments"
-        elif pr["checks"] == "failing":
+        elif "checks-failing" in wrong:
             move, last, step, rank, reason = "mine", "Checks fail on %s" % label, "Fix the failing checks", 1, "checks"
-        elif pr["conflicts"]:
+        elif "conflicts" in wrong:
             move, last, step, rank, reason = "mine", "%s conflicts with the main branch" % label, "Merge main and fix the conflicts", 1, "conflicts"
-        elif row and row.get("behind_main", 0) >= FAR_BEHIND:
+        elif "behind-main" in wrong:
             move, last, step, rank, reason = "mine", "%s is %d commits behind the main branch" % (label, row["behind_main"]), "Merge main into the branch", 1, "conflicts"
-        elif row and row.get("pushed") is False:
+        elif "unpushed" in wrong:
             move, last, step, rank, reason = "mine", "Local commits are not on %s" % label, "Push your commits", 3, "push"
-        elif comment and after(comment["at"], pr["created"]) and asks_me(comment, me, people) and not pushed_since(comment, row, me):
+        elif (comment and after(comment["at"], pr["created"]) and asks_me(comment, me, people) and not pushed_since(comment, row, me)
+              and not in_slack):
             # Asked on the ticket after the pull request was opened: the review waits less than the question does.
             move, last, step, rank, reason = "mine", "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"], 1, "answer"
         elif (ask and after(ask["at"], pr["created"]) and asks(plain(ask["text"]))
@@ -2239,7 +2332,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             move, waiting_on, since, reason = "theirs", comment["by"], comment["at"], "deploy"
             last = "%s said on the ticket%s" % (comment["by"], said)
             step = "Wait for %s to deploy, then follow %s" % (comment["by"], label)
-        elif not reviewers:
+        elif "no-reviewer" in wrong:
             move, last, step, rank, reason = "mine", "%s has no reviewer" % label, "Add a reviewer", 3, "reviewer"
         elif blockers:
             # Another ticket has to land first: the review alone does not free it.
@@ -2258,11 +2351,11 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             step = "Wait for %s" % waiting_on
             if comment and not comment["me"] and after(comment["at"], pr["created"]):
                 # Said on the ticket since the pull request went up: worth quoting, though the review is still the wait.
-                last = "%s commented on the ticket%s; %s is waiting for a review" % (comment["by"], said, label)
+                last = "%s commented on the ticket%s%s; %s is waiting for a review" % (comment["by"], said, and_answered, label)
             elif ask and after(ask["at"], pr["created"]) and asks(plain(ask["text"])):
                 last = "%s is waiting for a review; you asked %s on the ticket%s" % (label, names(asked_whom), ask_said)
-            if pending and not approved and working_days_since(pr["created"]) > 2:
-                step = "Nudge %s for a review" % waiting_on
+            if pending and not approved and review_is_stale(pr):
+                step = NUDGE % waiting_on
     elif where in LANDED:
         place = {"merged": "merged to the main branch", "staging": "on staging", "production": "on production"}[where]
         if row.get("deploy_tag"):
@@ -2319,6 +2412,10 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             move, waiting_on, since, reason = "theirs", asked, ask["at"], "reply"
             last = "%s commented on the ticket%s; no answer from %s yet" % (comment["by"], said, asked)
             step = "Read %s's comment; wait for %s to answer the plan" % (comment["by"], asked)
+        elif comment and in_slack:
+            move, waiting_on, since, reason, read = "theirs", comment["by"], in_slack["at"], "reply", True
+            last = "%s replied on the ticket%s%s" % (comment["by"], said, and_answered)
+            step = "Wait for %s" % comment["by"]
         elif comment:
             move, rank, reason = "mine", 3, "answer"
             last, step = "%s replied on the ticket%s" % (comment["by"], said), "Read the reply, then start building"
@@ -2340,22 +2437,23 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             move, rank, waiting_on, since, reason, answered = "mine", min(rank, 3), None, None, "answer", comment["by"]
             answered_at = comment.get("at")
             last = "%s answered you on the ticket%s" % (comment["by"], said)
-            step = "Tell your chat that %s answered, and go on" % comment["by"]
-        elif asks_me(comment, me, people, question=stage == "not_started"):
+            step = "Tell your session that %s answered, and go on" % comment["by"]
+        elif asks_me(comment, me, people, question=stage == "not_started") and not in_slack:
             move, rank, waiting_on, since, reason = "mine", min(rank, 3), None, None, "answer"
             last, step = "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"]
         elif stage != "waiting":
-            last = "%s commented on the ticket%s" % (comment["by"], said)
+            last = "%s commented on the ticket%s%s" % (comment["by"], said, and_answered)
     mention = issue.get("mention")
     if mention and not done and not held:
         who = mention["by"] if mention["by"] != "someone" else "Someone"
         words = to_me({"text": mention["text"]}, me, people) if mention.get("text") else ""
+        mention_answers = answers_me(mention, issue["comments"], me, people)
         if mention["where"] == "slack":
             words = slack_ask_words(mention["text"], issue["id"], people)
             place = mention.get("place") or ""
             said_to_me = "%s wrote to you %s%s" % (who, "in Slack" if place.startswith("a DM") or not place else "in %s on Slack" % place,
                                                   (": " + words) if words else "")
-        elif answers_me(mention, issue["comments"], me, people):
+        elif mention_answers:
             said_to_me = "%s answered you on the ticket%s" % (who, (": " + words) if words else "")
         else:
             said_to_me = "%s mentioned you %s%s" % (who, "on the ticket" if mention["where"] == "comment" else "in its description",
@@ -2374,13 +2472,13 @@ def judge(issue, rows, prs, prs_known, before, me, people=None):
             # Below a question on a ticket of your own (3), above starting new work.
             move, rank, waiting_on, since, reason = "mine", min(rank, 4), None, None, "answer"
             last, step = said_to_me, "Answer %s" % who
-        if answers_me(mention, issue["comments"], me, people):
+        if mention_answers:
             # A reply to what you asked, with nothing asked back: the next step is yours, in the chat that asked.
             answered, answered_at = who, mention.get("at")
             # The same comment, said twice ("Dana answered you…; Dana replied…"), is said once.
             last = "; ".join(part for at, part in enumerate(last.split("; "))
                              if not at or not part.startswith(("%s replied" % who, "%s answered" % who)))
-            step = "Tell your chat that %s answered, and go on" % who
+            step = "Tell your session that %s answered, and go on" % who
     if issue["blocks"] and move == "mine":
         rank = 0
     if issue.get("by_chat"):
@@ -2482,47 +2580,12 @@ def fingerprint(issue, rows, prs, prs_known):
     }
 
 
-def coarse(stage):
-    return stage if stage in ("review", "done") + LANDED else "early"
-
-
-def unchanged(before, prints, issue, prs, judged):
-    """True when nothing this check could read differs from what the ticket's words were written on.
-    A source with no print on either side proves nothing, so it never counts as a change by itself:
-    a source that comes back, or goes away, leaves the words alone."""
-    old = before.get("facts") if isinstance(before.get("facts"), dict) else {}
-    seen = before.get("seen") or {}
-    for part in ("issue", "git", "prs"):
-        if prints[part] is None:
-            continue
-        if old.get(part) is not None:
-            if old[part] != prints[part]:
-                return False
-        elif part == "issue":
-            # Written before Linear had a print: an agent's check, or one made while Linear could not be read.
-            was, now = parse_time(seen.get("linear_updated_at")), parse_time(issue["updated"])
-            if not was or not now or was.replace(microsecond=0) != now.replace(microsecond=0):
-                return False
-        elif part == "prs":
-            shown = next((one for one in prs if one["open"]), None) or next(iter(prs), None)
-            was = seen.get("pr") or {}
-            if (shown or {}).get("id") != was.get("id") or bool((shown or {}).get("open")) != bool(was.get("open")):
-                return False
-        elif coarse(judged.get("stage")) != coarse(before.get("stage")):
-            return False
-    return True
-
-
-def new_text(issue, prs, before):
-    """True when the ticket has words the last check did not see: a comment by someone else, or a new
-    unresolved review thread. A status, a commit, a push or a vote is read by rule; text is what an agent is for."""
-    seen = (before or {}).get("seen") or {}
-    last = issue["comments"][-1] if issue["comments"] else None
-    if last and not last["me"] and (not seen.get("last_comment_at") or after(last["at"], seen["last_comment_at"])):
-        return True
-    pr = next((one for one in prs if one["open"]), None)
-    was = seen.get("pr") or {}
-    return bool(pr and (pr.get("open_threads") or 0) > ((was.get("open_threads") or 0) if was.get("id") == pr["id"] else 0))
+def same_facts(before, prints):
+    """True when nothing this check could read differs from what the ticket's card was written on. A source with
+    no print on either side proves nothing, so one that could not be read, then or now, never counts as a change.
+    A card saved with no prints at all is taken as changed, and written again."""
+    old = before.get("facts") if isinstance(before.get("facts"), dict) else None
+    return bool(old) and all(prints[part] is None or old.get(part) in (None, prints[part]) for part in prints)
 
 
 def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
@@ -2558,30 +2621,34 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
                 and days_since(issue["updated"]) >= QUIET_DAYS):
             add(ticket_id, "in-progress-nothing", "%s says %s, but there is no plan, branch or pull request, and nothing moved for %d days."
                 % (said, status, days_since(issue["updated"])))
+        # What the card already says is not said again as a mismatch: its reason names the first of the pull request's
+        # troubles, and a stale review is its next step. The others are still listed here.
+        card = tickets.get(ticket_id) or {}
+        wrong = pr_troubles(pr, row) if pr else []
+        told = next((kind for kind in SAID_ON_CARD.get(card.get("reason"), ()) if kind in wrong), None) if card.get("move") == "mine" else None
         for one in rows:
             if one["stage"] in LANDED:
                 continue
             if one.get("uncommitted_files"):
                 add(ticket_id, "uncommitted", "%s in %s has %d uncommitted file%s." % (one.get("branch"), one["repo"], one["uncommitted_files"], "" if one["uncommitted_files"] == 1 else "s"))
-            elif one.get("pushed") is False and (pr or one["stage"] == "review"):
+            elif one.get("pushed") is False and (pr or one["stage"] == "review") and not (one is row and told == "unpushed"):
                 add(ticket_id, "unpushed", "%s in %s has local commits that are not pushed." % (one.get("branch"), one["repo"]))
         if pr:
-            if pr["conflicts"]:
-                add(ticket_id, "conflicts", "PR %s conflicts with the main branch." % pr["id"])
-            if pr["checks"] == "failing":
-                add(ticket_id, "checks-failing", "PR %s has failing checks." % pr["id"])
-            if row and row.get("behind_main", 0) >= FAR_BEHIND:
-                add(ticket_id, "behind-main", "PR %s is %d commits behind the main branch." % (pr["id"], row["behind_main"]))
-            if not pr["reviewers"] and not pr["draft"]:
-                add(ticket_id, "no-reviewer", "PR %s has no reviewer." % pr["id"])
-            elif (tickets.get(ticket_id, {}).get("move") == "theirs" and working_days_since(pr["created"]) > 2
-                  and all(one["vote"] == "none" for one in pr["reviewers"])):
+            says = {"conflicts": "PR %s conflicts with the main branch." % pr["id"],
+                    "checks-failing": "PR %s has failing checks." % pr["id"],
+                    "behind-main": "PR %s is %d commits behind the main branch." % (pr["id"], (row or {}).get("behind_main", 0)),
+                    "no-reviewer": "PR %s has no reviewer." % pr["id"]}
+            for kind in wrong:
+                if kind in says and kind != told:
+                    add(ticket_id, kind, says[kind])
+            nudged = card.get("reason") == "review" and card.get("next") == NUDGE % card.get("waiting_on")
+            if "no-reviewer" not in wrong and card.get("move") == "theirs" and review_is_stale(pr) and not nudged:
                 add(ticket_id, "stale-pr", "PR %s has waited %d working days with no vote." % (pr["id"], working_days_since(pr["created"])))
         if len({one["stage"] for one in rows}) > 1 and len({one["repo"] for one in rows}) > 1:
             add(ticket_id, "two-repos", "It has work in %s at different stages: %s."
                 % (names(sorted({one["repo"] for one in rows})), ", ".join("%s is %s" % (one["repo"], one["stage"]) for one in rows)))
         if known and issue.get("by_chat") and not done:
-            add(ticket_id, "chat-not-assigned", "You have a chat about it, but %s has it %s."
+            add(ticket_id, "chat-not-assigned", "You have a session about it, but %s has it %s."
                 % (said, "assigned to %s" % issue["owner"] if issue["owner"] else "unassigned"))
         said = [comment for comment in issue["comments"] if comment["me"]]
         if (known and not done and not pr and said and MENTIONS_PR.search(said[-1]["text"]) and days_since(said[-1]["at"]) <= 14
@@ -2766,10 +2833,10 @@ def gather(project, old):
     return {"issues": issues, "me": me, "git": git, "prs": prs, "prs_known": prs_known, "talk": talk, "timings": timings}, problems, sources
 
 
-def build(project, facts, problems, old, detail=None, rules_only=False, recheck=None):
+def build(project, facts, problems, old, detail=None, recheck=None):
     """Turn the facts into a run, in the shape `tickets state save` takes.
     `detail`, when given, is filled with what each ticket's judgement rests on, for the agent's refresh.
-    `rules_only`: no agent words this run, so every ticket gets the rules' words, changed or not.
+    Every ticket gets the rules' words, except one an agent worded that has not changed since.
     `recheck`: a ticket judged and worded again by rule even when nothing about it changed (Check again)."""
     issues, prs_known = facts["issues"], facts["prs_known"]
     for issue in issues.values():
@@ -2792,26 +2859,18 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         if ticket_id in issues:
             prs_by.setdefault(ticket_id, []).append(pr)
 
-    saved_at = parse_time(old.get("at"))
-    fresh_agent = old.get("by") != "watch" and saved_at and (utc_now() - saved_at).total_seconds() < ADOPT_WITHIN
     stamp = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
     today = stamp[:10]
     tickets, ranks, changed, kept_ids = {}, {}, [], set()
     talk = facts.get("talk") or {}
+    carry = lambda ticket, before, keys: ticket.update({key: before[key] for key in keys if before.get(key) and key not in ticket and (  # noqa: E731
+        key != "waiting_since" or (before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on")))})
     for ticket_id, issue in issues.items():
         before = before_all.get(ticket_id)
         rows, prs = rows_by.get(ticket_id, []), prs_by.get(ticket_id, [])
         if (issue.get("known", True) and issue["state_type"] in ("completed", "canceled") and before is None and not rows and not prs
                 and not issue["mine"]):
             continue
-        judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"], people)
-        prints = fingerprint(issue, rows, prs, prs_known)
-        kept = bool(before) and ticket_id != recheck and (unchanged(before, prints, issue, prs, judged) or (not before.get("facts") and fresh_agent))
-        if kept and before.get("facts"):
-            # The same facts, and the rules now answer differently than when these words were written: the rules
-            # were fixed or changed since, so the words are judged again and not kept.
-            was = before["rule"] if isinstance(before.get("rule"), dict) else before
-            kept = not any((was.get(key) or None) != (judged.get(key) or None) for key in COMPARED)
         # Slack messages and meetings that name it. Not connected: none. Could not be read: what the last check had.
         said = {}
         for key, field in TALK_FIELDS.items():
@@ -2820,37 +2879,41 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
             found = (before or {}).get(field) if talk[key] is None else talk[key].get(ticket_id)
             if found:
                 said[field] = found
+        judged, ranks[ticket_id] = judge(issue, rows, prs, prs_known, before, facts["me"], people, said.get("slack"))
+        prints = fingerprint(issue, rows, prs, prs_known)
+        same = bool(before) and same_facts(before, prints)
+        # What the rules answered when the card was written: beside an agent's words under `rule`, else the card itself.
+        # When that differs on the same facts, the rules were fixed or changed since, or time moved the ticket on.
+        was = (before["rule"] if isinstance(before.get("rule"), dict) else before) if before else {}
+        still = same and ticket_id != recheck and not any((was.get(key) or None) != (judged.get(key) or None) for key in COMPARED)
+        one = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "said": said, "people": people, "me": facts["me"]}
+        if (still and "rule" in before and before.get("reason") == "answer" and judged.get("reason") != "answer"
+                and not waits_for_an_answer(one)):
+            # An agent's card that asks for your answer, and you have answered since (a reply in Slack is not among
+            # the facts' prints): its words go, and the rules' card is news.
+            still = False
+        one["unchanged"] = still
         if detail is not None:
-            detail.setdefault("tickets", {})[ticket_id] = {"issue": issue, "rows": rows, "prs": prs, "judged": dict(judged), "unchanged": kept,
-                                                           "reads": not kept and new_text(issue, prs, before), "said": said,
-                                                           "people": people, "me": facts["me"]}
-        if kept and rules_only and before.get("facts") and "rule" not in before:
-            # Nothing changed, but the words are from before the rules judged: give it the rules' words, and no news.
-            # Words an agent wrote on Check with agent or Check again with the agent carry `rule`, and stay while the ticket does not change.
+            detail.setdefault("tickets", {})[ticket_id] = one
+        if still:
             kept_ids.add(ticket_id)
+        if still and "rule" in before:
+            ticket = dict(before)          # an agent worded it, and nothing about it changed: its words stay
+        elif still:
+            # Nothing changed: the rules' words as they are now, and no news.
             ticket = dict(judged)
-            for key in VOLATILE + ("changed_at",):
-                if before.get(key) and key not in ticket:
-                    same_wait = key != "waiting_since" or (before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on"))
-                    if same_wait:
-                        ticket[key] = before[key]
-        elif kept:
-            kept_ids.add(ticket_id)
-            ticket = dict(before)          # nothing about it changed: keep it, words and all
+            carry(ticket, before, VOLATILE + ("changed_at",))
         else:
             ticket = judged
-            for key in VOLATILE:
-                if before and before.get(key) and key not in ticket:
-                    same_wait = key != "waiting_since" or (before.get("move") == "theirs" and before.get("waiting_on") == ticket.get("waiting_on"))
-                    if same_wait:
-                        ticket[key] = before[key]
+            if before:
+                carry(ticket, before, VOLATILE)
             shown = ("stage", "move", "last", "next", "waiting_on", "reason", "linear_status", "title", "priority")
-            if ticket_id == recheck and kept is False and before and unchanged(before, prints, issue, prs, judged):
+            if ticket_id == recheck and same:
                 # Rechecked with nothing new: the rules' words replace an agent's, and new wording alone is not news.
                 shown = ("stage", "move")
             moved = before is None or any(before.get(key) != ticket.get(key) for key in shown)
             if before and before.get("facts") and moved:
-                # A source coming back changes the facts under a ticket without changing what it says: that is not news.
+                # A card saved with no prints is written again without being news: nothing says its ticket changed.
                 ticket["changed_at"] = stamp
                 changed.append(ticket_id)
             elif before and before.get("changed_at"):
@@ -2868,12 +2931,18 @@ def build(project, facts, problems, old, detail=None, rules_only=False, recheck=
         ticket.pop("blocks", None)
         if issue.get("blocks"):
             ticket["blocks"] = list(issue["blocks"])
+        # The ticket's newest comments, for the board's comment box: what a comment written there answers. A tracker
+        # that could not be read keeps the ones it had.
+        if issue.get("comments"):
+            ticket["comments"] = recent_comments(issue["comments"])
+        elif issue.get("known", True):
+            ticket.pop("comments", None)
         tickets[ticket_id] = ticket
 
     snoozed = (old.get("decisions") or {}).get("snoozed") or {}
     # Nothing moved: the focus the last check chose still stands, less what was snoozed since.
     quiet = kept_ids == set(tickets) == set(before_all)
-    keep_focus = (quiet or (fresh_agent and not changed)) and isinstance(old.get("focus"), list)
+    keep_focus = quiet and isinstance(old.get("focus"), list)
     mismatches = cross_check(issues, rows_by, prs_by, tickets, loose)
     found = {one["key"] for one in mismatches}
     # A disagreement the agent saw stays while its ticket is unchanged: a rule could not have found it again.
@@ -2987,7 +3056,7 @@ def told(ticket_id, one, before):
             if pr.get(key):
                 kept[key] = pr[key]
         if pr.get("closed"):
-            kept["closed"] = pr["closed"][:10]
+            kept["closed"] = pr["closed"][:16]     # to the minute: what was said before the merge is settled by it
         if pr.get("open_threads"):
             kept["unresolved"] = pr.get("threads") or pr["open_threads"]
         prs.append(kept)
@@ -2997,6 +3066,8 @@ def told(ticket_id, one, before):
     if said.get("slack"):
         entry["slack"] = [{"at": (message.get("at") or "")[:16], "by": "me" if message.get("by") == "you" else message.get("by"),
                            "where": message.get("where"), "text": short(message.get("text"), 300),
+                           **({"you_replied": {"at": (message["reply"].get("at") or "")[:16], "text": short(message["reply"].get("text"), 300)}}
+                              if isinstance(message.get("reply"), dict) else {}),
                            **({"reactions": ["%s :%s:%s" % (names(reaction["by"]), reaction["emoji"],
                                                             {"on_it": " (on it)", "done": " (done)"}.get(reaction.get("kind"), ""))
                                              for reaction in message["reactions"]]} if message.get("reactions") else {})}
@@ -3013,15 +3084,100 @@ def told(ticket_id, one, before):
     return {key: value for key, value in entry.items() if value is not None}
 
 
-def agent_brief(project, old, facts, run, detail, scope="all"):
-    """The prompt for the agent, and how many tickets it has to judge. No tools are needed to answer it."""
+def recent_comments(comments, limit=4):
+    """The newest comments of a ticket as its card keeps them, oldest first: who, when, the words and where they are."""
+    return [{key: value for key, value in (("at", comment.get("at")), ("by", comment.get("by")), ("me", bool(comment.get("me"))),
+                                           ("text", short_lines(comment.get("text"), 1200)), ("url", comment.get("url"))) if value not in (None, "")}
+            for comment in comments[-limit:]]
+
+
+def short_lines(text, limit):
+    """Text cut to `limit` characters with its line breaks kept, as a comment is read."""
+    text = "\n".join(line.rstrip() for line in str(text or "").strip().splitlines())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def asked_about(ticket_id, one, before):
+    """One ticket, as the agent is told about it to answer a question: what `told` gives a judgement, with every
+    comment and Slack message that was read, at more length, and without what only a judgement needs."""
+    entry = told(ticket_id, one, before)
+    for key in ("before", "rule", "changed", "short_title"):
+        entry.pop(key, None)
+    comments = one["issue"].get("comments") or []
+    if comments:
+        entry["comments"] = [{key: value for key, value in (("at", (comment["at"] or "")[:16]), ("by", "me" if comment["me"] else comment["by"]),
+                                                            ("text", comment_brief(comment["text"], 4000)), ("url", comment.get("url"))) if value}
+                             for comment in comments]
+    # Where each thing is, so an answer can link what it names.
+    if one["issue"].get("url"):
+        entry["url"] = one["issue"]["url"]
+    for kept, pr in zip(entry.get("prs") or [], one["prs"]):
+        if pr.get("url"):
+            kept["url"] = pr["url"]
+    for kept, meeting in zip(entry.get("meetings") or [], (one.get("said") or {}).get("meetings") or []):
+        if meeting.get("url"):
+            kept["url"] = meeting["url"]
+    slack = (one.get("said") or {}).get("slack") or []
+    if slack:
+        entry["slack"] = [{key: value for key, value in (
+            ("at", (message.get("at") or "")[:16]), ("by", "me" if message.get("by") == "you" else message.get("by")),
+            ("where", message.get("where")), ("text", short(message.get("text"), 2000)), ("url", message.get("url")),
+            ("you_replied", {"at": (message["reply"].get("at") or "")[:16], "text": short(message["reply"].get("text"), 2000)}
+             if isinstance(message.get("reply"), dict) else None),
+            ("reactions", ["%s :%s:" % (names(reaction["by"]), reaction["emoji"]) for reaction in message.get("reactions") or []])) if value}
+                          for message in slack[:10]]
+    return entry
+
+
+# `comments` is left out: the ticket's facts carry them whole.
+ASK_CARD = ("title", "url", "linear_status", "stage", "move", "reason", "waiting_on", "waiting_since", "last", "next", "parent",
+            "priority", "repo", "branch", "links", "created", "first_seen", "changed_at", "snoozed_until", "mine", "owner")
+
+
+def ask_brief(project, me, ticket_id, facts, state, could_not_check, talk, today=None):
+    """The prompt that answers a question about one ticket. `facts`: the ticket as `asked_about` tells it, or None
+    when it could not be read now, and then the saved card stands in. `state`: the saved run. `talk`: the
+    conversation so far, oldest first, ending with the question to answer. No tools are needed to answer it."""
+    with open(os.path.join(HERE, "ask.md")) as handle:
+        rules = handle.read().strip()
+    tickets = state.get("tickets") or {}
+    saved = tickets.get(ticket_id) or {}
+    card = {key: saved[key] for key in ASK_CARD if saved.get(key) not in (None, "", [])}
+    until = ((state.get("decisions") or {}).get("snoozed") or {}).get(ticket_id)
+    if until:
+        card["snoozed_until"] = until
+    if not facts:
+        # Not read now (closed, or a source is down): what the last check kept of it.
+        facts = {key: saved[key] for key in ("title", "linear_status", "comments", "facts", "slack", "meetings") if saved.get(key)}
+        facts["id"] = ticket_id
+        facts["read"] = "at the last check (%s), not now" % (state.get("at") or "never")
+    kids = [{"id": other_id, **{key: other[key] for key in ("title", "linear_status", "stage", "move", "waiting_on", "last") if other.get(key)}}
+            for other_id, other in tickets.items() if other.get("parent") == ticket_id]
+    today = today or utc_now()
+    dump = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
+    parts = [rules, "", "Today is %s, a %s. The person is %s. Project: %s. The board last checked at %s."
+             % (today.strftime("%Y-%m-%d"), today.strftime("%A"), me or "the assignee", project, state.get("at") or "no time yet"),
+             "", "FACTS", "", "ticket: " + dump(facts), "card: " + dump(card)]
+    if kids:
+        parts.append("sub_issues: " + dump(kids))
+    parts += ["mismatches: " + dump([{"key": one.get("key"), "text": one.get("text")} for one in state.get("mismatches") or [] if one.get("ticket") == ticket_id]),
+              "history: " + dump(state.get("history_rows") or []), "could_not_check: " + dump(could_not_check or []), "", "CONVERSATION", ""]
+    for said in talk:
+        parts += ["%s: %s" % ("Person" if said["role"] == "you" else "You", said["text"]), ""]
+    parts.append("Answer the person's last message.")
+    return "\n".join(parts) + "\n"
+
+
+def agent_brief(project, old, facts, run, detail, only=None):
+    """The prompt for the agent, and how many tickets it has to judge: every ticket, or the one named in `only`.
+    No tools are needed to answer it."""
     with open(os.path.join(HERE, "judge.md")) as handle:
         rules = handle.read().strip()
     before_all = old.get("tickets") or {}
     full, lines = [], []
     for ticket_id, one in (detail.get("tickets") or {}).items():
         before = before_all.get(ticket_id)
-        if scope == "changed" and not one.get("reads"):
+        if only and ticket_id != only:
             # Judged by rule: the agent sees only enough to rank the focus list.
             card = run["tickets"].get(ticket_id) or before or {}
             lines.append({key: card.get(key) for key in ("stage", "move", "priority", "parent") if card.get(key)})
@@ -3057,12 +3213,33 @@ def agent_answer(text):
     raise ValueError("the agent's answer held no judgement to read")
 
 
+def waits_for_an_answer(one):
+    """False when nothing anyone else said about a ticket, on it or in Slack, is newer than the person's own last word
+    there (a comment of theirs, or their reply to a Slack message about it) and than its pull request's merge, which
+    settles what was asked before it. Then nothing is left for the person to answer. True when someone wrote since,
+    and when nobody said anything at all, since then nothing rules a question out."""
+    prs = one.get("prs") or []
+    issue = one["issue"]
+    slack = (one.get("said") or {}).get("slack") or []
+    theirs = [comment.get("at") for comment in issue.get("comments") or [] if not comment["me"]]
+    theirs += [(issue.get("mention") or {}).get("at")] + [message.get("at") for message in slack if message.get("by") != "you"]
+    theirs = [at for at in theirs if at]
+    settled = [comment.get("at") for comment in issue.get("comments") or [] if comment["me"]]
+    settled += [message["reply"].get("at") for message in slack if isinstance(message.get("reply"), dict)]
+    if not any(pr["open"] for pr in prs):
+        settled += [pr["closed"] for pr in prs if pr.get("closed")]
+    settled = [at for at in settled if at]
+    if not theirs or not settled:
+        return True
+    return any(all(after(at, cut) for cut in settled) for at in theirs)
+
+
 def agent_merge(old, run, detail, answer):
     """The run to save: the agent's judgement and words, on top of everything code already knows."""
     before_all = old.get("tickets") or {}
     stamp = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
     said_all = answer.get("tickets") or {}
-    tickets, judged_by_agent = {}, 0
+    tickets, judged_by_agent, overruled = {}, 0, set()
     for ticket_id, kept in run["tickets"].items():
         one = (detail.get("tickets") or {}).get(ticket_id)
         said = said_all.get(ticket_id)
@@ -3071,6 +3248,11 @@ def agent_merge(old, run, detail, answer):
             continue
         judged_by_agent += 1
         before = before_all.get(ticket_id)
+        if said.get("reason") == "answer" and one["judged"].get("reason") != "answer" and not waits_for_an_answer(one):
+            # The agent wants an answer to something the person already answered, on the ticket or in Slack, or that
+            # was said before the work merged: the rules' card stands, and so does what they say comes first.
+            overruled.add(ticket_id)
+            said = dict(said, **{key: one["judged"].get(key) for key in ("move", "reason", "waiting_on", "last", "next", "prompt")})
         ticket = dict(one["judged"])
         ticket.update(stage=said["stage"], move=said["move"], last=short(said.get("last") or ticket.get("last"), 300),
                       next=short(said.get("next"), 300) if said["move"] != "done" else "")
@@ -3104,6 +3286,8 @@ def agent_merge(old, run, detail, answer):
         elif before and before.get("changed_at"):
             ticket["changed_at"] = before["changed_at"]
         ticket["facts"] = kept.get("facts")
+        if kept.get("comments"):
+            ticket["comments"] = kept["comments"]
         for field in TALK_FIELDS.values():
             if kept.get(field):
                 ticket[field] = kept[field]
@@ -3113,8 +3297,11 @@ def agent_merge(old, run, detail, answer):
         tickets[ticket_id] = {key: value for key, value in ticket.items() if value is not None}
 
     mine = lambda ticket_id: tickets.get(ticket_id, {}).get("move") == "mine" and tickets[ticket_id].get("mine") is not False  # noqa: E731
-    focus = [{"ticket": one["ticket"], "text": short(one.get("text"), 300), "why": short(one.get("why"), 300)}
-             for one in answer.get("focus") or [] if isinstance(one, dict) and mine(one.get("ticket"))][:3]
+    by_rule = {one["ticket"]: one for one in run["focus"]}
+    focus = [by_rule[one["ticket"]] if one["ticket"] in overruled else
+             {"ticket": one["ticket"], "text": short(one.get("text"), 300), "why": short(one.get("why"), 300)}
+             for one in answer.get("focus") or [] if isinstance(one, dict) and mine(one.get("ticket"))
+             and (one["ticket"] not in overruled or one["ticket"] in by_rule)][:3]
     dropped = {key for key in answer.get("drop_mismatches") or [] if isinstance(key, str)}
     mismatches = {one["key"]: dict(one) for one in run["mismatches"] if one["key"] not in dropped}
     for one in answer.get("mismatches") or []:

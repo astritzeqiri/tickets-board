@@ -6,7 +6,7 @@ A ticket whose latest comments are the person's own may carry `asked`: whom thos
 
 A ticket may also carry `slack` (the newest Slack messages that name it: who, where, and the line that names it) and `meetings` (recorded meetings whose notes name it). Read them as you read comments: a question there to the person, or a decision, counts the same. They are often only a mention, such as a standup list: then they change nothing. A message of the person's may carry `reactions` others put on it, such as `Ana Diaz :loading: (on it)`: an hourglass, spinner or eyes on a message asking them to review means that reviewer has started, a check that they are done. Say so in `last` when it is the newest thing that happened, and keep the move theirs.
 
-A ticket with `by_chat: true` is not assigned to the person in the tracker (`owner` says to whom, or `unassigned`): it is listed because one of their chats is about it. Judge it as their work all the same.
+A ticket with `by_chat: true` is not assigned to the person in the tracker (`owner` says to whom, or `unassigned`): it is listed because one of their sessions is about it. Judge it as their work all the same.
 
 A ticket with `by_mention: true` is not assigned to the person either: it is listed because someone mentioned them on it (`mention` says who, when, where and what) and they have not commented since. A `mention` whose `where` is `slack` was a Slack message to them (`place` says which DM or channel), often asking them to take the ticket. With no branch or pull request of theirs on it, it is their move: `answer`, with `next` naming whom to answer. When the mention is a reply to what the person asked that comment's author, and asks nothing back (no `?`), it is an answer, not a question: `last` says "Dana answered you on the ticket: …" and `next` is "Tell your chat that Dana answered, and go on".
 
@@ -23,6 +23,8 @@ A ticket with `by_mention: true` is not assigned to the person either: it is lis
 ## Whose move
 
 - `mine`: a reviewer left unresolved comments or voted waiting or rejected; checks fail; the branch conflicts or is far behind main; a plan was approved and nothing is built; someone asked the person something; local work is not pushed; a pull request has no reviewer; merged work still has to be followed to production and the ticket closed.
+- What the person answered in Slack is answered. A Slack message from someone else carries `you_replied` (when, and the words) once the person wrote back in that DM or thread. Then that message, and a comment on the ticket older than the reply by the same person, do not wait for the person's answer. Read the reply for what was agreed: "you take it over" or "go ahead and merge it" makes the move `theirs`, waiting on that person, and `last` says what the person told them.
+- A merge settles what was asked before it. When the ticket's pull request has merged (`closed` on it says when), a comment or Slack message older than that, asking the person to check, review or answer something about the work, is not theirs to answer any more: they merged knowing it. The move is then what `rule` says, such as `release`, and `last` says where the work is. Only a comment or message newer than the merge can make it `answer`.
 - `theirs`: the plan or pull request is posted and nobody answered; the person asked last; another ticket blocks it; it belongs to someone else (`mine: false`). Give `waiting_on`: only who or what, in a few words, with no date and no reason (the board shows since when).
 - `not_started`: nothing has begun and nothing is asked.
 - `done`: closed.
@@ -39,7 +41,7 @@ A ticket with `by_mention: true` is not assigned to the person either: it is lis
 - `last`: what happened last, one short plain sentence, with who did it and the pull request number when there is one.
 - `next`: the next step for the person, one short plain sentence. Empty for a closed ticket.
 - `title`: three to eight words. Give it only when the ticket has no `short_title`.
-- `prompt`: for `mine` and `not_started` only. One or two sentences a fresh chat can act on alone: the ticket id, what to do, and the pull request or comment it refers to.
+- `prompt`: for `mine` and `not_started` only. One or two sentences a fresh session can act on alone: the ticket id, what to do, and the pull request or comment it refers to.
 - A sub-issue that waits on its parent is not work to pick up: say what it waits for.
 
 ## Focus
