@@ -12,6 +12,7 @@
   --accent: #185fa5; --accent-bg: #e6f1fb; --warn: #854f0b; --warn-bg: #faeeda;
   --danger: #a32d2d; --danger-bg: #fcebeb; --chip: #eeece5; --good: #3b6d11; --good-bg: #eaf3de;
   --edge: #8a887f; /* the edge of a field or select: 3:1 against the page and a card */
+  --claude: #a04524; --claude-bg: #fbe9e1; /* Claude's clay, for a session of its at work */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,6 +20,7 @@
     --accent: #85b7eb; --accent-bg: #0c2f52; --warn: #fac775; --warn-bg: #3d2a08;
     --danger: #f09595; --danger-bg: #4a1717; --chip: #2a2a28; --good: #a8d47e; --good-bg: #1f3310;
     --edge: #6a6963;
+    --claude: #e8926f; --claude-bg: #46200f;
   }
 }
 * { box-sizing: border-box; }
@@ -158,8 +160,13 @@ button.primary:disabled { background: transparent; color: var(--dim); border-col
 .talk .said > .agent li { margin: 2px 0; }
 .talk .said > .agent > :last-child { margin-bottom: 0; }
 .talk .said > .agent code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip); border-radius: 4px; padding: 1px 4px; }
-.talk .said > .agent a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
-.talk .said > .agent a:hover { text-decoration-color: currentColor; }
+/* A link in an answer is a small button in the line of text, with the mark of where it goes. It may wrap, so each piece keeps its own box. */
+.talk .said > .agent a.goes { color: var(--text); text-decoration: none; background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px 1px 5px;
+  font-size: 13px; font-weight: 500; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: border-color .12s, background .12s; }
+.talk .said > .agent a.goes:hover { border-color: var(--dim); background: color-mix(in srgb, var(--chip) 80%, var(--text) 8%); }
+.talk .said > .agent a.goes .mark, .talk .said > .agent a.goes .ico { width: 11px; height: 11px; margin: 0 5px 0 0; vertical-align: -1px; }
+.talk .said > .agent a.goes .ico { color: var(--dim); }
+.talk .said > .agent b a.goes { font-weight: 600; }
 .talk .head .what b a { color: inherit; }
 .talk .said .confirm { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; }
 .talk .said > .agent.result.is-done { color: var(--good); }
@@ -238,16 +245,20 @@ button.go:disabled { opacity: .6; cursor: default; }
 .waits.tone-good { --tone: var(--good); }
 .waits.tone-accent { --tone: var(--accent); }
 /* A session that asks you something has the bar, with what it asks and the way into the session. */
-/* A session at work: a blue pill where the card's session button is, a faint light sweeping across it. */
-.runpill { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 0; border-radius: 7px;
-  background: var(--accent-bg); color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.runpill .for { font-weight: 400; color: color-mix(in srgb, var(--accent) 70%, var(--dim)); }
-.runpill .spin { width: 10px; height: 10px; border-width: 1.5px; flex: none; border-color: color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); }
+/* A session at work: a pill where the card's session button is, with its agent's mark and in its agent's colours, a faint
+   light sweeping across it. Claude is clay, Codex and Cursor are the black and white of their own marks, any other is blue. */
+.runpill { --run: var(--accent); --run-bg: var(--accent-bg); position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 0; border-radius: 7px;
+  background: var(--run-bg); color: var(--run); font: inherit; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.runpill .for { font-weight: 400; color: color-mix(in srgb, var(--run) 70%, var(--dim)); }
+.runpill .spin { width: 10px; height: 10px; border-width: 1.5px; flex: none; border-color: color-mix(in srgb, var(--run) 25%, transparent); border-top-color: var(--run); }
 .runpill .ico { width: 12px; height: 12px; }
+.runpill .mark { margin: 0; opacity: 1; }
+.runpill.by-claude { --run: var(--claude); --run-bg: var(--claude-bg); }
+.runpill.by-codex, .runpill.by-cursor { --run: var(--text); --run-bg: var(--chip); }
 a.runpill:hover, button.runpill:hover { text-decoration: none; filter: brightness(1.15); }
 @keyframes run-sweep { from { left: -45%; } to { left: 120%; } }
 .runpill::after { content: ""; position: absolute; top: 0; bottom: 0; width: 45%; left: -45%; pointer-events: none;
-  background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--accent) 14%, transparent), transparent); animation: run-sweep 2.6s ease-in-out infinite; }
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--run) 14%, transparent), transparent); animation: run-sweep 2.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .runpill::after { animation: none; display: none; } }
 /* Beside the search: how many sessions wait on you and how many are at work. A click shows the next such card. */
 .chatcounts { display: inline-flex; gap: 6px; }
@@ -428,6 +439,8 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .dot { display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--accent); vertical-align: 2px; }
 .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; vertical-align: -2px; }
 .ico.down { transform: rotate(90deg); }
+/* Ask is the board's own, so its icon is the board's blue wherever it stands. */
+.ico.i-ask, .menu button > .ico.i-ask, .asknote .ico.i-ask { color: var(--accent); }
 .ico.left { transform: rotate(180deg); }
 .unread button { color: inherit; border-color: currentColor; }
 /* The chevron reaches into the card's padding, so the row's text runs nearly to the edge instead of keeping a column for it. */
@@ -634,6 +647,16 @@ input::placeholder { color: var(--dim); opacity: 1; }
 html { scrollbar-color: var(--line) transparent; }
 a { text-underline-offset: 2px; }
 .mark { width: 12px; height: 12px; fill: currentColor; opacity: .8; flex: none; vertical-align: -1.5px; margin-right: 5px; }
+/* A mark has its product's colour, one that reads on a light and on a dark ground. The ones with no rule here are black
+   and white in their own brand, so they keep the colour of the words beside them. */
+.mark.m-claude { fill: #d97757; } .mark.m-linear { fill: #5e6ad2; } .mark.m-jira { fill: #2684ff; }
+.mark.m-azure { fill: #0078d4; } .mark.m-git { fill: #f05032; }
+.mark.m-slack path:nth-of-type(1) { fill: #e01e5a; } .mark.m-slack path:nth-of-type(2) { fill: #36c5f0; }
+.mark.m-slack path:nth-of-type(3) { fill: #2eb67d; } .mark.m-slack path:nth-of-type(4) { fill: #ecb22e; }
+.mark:is(.m-claude, .m-linear, .m-jira, .m-azure, .m-git, .m-slack) { opacity: 1 !important; }
+.menu button:disabled > .mark { opacity: .5 !important; }
+/* On the pill of a session at work the mark takes the pill's colour, which is already its agent's. */
+.runpill .mark { fill: currentColor; }
 
 .settings { max-width: 780px; display: grid; gap: 40px; }
 .settings h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
@@ -857,6 +880,7 @@ const COLUMNS = [["mine", "Your move"], ["theirs", "Waiting on others"], ["not_s
 
 // Titles and links come from other systems: only plain web links and the Claude and Codex apps' own links become links.
 const safe = (url) => (typeof url === "string" && /^(https?:\/\/|claude:\/\/|codex:\/\/threads\/[A-Za-z0-9-]+$)/.test(url) ? url : null);
+// Each is drawn in its product's own colour (the .m-… rules); GitHub, Codex, Cursor and Wispr Flow are black and white.
 // Where a link goes, as that product's mark (paths from Simple Icons, CC0), so a glance tells Linear from a pull request or a session.
 const MARKS = {
  "linear": "M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z",
@@ -889,9 +913,12 @@ function markOf(url) {
 function Mark({ url, kind, plain }) {
   kind = kind || markOf(url);
   if (!kind) return null;
+  // Slack's mark is four colours, two shapes each, so it is drawn as four paths; every other mark is one.
+  const shapes = kind === "slack" ? MARKS.slack.split(/(?=M)/) : null;
+  const drawn = shapes ? [0, 2, 4, 6].map((at) => html`<path key=${at} d=${shapes[at] + shapes[at + 1]} />`) : html`<path d=${MARKS[kind]} />`;
   return plain
-    ? html`<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d=${MARKS[kind]} /></svg>`
-    : html`<svg class="mark" viewBox="0 0 24 24" role="img" aria-label=${MARK_NAMES[kind]}><title>${MARK_NAMES[kind]}</title><path d=${MARKS[kind]} /></svg>`;
+    ? html`<svg class=${"mark m-" + kind} viewBox="0 0 24 24" aria-hidden="true">${drawn}</svg>`
+    : html`<svg class=${"mark m-" + kind} viewBox="0 0 24 24" role="img" aria-label=${MARK_NAMES[kind]}><title>${MARK_NAMES[kind]}</title>${drawn}</svg>`;
 }
 // The logo in every header: the same ticket as the tab icon, then the name. The page with all projects is home, so there it is no link.
 function Brand({ home }) {
@@ -905,7 +932,8 @@ const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.
   person: "M8 3a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5ZM3 13.5c.6-2.3 2.6-3.6 5-3.6s4.4 1.3 5 3.6",
   out: "M6.5 4h5.5v5.5M12 4 4.5 11.5",
   more: "M3.4 8h.2M7.9 8h.2M12.4 8h.2",
-  ask: "M3 4h10v6.5H7.6L5 12.8v-2.3H3Z",
+  // Asking the board's own agent: the board's ticket with a spark at its corner, so it is not taken for an agent's app.
+  ask: "M9 5.5H2.8a1 1 0 0 0-1 1v1.6a1.4 1.4 0 0 1 0 2.8v1.6a1 1 0 0 0 1 1h9.4a1 1 0 0 0 1-1v-1.6a1.4 1.4 0 0 1 0-2.8M12.2 1l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2L9.2 4l2.2-.8Z",
   rule: "M3.5 3h9v10h-9ZM6 6.2l1 1 1.8-2M6 10h4",
   spark: "M7 3l1.1 3.4L11.5 7.5 8.1 8.6 7 12 5.9 8.6 2.5 7.5l3.4-1.1L7 3ZM12.2 10.5v3M10.7 12h3",
   moon: "M12.8 9.4A5.2 5.2 0 0 1 6.6 3.2a5.2 5.2 0 1 0 6.2 6.2Z",
@@ -913,7 +941,7 @@ const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.
   date: "M3 4.5h10V13H3ZM3 7.2h10M5.5 3v2.5M10.5 3v2.5M9.4 9.4h1.6V11H9.4Z",
   mute: "M8 3.2a4.8 4.8 0 1 0 2.6 8.8M10.4 8a2.4 2.4 0 1 0-4.8 0a2.4 2.4 0 0 0 4.8 0v.8c0 1 .6 1.6 1.4 1.6M3 13 13 3", send: "M8 12.5v-9M4.5 7 8 3.5 11.5 7",
   check: "M3.5 8.5 6.5 11.5 12.5 4.5", cross: "M4.5 4.5l7 7M11.5 4.5l-7 7" };
-const Icon = ({ name, cls }) => html`<svg class=${"ico" + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
+const Icon = ({ name, cls }) => html`<svg class=${"ico i-" + name + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
 // The status a ticket is closed with: "Done", else the one status that says done, completed or closed.
 const DONE_STATUS = /^(done|completed?|closed|resolved|released)$/i;
@@ -1368,9 +1396,11 @@ function ChatBar({ chat, now }) {
 function RunPill({ chat, now }) {
   const time = chat.state_at ? since(chat.state_at, now) : "";
   const title = stateTitle(chat, now) + "\n" + chat.title;
-  const inside = html`<span class="spin"></span>Running${time && time !== "just now" && html`<span class="for">${time.replace(" ago", "")}</span>`}<${Icon} name="chevron" />`;
+  const mark = (AGENTS[chat.agent] || [])[1];
+  const cls = "runpill" + (mark ? " by-" + mark : "");
+  const inside = html`<span class="spin"></span>${mark && html`<${Mark} kind=${mark} plain />`}Running${time && time !== "just now" && html`<span class="for">${time.replace(" ago", "")}</span>`}<${Icon} name="chevron" />`;
   return safe(chat.link) || typeof chat.resume === "string"
-    ? html`<${ChatGo} chat=${chat} cls="runpill" title=${title}>${inside}<//>` : html`<span class="runpill" title=${title}>${inside}</span>`;
+    ? html`<${ChatGo} chat=${chat} cls=${cls} title=${title}>${inside}<//>` : html`<span class=${cls} title=${title}>${inside}</span>`;
 }
 // Beside the search: the sessions that wait on you and the sessions at work, on the tickets the board shows. A click shows
 // the next such card in turn.
@@ -1493,7 +1523,9 @@ function inline(text, urlOf) {
   const parts = [];
   const mark = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]*[^\s<>).,;:!?'"])|\b([A-Z][A-Z0-9]*-\d+)\b/g;
   let from = 0, found;
-  const link = (key, url, words) => html`<a key=${key} href=${url} target="_blank" rel="noreferrer" title=${url}>${words}</a>`;
+  // A link is a small button in the line, with the mark of the product it opens; any other site gets the arrow out.
+  const link = (key, url, words) => html`<a key=${key} class="goes" href=${url} target="_blank" rel="noreferrer" title=${(MARK_NAMES[markOf(url)] ? "Opens in " + MARK_NAMES[markOf(url)] + "\n" : "") + url}>${markOf(url)
+    ? html`<${Mark} url=${url} plain />` : html`<${Icon} name="out" />`}${words}</a>`;
   while ((found = mark.exec(text))) {
     const key = found.index;
     const there = found[6] && urlOf && safe(urlOf(found[6]));
@@ -1937,7 +1969,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   const menuTracker = React.useContext(Tracker);
   const asked = React.useContext(Asked);
   const closedItems = moreUp ? [
-    ...(openAsk ? [{ group: "", label: "Ask", icon: "ask", mark: MARKS[asked] ? asked : null, how: askRun ? askRun.count + (askRun.count === 1 ? " message" : " messages") : "",
+    ...(openAsk ? [{ group: "", label: "Ask", icon: "ask", how: askRun ? askRun.count + (askRun.count === 1 ? " message" : " messages") : "",
       title: "Open the chat about " + id + ". The agent answers, and asks before it changes anything.", onPick: () => openAsk(id) }] : []),
     ...(onDirect ? [{ group: "", label: "Comment", mark: menuTracker.toLowerCase(), how: (COMMENTS.get(id) || "").trim() ? "draft" : "",
       title: "Write a comment on " + id + ", posted as you wrote it under your name.", onPick: () => setCommenting(true) }] : []),
