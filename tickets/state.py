@@ -1485,7 +1485,7 @@ def act_options(project, ticket):
         return {"refused": str(error), "connect": error.connect}
 
 
-def act_direct(project, ticket, status=None, comment=None):
+def act_direct(project, ticket, status=None, comment=None, assignee=None):
     """A status picked from the menu, or a comment sent as typed: straight to the tracker, no agent. The card shows
     it as it shows a Take action run."""
     import act
@@ -1495,11 +1495,12 @@ def act_direct(project, ticket, status=None, comment=None):
     ticket = ticket.upper()
     status = status.strip() if isinstance(status, str) else None
     comment = comment.strip() if isinstance(comment, str) else None
-    if not status and not comment:
-        raise ValueError("pick a status or write a comment")
+    assignee = assignee.strip() if isinstance(assignee, str) else None
+    if not status and not comment and not assignee:
+        raise ValueError("pick a status or a person, or write a comment")
     if comment and len(comment) > 5000:
         raise ValueError("keep the comment under 5000 characters")
-    text = "Status → %s" % status if status else "Comment: %s" % comment
+    text = ("Status → %s" % status if status else "Assign to %s" % assignee if assignee else "Comment: %s" % comment)
     with ACTS_LOCK:
         job = ACTS.get((project, ticket))
         if job and job["status"] == "running":
@@ -1508,7 +1509,7 @@ def act_direct(project, ticket, status=None, comment=None):
                "steps": [], "calls": 0, "error": None, "summary": None, "log": [], "direct": True}
         ACTS[(project, ticket)] = job
     try:
-        answer = act.direct(project, ticket, status=status, comment=comment)
+        answer = act.direct(project, ticket, status=status, comment=comment, assignee=assignee)
         job.update(status="done", changed=answer.get("done") or [], finished=now(),
                    summary="; ".join(answer.get("done") or []) or None)
     except act.Refused as error:
@@ -2085,8 +2086,9 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 if body.get("close"):
                     return self.send(200, close_act(check_name(body.get("project")), str(body.get("ticket") or "").upper()))
-                if body.get("status") or body.get("comment"):
-                    return self.send(200, act_direct(body.get("project"), body.get("ticket"), body.get("status"), body.get("comment")))
+                if body.get("status") or body.get("comment") or body.get("assignee"):
+                    return self.send(200, act_direct(body.get("project"), body.get("ticket"), body.get("status"), body.get("comment"),
+                                                     body.get("assignee")))
                 return self.send(200, start_act(body.get("project"), body.get("ticket"), body.get("text")))
             if path == "/api/watch/run":
                 return self.send(200, check_now(body.get("project"), body.get("ticket"), body.get("agent") is True))

@@ -398,8 +398,9 @@ It only reads. It never changes a ticket or a pull request.
 
 ## Take action
 
-Two quick actions need no agent. The **Status** menu in a card's details lists the statuses
-the tracker lets the ticket move to, and picking one sets it at once. **Comment** (or
+Three quick actions need no agent. The **Status** menu in a card's details lists the statuses
+the tracker lets the ticket move to, and picking one sets it at once. The **Assignee** menu
+lists the people who can take it, with Assign to me and Unassign first. **Comment** (or
 Cmd+Enter) posts what you wrote in the box to the ticket exactly as written.
 
 For anything else, the agent does it:

@@ -203,9 +203,26 @@ class LinearMcp:
             raise Refused("Linear has no ticket %s" % ticket)
         return issue
 
-    def statuses(self, issue):
+    def team(self, issue):
         team = issue.get("team") or issue.get("teamId")
-        team = team.get("name") if isinstance(team, dict) else team
+        return team.get("name") if isinstance(team, dict) else team
+
+    def people(self, issue):
+        """The active people on the ticket's team: {name: id}."""
+        found, cursor, team = {}, None, self.team(issue)
+        for _ in range(5):
+            got = self.call("list_users", dict({"team": team, "limit": 250} if team else {"limit": 250}, **({"cursor": cursor} if cursor else {})))
+            listed = got.get("users") if isinstance(got, dict) else got
+            for one in listed or []:
+                if isinstance(one, dict) and one.get("name") and one.get("isActive", True):
+                    found.setdefault(one["name"], one.get("id") or one["name"])
+            cursor = got.get("cursor") if isinstance(got, dict) else None
+            if not (isinstance(got, dict) and got.get("hasNextPage") and cursor):
+                break
+        return found
+
+    def statuses(self, issue):
+        team = self.team(issue)
         got = self.call("list_issue_statuses", {"team": team}) if team else []
         got = got.get("statuses") if isinstance(got, dict) else got
         return [one.get("name") for one in got or [] if isinstance(one, dict) and one.get("name")]
@@ -219,8 +236,7 @@ class LinearMcp:
                 "status": status.get("name") if isinstance(status, dict) else status,
                 "assignee": assignee.get("name") if isinstance(assignee, dict) else assignee,
                 "priority": (priority.get("name") if isinstance(priority, dict) else priority),
-                "statuses": self.statuses(issue), "priorities": PRIORITIES,
-                "people": "Linear matches the name you give; there is no list here"}
+                "statuses": self.statuses(issue), "priorities": PRIORITIES, "people": sorted(self.people(issue))}
 
     def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
         issue = self.issue(ticket)
@@ -231,8 +247,15 @@ class LinearMcp:
             change["state"] = name
             done.append("status → %s" % name)
         if assignee:
-            change["assignee"] = None if assignee.lower() in ("none", "nobody", "unassigned") else assignee
-            done.append("assignee → %s" % (change["assignee"] or "nobody"))
+            if assignee.lower() in ("none", "nobody", "unassigned"):
+                change["assignee"], name = None, "nobody"
+            elif assignee.lower() == "me":
+                change["assignee"], name = "me", "me"
+            else:
+                people = self.people(issue)
+                name = pick(assignee, sorted(people), "person on the team") if people else assignee
+                change["assignee"] = people.get(name, name)
+            done.append("assignee: %s → %s" % (issue.get("assignee") or "nobody", name))
         if priority:
             name = pick(priority, PRIORITIES, "priority")
             change["priority"] = PRIORITIES.index(name)
@@ -350,10 +373,10 @@ def options(name, ticket):
     return tracker_for(project).show(ticket)
 
 
-def direct(name, ticket, status=None, comment=None):
-    """The board's own quick actions, with no agent: a status picked from the menu, or a comment sent as typed."""
+def direct(name, ticket, status=None, comment=None, assignee=None):
+    """The board's own quick actions, with no agent: a status or a person picked from a menu, or a comment sent as typed."""
     project = project_for(ticket, name)
-    return tracker_for(project).do(ticket, status=status, comment=comment)
+    return tracker_for(project).do(ticket, status=status, assignee=assignee, comment=comment)
 
 
 def keep_result(answer):

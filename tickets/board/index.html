@@ -57,6 +57,9 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu .how { margin-left: auto; padding-left: 18px; color: var(--dim); font-size: 11px; }
 .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .menu { overflow-y: auto; max-width: calc(100vw - 16px); }
+.menu { overscroll-behavior: contain; }
+.dropsearch { font: inherit; font-size: 13px; color: var(--text); background: var(--card); border: 1px solid var(--accent); border-radius: 7px; padding: 4px 10px; caret-color: var(--accent); }
+.dropsearch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .menu .head { padding: 8px 10px 3px; color: var(--dim); font-size: 11px; }
 .menu .back { color: var(--dim); }
 .menu .ico.left { transform: rotate(180deg); }
@@ -611,7 +614,8 @@ function Mark({ url, kind, plain }) {
 // Small drawn icons in one stroke weight, where a text glyph used to stand in.
 const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.5ZM8 7v2.8M8 11.6v.1", refresh: "M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.9h-2.9",
   clock: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 5v3.2l2 1.3",
-  status: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 6.3a1.7 1.7 0 1 1 0 3.4a1.7 1.7 0 1 1 0-3.4Z" };
+  status: "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11ZM8 6.3a1.7 1.7 0 1 1 0 3.4a1.7 1.7 0 1 1 0-3.4Z",
+  person: "M8 3a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5ZM3 13.5c.6-2.3 2.6-3.6 5-3.6s4.4 1.3 5 3.6" };
 const Icon = ({ name, cls }) => html`<svg class=${"ico" + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
 // A ticket id that links to its tracker (Linear or Jira) goes without the tracker's mark: nearly every id does, so the mark would only
@@ -715,35 +719,53 @@ function Copy({ text, label }) {
 }
 
 // A small menu under a button, for the actions that come in kinds: how long to snooze, how to recheck.
-function Dropdown({ label, icon, cls, items, disabled, menuLabel }) {
+function Dropdown({ label, icon, cls, items, disabled, menuLabel, search }) {
+  // `at` is where the menu sits: under its button, or over it when the window has more room above. With `search`,
+  // the open button becomes a field that narrows the list as you type, and Enter picks the first one left.
   const [at, setAt] = useState(null);
+  const [query, setQuery] = useState("");
   const menu = React.useRef(null);
   const trigger = React.useRef(null);
+  const field = React.useRef(null);
+  const close = (back) => { setAt(null); setQuery(""); if (back) setTimeout(() => trigger.current && trigger.current.focus(), 0); };
   useEffect(() => {
     if (!at) return undefined;
-    const close = () => setAt(null);
-    const key = (event) => { if (event.key === "Escape") { close(); if (trigger.current) trigger.current.focus(); } };
-    window.addEventListener("click", close);
+    const shut = () => close(false);
+    const key = (event) => { if (event.key === "Escape") close(true); };
+    // Scrolling the list keeps it open; scrolling the page closes it, as the menu would no longer sit at its button.
+    const scroll = (event) => { if (!(event.target.closest && event.target.closest(".menu"))) shut(); };
+    window.addEventListener("click", shut);
     window.addEventListener("keydown", key);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", shut);
     return () => {
-      window.removeEventListener("click", close);
+      window.removeEventListener("click", shut);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", shut);
     };
   }, [at]);
   useEffect(() => {
+    if (!at) return;
+    if (search && field.current) { field.current.focus(); return; }
     const first = menu.current && menu.current.querySelector('[role="menuitem"]');
     if (first) first.focus();
   }, [!!at]);
+  const shown = search && query.trim() ? items.filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase())) : items;
   const keys = (event) => {
-    const items = [...menu.current.querySelectorAll('[role="menuitem"]')];
-    const index = items.indexOf(document.activeElement);
-    const to = { ArrowDown: index + 1, ArrowUp: index < 0 ? -1 : index - 1, Home: 0, End: items.length - 1 }[event.key];
-    if (to !== undefined && items.length) { event.preventDefault(); items[(to + items.length) % items.length].focus(); }
-    else if (event.key === "Tab") { event.preventDefault(); setAt(null); if (trigger.current) trigger.current.focus(); }
+    const list = [...menu.current.querySelectorAll('[role="menuitem"]')];
+    const index = list.indexOf(document.activeElement);
+    if (search && event.key === "ArrowUp" && index <= 0) { event.preventDefault(); field.current.focus(); return; }
+    const to = { ArrowDown: index + 1, ArrowUp: index < 0 ? -1 : index - 1, Home: 0, End: list.length - 1 }[event.key];
+    if (to !== undefined && list.length) { event.preventDefault(); list[(to + list.length) % list.length].focus(); }
+    else if (event.key === "Tab") { event.preventDefault(); close(true); }
+    else if (search && event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) field.current.focus();
+  };
+  const fieldKeys = (event) => {
+    const first = menu.current && menu.current.querySelector('[role="menuitem"]');
+    if (event.key === "ArrowDown" && first) { event.preventDefault(); first.focus(); }
+    else if (event.key === "Enter") { event.preventDefault(); if (shown.length) pick(shown[0]); }
+    else if (event.key === "Tab") { event.preventDefault(); close(true); }
   };
   React.useLayoutEffect(() => {
     const box = menu.current && menu.current.getBoundingClientRect();
@@ -751,14 +773,23 @@ function Dropdown({ label, icon, cls, items, disabled, menuLabel }) {
   });
   const toggle = (event) => {
     event.stopPropagation();
+    if (at) { close(false); return; }
     const box = event.currentTarget.getBoundingClientRect();
-    setAt(at ? null : { top: box.bottom + 4 + "px", left: Math.max(8, Math.min(box.left, window.innerWidth - 200)) + "px" });
+    const below = window.innerHeight - box.bottom - 12;
+    const above = box.top - 12;
+    const up = below < 240 && above > below;
+    setAt({ width: box.width, style: { ...(up ? { bottom: window.innerHeight - box.top + 4 + "px" } : { top: box.bottom + 4 + "px" }),
+      left: Math.max(8, Math.min(box.left, window.innerWidth - 200)) + "px", maxHeight: Math.min(400, Math.max(60, up ? above : below)) + "px" } });
   };
-  const pick = (item) => { setAt(null); if (trigger.current) trigger.current.focus(); item.onPick(); };
+  const pick = (item) => { close(true); item.onPick(); };
   return html`<span class=${"drop" + (cls ? " " + cls : "")}>
-    <button class="small plain" ref=${trigger} disabled=${disabled} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}><${Icon} name=${icon} />${label}<${Icon} name="chevron" cls="down" /></button>
-    ${at && html`<div class="menu" role="menu" aria-label=${menuLabel} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
-      ${items.map((item) => html`<button role="menuitem" key=${item.label} title=${item.title || null} onClick=${() => pick(item)}>${item.label}${item.how && html`<span class="how">${item.how}</span>`}</button>`)}
+    ${at && search
+      ? html`<input class="dropsearch" ref=${field} value=${query} placeholder=${search} aria-label=${menuLabel} style=${{ width: Math.max(at.width, 180) + "px" }}
+          onInput=${(event) => setQuery(event.target.value)} onKeyDown=${fieldKeys} onClick=${stop} />`
+      : html`<button class="small plain" ref=${trigger} disabled=${disabled} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}><${Icon} name=${icon} />${label}<${Icon} name="chevron" cls="down" /></button>`}
+    ${at && html`<div class="menu" role="menu" aria-label=${menuLabel} ref=${menu} style=${at.style} onClick=${stop} onKeyDown=${keys}>
+      ${shown.map((item) => html`<button role="menuitem" key=${item.label} title=${item.title || null} onClick=${() => pick(item)}>${item.label}${item.how && html`<span class="how">${item.how}</span>`}</button>`)}
+      ${search && !shown.length && html`<div class="head">Nothing matches “${query.trim()}”</div>`}
     </div>`}
   </span>`;
 }
@@ -1007,9 +1038,9 @@ function TakeAction({ id, run, onAct, onDirect, ready }) {
   </form>`;
 }
 
-// Status: the statuses the tracker lets this ticket move to, read when the card opens. Picking one sets it at once,
-// with no agent.
-function StatusMenu({ id, run, loadOptions, onDirect }) {
+// Status and Assignee: what the tracker lets this ticket move to and who can take it, read when the card opens.
+// Picking one sets it at once, with no agent.
+function QuickMenus({ id, run, loadOptions, onDirect }) {
   const [options, setOptions] = useState(null);
   useEffect(() => {
     let live = true;
@@ -1018,9 +1049,20 @@ function StatusMenu({ id, run, loadOptions, onDirect }) {
   }, [id, run && run.finished]);
   if (options && options.refused) return null;
   const busy = !options || (run && run.status === "running");
-  const items = ((options && options.statuses) || []).map((name) => ({ label: name, how: name === options.status ? "now" : "",
+  const statuses = ((options && options.statuses) || []).map((name) => ({ label: name, how: name === options.status ? "now" : "",
     onPick: () => { if (name !== options.status) onDirect(id, { status: name }); } }));
-  return html`<${Dropdown} label=${options ? options.status || "Status" : "Status…"} icon="status" menuLabel=${"Move " + id + " to"} disabled=${busy} items=${items} />`;
+  const now = options && options.assignee;
+  const people = Array.isArray(options && options.people) ? options.people : [];
+  const assignees = [
+    { label: "Assign to me", onPick: () => onDirect(id, { assignee: "me" }) },
+    ...(now ? [{ label: "Unassign", how: now, onPick: () => onDirect(id, { assignee: "none" }) }] : []),
+    ...people.map((name) => ({ label: name, how: name === now ? "now" : "", onPick: () => { if (name !== now) onDirect(id, { assignee: name }); } }))];
+  return html`<${React.Fragment}>
+    <${Dropdown} label=${options ? html`<span class="dim">Status:</span> ${options.status || "none"}` : "Status…"} icon="status"
+      menuLabel=${"Change the status of " + id} search="Change status to…" disabled=${busy} items=${statuses} />
+    <${Dropdown} label=${options ? html`<span class="dim">Assignee:</span> ${now || "nobody"}` : "Assignee…"} icon="person" cls="who"
+      menuLabel=${"Assign " + id + " to"} search="Assign to…" disabled=${busy} items=${assignees} />
+  <//>`;
 }
 
 // One ticket. Closed it says three things: what it is, what to do next (only where the move is
@@ -1179,7 +1221,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
       </div>
       ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} onDirect=${onDirect} ready=${actReady} />`}
       <div class="acts">
-        ${onDirect && !sub && !(actReady && actReady.connect) && html`<${StatusMenu} id=${id} run=${actRun} loadOptions=${loadOptions} onDirect=${onDirect} />`}
+        ${onDirect && !sub && !(actReady && actReady.connect) && html`<${QuickMenus} id=${id} run=${actRun} loadOptions=${loadOptions} onDirect=${onDirect} />`}
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
         ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
         ${checkNow && !askAgent && html`<button class="small plain" disabled=${!!checking} onClick=${() => checkNow(id)}
