@@ -347,7 +347,10 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .actline b { font-weight: 600; }
 .actline.is-running { color: var(--accent); }
 .actline.is-done { color: var(--good); }
-.actline.is-failed { color: var(--warn); }
+.actline.is-failed, .actline.is-unchanged { color: var(--warn); }
+.actline .connect { margin-top: 4px; }
+.takeact.needs { align-items: center; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+.takeact.needs span { flex: 1; min-width: 0; }
 .actline .asked { color: var(--text); }
 .actline button { margin-left: auto; flex: none; }
 .takeact { display: flex; gap: 6px; margin-top: 10px; }
@@ -949,21 +952,40 @@ function Chat({ chat, primary, compact, now }) {
     <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label long">Resume in ${name}</span><span class="label short">Resume</span>` : chat.title}</button>`);
 }
 
-// Take action: what you typed on a card, as it runs and after: what the agent did, or why it did nothing.
+// Linear for Take action: a sign-in of its own that may change tickets, as the check's own only reads. The tab is
+// opened before the request, so the browser counts it as the click's own and does not block it.
+async function connectWrite(source) {
+  const tab = window.open("", "_blank");
+  try {
+    const answer = await api("/api/connect", { source });
+    if (answer.open && tab) tab.location = answer.open;
+    else if (answer.open) window.location = answer.open;
+  } catch (problem) { if (tab) tab.close(); window.alert(String(problem.message || problem)); }
+}
+const ConnectWrite = ({ source }) => html`<button class="small" type="button" onClick=${(event) => { event.stopPropagation(); connectWrite(source); }}
+  title="Opens Linear to allow the board to change tickets, for Take action only. The check keeps reading with its own sign-in.">Connect Linear for Take action</button>`;
+
+// Take action: what you typed on a card, as it runs and after: what changed, or why nothing did. Done only when
+// tickets act changed something; the agent's own words could say either.
 function ActLine({ run, onClose }) {
   if (!run) return null;
   const text = run.status === "running" ? html`<b>Doing</b> <span class="asked">${run.text}</span>…`
-    : run.status === "done" ? html`<b>Done:</b> <span class="asked">${run.summary || run.text}</span>`
+    : run.status === "done" ? html`<b>Done:</b> <span class="asked">${run.summary || (run.changed || []).join("; ") || run.text}</span>`
+    : run.status === "unchanged" ? html`<b>Nothing changed:</b> <span class="asked">${run.summary || "the agent did not say why"}</span>`
     : html`<b>Not done:</b> <span class="asked">${run.error || run.summary || "the agent stopped"}</span>`;
-  return html`<div class=${"actline is-" + run.status} role="status" title=${"You asked: " + run.text + (run.finished ? "\n" + when(run.finished) : "")} onClick=${stop}>
-    ${run.status === "running" ? html`<span class="spin"></span>` : html`<span class="pip"></span>`}<span class="grow">${text}</span>
+  return html`<div class=${"actline is-" + run.status} role="status" title=${"You asked: " + run.text + (run.finished ? "\n" + when(run.finished) : "")
+    + ((run.changed || []).length ? "\nChanged: " + run.changed.join("; ") : "")} onClick=${stop}>
+    ${run.status === "running" ? html`<span class="spin"></span>` : html`<span class="pip"></span>`}
+    <span class="grow">${text}${run.connect && run.status !== "running" && html`<div class="connect"><${ConnectWrite} source=${run.connect} /></div>`}</span>
     ${run.status !== "running" && onClose && html`<button class="small plain" onClick=${onClose}>Close</button>`}
   </div>`;
 }
 // The box in a card's details: say what to do with the ticket, and the agent does it in the background.
-function TakeAction({ id, run, onAct }) {
+function TakeAction({ id, run, onAct, ready }) {
   const [text, setText] = useState("");
   const busy = run && run.status === "running";
+  if (ready && ready.connect) return html`<div class="takeact needs" onClick=${stop}>
+    <span>Take action can tell the agent what to do with ${id}, once Linear lets it change tickets.</span><${ConnectWrite} source=${ready.connect} /></div>`;
   const send = async (event) => {
     event.preventDefault();
     if (!text.trim() || busy) return;
@@ -1001,7 +1023,7 @@ const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.t
 
 // `compact` is a row in Waiting on others or Not started, and under a chat in Working on now: the title, how
 // long the wait is (not under a chat, where the chat is the news), and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, onAct, closeAct }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working, parent, fresh, compact, family = [], changed, moved, onSeen, starters = [], places, checking, checkNow, askAgent, alert, wait, actRun, onAct, closeAct, actReady }) {
   const [open, setOpen] = useState(false);
   const priority = (ticket.priority || "").toLowerCase();
   const waiting = ticket.move === "theirs" && ticket.waiting_on;
@@ -1131,7 +1153,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, working
           ${chats.map((chat, index) => html`<${Chat} key=${index} chat=${chat} now=${now} />`)}
         </div><//>`}
       </div>
-      ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} />`}
+      ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} ready=${actReady} />`}
       <div class="acts">
         ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} secondary=${action && chats.length > 0} />`}
         ${checkNow && askAgent && html`<${RecheckMenu} id=${id} busy=${!!checking} checkNow=${checkNow} askAgent=${askAgent} />`}
@@ -1342,7 +1364,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (key === "owner") return { verb, on: what, links: own };
     return { verb, on: what, links: named.length ? named : byPr.length ? byPr : own };
   };
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} onAct=${onAct} closeAct=${closeAct} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} ticket=${tickets[id]} now=${state.now} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} ...${extra} />`;
   const family = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   // Mentions and Slack asks you dismissed in the last 30 days, newest first, to bring one back after a mistake. One
   // that a newer mention or ask has brought back since is left out: its card is on the board again.

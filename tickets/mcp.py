@@ -12,7 +12,9 @@ agents use. No agent and no model are involved: MCP is only a way of calling a s
 
 What a sign-in leaves behind is kept in the macOS Keychain (item "tickets-board-mcp-<name>"), or
 elsewhere in <settings folder>/connections.json, readable by this user only. Nothing here
-writes to Linear, Azure DevOps, Wispr Flow or Slack: only tools that read are called.
+writes to Linear, Azure DevOps, Wispr Flow or Slack: only tools that read are called. The one
+exception is "linear-write", a second Linear sign-in that may write, made only for Take action
+(act.py) and used by nothing else; the check's own sign-in asks for reading only.
 """
 import atexit
 import base64
@@ -429,8 +431,9 @@ def discover(url):
     return dict(found, resource_scopes=scopes)
 
 
-def start_sign_in(name, url, redirect):
-    """Returns the address to open in the browser. The browser comes back to `redirect`."""
+def start_sign_in(name, url, redirect, scope="read"):
+    """Returns the address to open in the browser. The browser comes back to `redirect`. `scope` is what to ask
+    for where the server offers it: reading only, but for the sign-in Take action writes with."""
     where = discover(url)
     saved = stored(name) or {}
     client = saved.get("client") if saved.get("redirect") == redirect else None
@@ -457,8 +460,8 @@ def start_sign_in(name, url, redirect):
     scopes = where.get("scopes_supported") or []
     query = {"response_type": "code", "client_id": client, "redirect_uri": redirect, "state": state,
              "code_challenge": challenge, "code_challenge_method": "S256", "resource": url}
-    if "read" in scopes:
-        query["scope"] = "read"     # the board only reads
+    if scope and all(one in scopes for one in scope.split()):
+        query["scope"] = scope      # the check only reads; Take action's own sign-in also writes
     elif where.get("resource_scopes"):
         query["scope"] = " ".join(where["resource_scopes"])     # what the server asks for: Wispr Flow's "openid offline_access"
     return where["authorization_endpoint"] + "?" + urllib.parse.urlencode(query)
@@ -529,6 +532,11 @@ def signed_in(name, url):
 
 def linear():
     return signed_in("linear", LINEAR_URL)
+
+
+def linear_write():
+    """Linear signed in for Take action, which may change the one ticket a person names."""
+    return signed_in("linear-write", LINEAR_URL)
 
 
 def wispr():

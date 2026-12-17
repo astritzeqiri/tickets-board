@@ -25,7 +25,7 @@ What to do is the rest of what the user wrote.
 tickets act show ABC-1
 ```
 
-It answers with the ticket's title, status, assignee and priority, and what each can be set to: `statuses`, `people` and `priorities`. When it answers `refused`, say why in one line and stop. When it says several projects use the prefix, run it again with `--project NAME`.
+It answers with the ticket's title, status, assignee and priority, and what each can be set to: `statuses`, `people` and `priorities`. When it answers `refused`, say why in one line and stop. When the answer also has `connect`, the tracker lets this machine read but not change tickets: say so, and that the card on the tickets board has a button to connect it. When it says several projects use the prefix, run it again with `--project NAME`.
 
 ## 3. Turn the request into changes
 

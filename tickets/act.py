@@ -35,11 +35,17 @@ LINEAR = "https://api.linear.app/graphql"
 
 
 class Refused(Exception):
-    """A change that was not made, and why. `choices` lists what could have been meant."""
+    """A change that was not made, and why. `choices` lists what could have been meant; `connect` names a
+    sign-in that would let it be made."""
 
-    def __init__(self, text, choices=None):
+    def __init__(self, text, choices=None, connect=None):
         Exception.__init__(self, text)
         self.choices = choices or []
+        self.connect = connect
+
+
+WRITE_SIGN_IN = ("Linear is connected for reading only. Take action needs its own sign-in that may change tickets: "
+                 "press Connect Linear for Take action on the card, or add a Linear API key for the project in Settings")
 
 
 def projects():
@@ -172,18 +178,23 @@ class LinearKey:
         return {"id": issue["identifier"], "url": issue["url"], "done": done}
 
 
-# ---- Linear, through its MCP server (signed in with tickets connect linear) ----
+# ---- Linear, through its MCP server, with Take action's own sign-in (the check's reads only) ----
 
 class LinearMcp:
     def __init__(self):
         import mcp
-        self.server = mcp.linear()
+        try:
+            self.server = mcp.linear_write()
+        except (mcp.SignIn, mcp.Failed):
+            raise Refused(WRITE_SIGN_IN, connect="linear-write")
 
     def call(self, tool, arguments):
         import mcp
         try:
             return self.server.call(tool, arguments)
         except mcp.Failed as error:
+            if "not found" in str(error).lower():
+                raise Refused(WRITE_SIGN_IN, connect="linear-write")
             raise Refused("Linear: %s" % error)
 
     def issue(self, ticket):
@@ -317,9 +328,41 @@ def tracker_for(project):
     key = watch.linear_key(project["name"])
     if key:
         return LinearKey(key)
-    if watch.linear_connected():
-        return LinearMcp()
-    raise Refused("Linear is not connected: press Connect in Settings, or run `tickets connect linear`")
+    return LinearMcp()
+
+
+def readiness(name):
+    """{} when Take action can change this project's tickets, else {"connect": the sign-in it needs, "why": ...}.
+    Jira is read and written with the same token, so it needs nothing more."""
+    import mcp
+    try:
+        project = watch.load_project(name)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    if project.get("tracker") == "jira" or watch.linear_key(name) or mcp.connected("linear-write"):
+        return {}
+    return {"connect": "linear-write", "why": WRITE_SIGN_IN}
+
+
+def keep_result(answer):
+    """What the run changed, for the board, which runs the agent with TICKETS_ACT_RESULT: Done only when something was."""
+    where = os.environ.get("TICKETS_ACT_RESULT")
+    if not where:
+        return
+    try:
+        with open(where) as handle:
+            kept = json.load(handle)
+    except (OSError, ValueError):
+        kept = {"done": [], "refused": []}
+    for key in ("done", "refused"):
+        kept[key] += answer.get(key) if isinstance(answer.get(key), list) else [answer[key]] if answer.get(key) else []
+    if answer.get("connect"):
+        kept["connect"] = answer["connect"]
+    try:
+        with open(where, "w") as handle:
+            json.dump(kept, handle, ensure_ascii=False)
+    except OSError:
+        pass
 
 
 def board_only(project, ticket, ignore, snooze):
@@ -369,10 +412,15 @@ def main(argv=None):
                 answer = tracker_for(project).do(ticket, args.status, args.assignee, args.priority, args.comment)
             answer["done"] += board_only(project, ticket, args.ignore, args.snooze)
             answer["project"] = project["name"]
+            keep_result(answer)
         print(json.dumps(answer, ensure_ascii=False, indent=1))
         return 0
     except Refused as error:
-        print(json.dumps({"refused": str(error), "choices": error.choices[:60]}, ensure_ascii=False, indent=1))
+        answer = {"refused": str(error), "choices": error.choices[:60]}
+        if error.connect:
+            answer["connect"] = error.connect
+        keep_result(answer)
+        print(json.dumps(answer, ensure_ascii=False, indent=1))
         return 1
     except (OSError, ValueError, KeyError) as error:
         print(json.dumps({"refused": "could not read the settings: %s" % error}, ensure_ascii=False))

@@ -410,9 +410,11 @@ It does nothing else: no descriptions, labels, links, deletions, pull requests o
 
 **What the run may do.** With Claude Code the agent may read the skill and run
 `tickets act` on that one ticket, and nothing more: no MCP servers, no other commands,
-no saved chat. `tickets act` refuses every other ticket. It reads and writes the tracker
-with the sign-in the board already uses: the Linear API key or Linear connection, or the
-Jira token. A name that fits more than one person or status, or none, changes nothing:
+no saved chat. `tickets act` refuses every other ticket. It writes with the project's Linear API key,
+or the Jira token, when there is one. Otherwise Linear needs a sign-in of its own that may
+change tickets, as the check's own only reads: the card offers **Connect Linear for Take
+action** until it is made. The card says **Done** only when `tickets act` changed something,
+and **Nothing changed** with the reason when it did not. A name that fits more than one person or status, or none, changes nothing:
 the card lists the choices. With Codex it runs in the `workspace-write` sandbox, as Refresh does.
 
 In any chat, `/ticket-take-action ABC-1 mark it done` does the same.

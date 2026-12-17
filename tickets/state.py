@@ -1396,9 +1396,16 @@ def acts(project):
 
 
 def run_act(project, ticket, job, config, prompt):
+    # `tickets act` writes what it changed and what it refused here, so the card says Done only when something
+    # changed: the agent's own words could say either. In the board's folder, which a Codex run may write to.
+    result = os.path.join(paths.HOME, "act-%s-%s.json" % (project, ticket))
     try:
+        try:
+            os.remove(result)
+        except OSError:
+            pass
         command, changes = act_command(config, prompt)
-        changes = dict(changes, TICKETS_ACT_ONLY=ticket)
+        changes = dict(changes, TICKETS_ACT_ONLY=ticket, TICKETS_ACT_RESULT=result)
         ran = drive(job, dict(config, timeout_minutes=min(10, float(config.get("timeout_minutes") or 10))),
                     command, changes, None, paths.HOME)
         if job["status"] == "running":
@@ -1406,8 +1413,19 @@ def run_act(project, ticket, job, config, prompt):
             last = [line.strip() for line in (job.get("answer") or "").strip().splitlines() if line.strip()]
             job["summary"] = last[-1][:400] if last else None
             refused = job.get("refused") or []
-            if code == 0 and not job.get("error"):
+            try:
+                with open(result) as handle:
+                    kept = json.load(handle)
+            except (OSError, ValueError):
+                kept = {}
+            job["changed"] = kept.get("done") or []
+            if kept.get("connect"):
+                job["connect"] = kept["connect"]
+            if job["changed"]:
                 job.update(status="done", finished=now())
+            elif code == 0 and not job.get("error"):
+                # The agent ended well but changed nothing: a question it could not settle, or a refusal.
+                job.update(status="unchanged", finished=now())
             else:
                 job.update(status="failed", finished=now(),
                            error=job.get("error") or (job["summary"] or "%s stopped with code %s." % (config["label"], code)))
@@ -1416,6 +1434,10 @@ def run_act(project, ticket, job, config, prompt):
     except ValueError as error:
         job.update(status="failed", error=str(error), finished=now())
     finally:
+        try:
+            os.remove(result)
+        except OSError:
+            pass
         if job["status"] == "running":
             job.update(status="failed", error="The run stopped unexpectedly.", finished=now())
         record_usage(project, dict(job, mode="act"))
@@ -1755,8 +1777,9 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>Tickets board</title>
 <h1 style="font-size: 20px">%s</h1><p>%s</p><p><a href="/?settings">Back to the board</a></p>"""
 
 
-SIGN_INS = {"linear": "Linear", "wispr": "Wispr Flow"}
+SIGN_INS = {"linear": "Linear", "wispr": "Wispr Flow", "linear-write": "Linear for Take action"}
 SIGNED_IN = {"linear": "The automatic check reads your tickets from now on.",
+             "linear-write": "Take action can change the tickets you ask it to from now on. The check still only reads.",
              "wispr": "The automatic check looks for your open tickets in your meeting notes from now on."}
 
 
@@ -1823,6 +1846,8 @@ def connect(source, token=None, site=None, email=None, project=None):
         return {"connected": True}
     if source == "linear":
         return {"open": mcp.start_sign_in("linear", mcp.LINEAR_URL, CALLBACK)}
+    if source == "linear-write":
+        return {"open": mcp.start_sign_in("linear-write", mcp.LINEAR_URL, CALLBACK, scope="read write")}
     if source == "wispr":
         return {"open": mcp.start_sign_in("wispr", mcp.WISPR_URL, CALLBACK)}
     if source == "azure":
@@ -1858,7 +1883,7 @@ def disconnect(source, site=None, project=None):
         if not watch.jira_site(site):
             raise ValueError("say which Jira site to forget")
         watch.jira_forget_token(watch.jira_site(site))
-    elif source in ("linear", "wispr", "slack"):
+    elif source in ("linear", "linear-write", "wispr", "slack"):
         mcp.forget(source)
         if source == "slack":
             watch.talk_forget_found("slack")
@@ -1922,6 +1947,8 @@ class Board(BaseHTTPRequestHandler):
                 state["starters"] = starters(board_config())
                 state["watch"] = watch_summary(project)
                 state["acts"] = acts(project)
+                import act
+                state["act_ready"] = act.readiness(project)
                 entry = project_entry(project)
                 state["tracker"] = {"kind": tracker(entry), "site": (entry.get("jira") or {}).get("site")}
                 return self.send(200, state)
