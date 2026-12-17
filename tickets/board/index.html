@@ -75,7 +75,7 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .menu .ico.left { transform: rotate(180deg); }
 button.start { font-size: 12px; padding: 3px 10px; border-radius: 7px; background: var(--text); color: var(--bg); border-color: var(--text); white-space: nowrap; }
 button.start:hover { opacity: .85; }
-/* New chat is two buttons joined: the left starts it in the default agent, the chevron lists the others. */
+/* New session is two buttons joined: the left starts it in the default agent, the chevron lists the others. */
 .splitbtn { display: inline-flex; flex: none; }
 .splitbtn > button { display: inline-flex; align-items: center; }
 .splitbtn > :first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
@@ -83,7 +83,7 @@ button.start:hover { opacity: .85; }
 .splitbtn > .small.drop { margin-left: -1px; }
 .splitbtn > .drop .ico { margin: 0; }
 .mini { padding: 3px 6px !important; flex: none; }
-/* In a narrow column the chat button keeps its icon and drops its words, so the title keeps the room. */
+/* In a narrow column the session button keeps its icon and drops its words, so the title keeps the room. */
 .col { container-type: inline-size; }
 @container (max-width: 420px) {
   .do .start, .do button.small { padding: 3px 6px; flex: none; }
@@ -104,6 +104,65 @@ button.primary:disabled { background: transparent; color: var(--dim); border-col
 .modal { width: min(1000px, 92vw); height: min(680px, 86vh); background: var(--card); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
 .modal.ask { width: min(420px, 92vw); height: auto; padding: 18px 20px; }
 .modal.ask p { margin: 8px 0 16px; }
+.modal.comment { width: min(580px, 92vw); max-height: 88vh; overflow: auto; }
+.modal.comment .context { margin-bottom: 12px; font-size: 13px; line-height: 1.45; }
+.modal.comment .context .state { margin-bottom: 8px; color: var(--dim); }
+.modal.comment .context .state b { color: var(--text); font-weight: 600; }
+.modal.comment .context .state.yours { color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 6px 10px; }
+.modal.comment .context .state.yours b { color: inherit; }
+.modal.comment .context p { margin: 0 0 8px; }
+.modal.comment .context .thread { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
+.modal.comment .context .said { padding: 8px 11px; }
+.modal.comment .context .said + .said { border-top: 1px solid var(--line); }
+.modal.comment .context .said.slack { margin-top: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.modal.comment .context .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+.modal.comment .context .who b { font-weight: 600; }
+.modal.comment .context .who .dim, .modal.comment .context .who a { font-size: 12px; }
+.modal.comment .context .who a { margin-left: auto; flex: none; }
+.modal.comment .context .words { display: block; -webkit-line-clamp: none; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 132px; overflow: auto; }
+.modal.comment form { margin-top: 10px; }
+.modal.comment .title { display: flex; align-items: center; gap: 6px; }
+.modal.comment .title a { margin-left: -2px; }
+.modal.comment .title .mark { width: 14px; height: 14px; flex: none; }
+.modal.comment textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.45; color: var(--text); background: transparent; border: 1px solid var(--edge); border-radius: 9px; padding: 8px 11px; resize: vertical; min-height: 110px; caret-color: var(--accent); }
+.modal.comment textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.modal.comment .row-end { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; font-size: 12.5px; }
+.modal.comment .row-end .grow { flex: 1; min-width: 0; }
+/* The chat about one ticket: what you asked on the right, the agent's answers as plain text on the left. */
+.modal.talk { width: min(660px, 94vw); height: min(720px, 88vh); }
+.talk .head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--line); }
+.talk .head .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+.talk .head .what b { color: var(--text); font-weight: 600; margin-right: 8px; }
+.talk .said { flex: 1; overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; font-size: 14px; line-height: 1.5; }
+.talk .said > .you { align-self: flex-end; max-width: 82%; background: var(--chip); border-radius: 14px 14px 4px 14px; padding: 7px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk .said > .agent { align-self: flex-start; max-width: 94%; overflow-wrap: anywhere; }
+.talk .said > .agent.failed { color: var(--warn); }
+.talk .said > .agent p { margin: 0 0 8px; }
+.talk .said > .agent ul { margin: 0 0 8px; padding-left: 20px; }
+.talk .said > .agent li { margin: 2px 0; }
+.talk .said > .agent > :last-child { margin-bottom: 0; }
+.talk .said > .agent code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip); border-radius: 4px; padding: 1px 4px; }
+.talk .said > .agent a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+.talk .said > .agent a:hover { text-decoration-color: currentColor; }
+.talk .head .what b a { color: inherit; }
+.askedline { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; border: 0; background: none; padding: 0; font: inherit; color: var(--text); cursor: pointer; text-align: left; }
+.askedline .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.askedline:hover .name { text-decoration: underline; }
+.askedline .count { flex: none; color: var(--dim); font-size: 12px; }
+.askedline .spin { width: 10px; height: 10px; border-width: 1.5px; flex: none; align-self: center; }
+.talk .said .confirm { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; }
+.talk .said > .agent.result.is-done { color: var(--good); }
+.talk .said > .agent.result.is-unchanged { color: var(--warn); }
+.talk .said .by { display: block; color: var(--dim); font-size: 11.5px; margin-bottom: 2px; }
+.talk .said .working { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
+.talk .empty { margin: auto; text-align: center; color: var(--dim); max-width: 400px; }
+.talk .empty .ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
+.talk .empty .ideas button { border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.talk form { display: flex; align-items: flex-end; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.talk form textarea { flex: 1; min-width: 0; font: inherit; font-size: 14px; line-height: 1.45; color: var(--text); background: transparent; border: 1px solid var(--edge); border-radius: 9px; padding: 7px 11px; resize: none; field-sizing: content; min-height: 36px; max-height: 140px; caret-color: var(--accent); }
+.talk form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.talk form .problem { flex-basis: 100%; color: var(--danger); font-size: 12.5px; }
+.talk form .foot { flex-basis: 100%; color: var(--dim); font-size: 11.5px; }
 button.danger { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
 .logbody { flex: 1; overflow: auto; padding: 10px 16px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .logline { display: grid; grid-template-columns: 64px 54px minmax(0, 1fr); gap: 10px; padding: 2px 0; }
@@ -125,7 +184,7 @@ button.danger { background: var(--danger-bg); color: var(--danger); border-color
 .build .ico { width: 12px; height: 12px; }
 .alert { color: var(--warn); border-color: transparent; }
 .alert:hover { border-color: var(--line); }
-/* What a chat is doing now: at work, or waiting for you. */
+/* What a session is doing now: at work, or waiting for you. */
 .state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; color: var(--dim); flex: none; }
 .state.is-running { color: var(--accent); }
 .state.is-asking, .state.is-reply { color: var(--warn); }
@@ -139,7 +198,7 @@ a.state:hover { text-decoration: none; filter: brightness(1.15); }
 .chatrow { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
 .chatrow > a, .chatrow > button { min-width: 0; flex: 0 1 auto; }
 .more > * { min-width: 0; }
-/* A thinner bar across a closed card: the one thing on it, or under it, that waits for you, or the chat about it
+/* A thinner bar across a closed card: the one thing on it, or under it, that waits for you, or the session about it
    that asks you something. One line, a light tint of its tone. */
 .waits { --tone: var(--dim); display: flex; align-items: center; gap: 7px; margin: -11px -14px 9px; padding: 4px 14px; font-size: 12px; line-height: 18px;
   background: color-mix(in srgb, var(--tone) 11%, var(--card)); border-bottom: 1px solid color-mix(in srgb, var(--tone) 18%, transparent); color: var(--dim); }
@@ -167,8 +226,8 @@ button.go:disabled { opacity: .6; cursor: default; }
 .waits.tone-warn { --tone: var(--warn); }
 .waits.tone-good { --tone: var(--good); }
 .waits.tone-accent { --tone: var(--accent); }
-/* A chat that asks you something has the bar, with what it asks and the way into the chat. */
-/* A chat at work: a blue pill where the card's chat button is, a faint light sweeping across it. */
+/* A session that asks you something has the bar, with what it asks and the way into the session. */
+/* A session at work: a blue pill where the card's session button is, a faint light sweeping across it. */
 .runpill { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 0; border-radius: 7px;
   background: var(--accent-bg); color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .runpill .for { font-weight: 400; color: color-mix(in srgb, var(--accent) 70%, var(--dim)); }
@@ -179,7 +238,7 @@ a.runpill:hover, button.runpill:hover { text-decoration: none; filter: brightnes
 .runpill::after { content: ""; position: absolute; top: 0; bottom: 0; width: 45%; left: -45%; pointer-events: none;
   background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--accent) 14%, transparent), transparent); animation: run-sweep 2.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .runpill::after { animation: none; display: none; } }
-/* Beside the search: how many chats wait on you and how many are at work. A click shows the next such card. */
+/* Beside the search: how many sessions wait on you and how many are at work. A click shows the next such card. */
 .chatcounts { display: inline-flex; gap: 6px; }
 button.chatcount { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; border-radius: 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 button.chatcount:hover { border: 0; filter: brightness(1.15); }
@@ -454,6 +513,10 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .said .head a:hover { color: var(--text); }
 .said .head a .out { width: 11px; height: 11px; margin-left: 2px; vertical-align: -1px; }
 .said .reacted { font-size: 14px; }
+/* What you wrote back to a message, under it: the message is answered. */
+.said .reply { margin-top: 2px; padding-left: 8px; border-left: 2px solid var(--chip); color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+.said .reply .who { color: var(--text); }
+.said .reply a { color: inherit; white-space: nowrap; margin-left: 6px; }
 .said .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .said .reaction { padding: 1px 7px; border-radius: 999px; background: var(--chip); color: var(--dim); font-size: 12px; white-space: nowrap; }
 .said .reaction.on_it, .said .reaction.done { color: var(--text); }
@@ -476,7 +539,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .factline .fields.off { flex: 1 1 100%; align-items: flex-start; font-size: 12.5px; line-height: 1.4; }
 .factline .drop { display: inline-flex; }
 .factline .facts { min-width: 0; overflow-wrap: anywhere; }
-/* What the ticket is linked to, one labelled row each: its pull requests with their builds, its chats as a list,
+/* What the ticket is linked to, one labelled row each: its pull requests with their builds, its sessions as a list,
    other links, and what Slack and the meetings said behind a fold. */
 /* Status and Assignee read as values that open a menu, not as buttons: a chevron, and a tint on hover. */
 .rows .pick .drop > button { display: inline-flex; align-items: center; gap: 4px; margin: -2px -6px; padding: 2px 6px; border: 0; border-radius: 6px;
@@ -514,7 +577,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .more .footer .takeact { flex: 1 1 340px; min-width: 0; margin-top: 0; flex-wrap: nowrap; }
 .more .footer .takeact > button { flex: none; min-width: 52px; justify-content: center; }
 .more .footer .takeact:has(.toolong) { flex-wrap: wrap; }
-/* The row is a toolbar: the chat button leads, and the other actions are outlined at the same height, not bare words. */
+/* The row is a toolbar: the session button leads, and the other actions are outlined at the same height, not bare words. */
 .more .acts button.small, .factline button.small { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; font-size: 12px; line-height: 1.45; color: var(--text); border-color: var(--line); }
 .more .acts button.small:hover, .factline button.small:hover { border-color: var(--dim); background: var(--hover); }
 .more .acts .drop { display: inline-flex; }
@@ -770,7 +833,7 @@ const COLUMNS = [["mine", "Your move"], ["theirs", "Waiting on others"], ["not_s
 
 // Titles and links come from other systems: only plain web links and the Claude and Codex apps' own links become links.
 const safe = (url) => (typeof url === "string" && /^(https?:\/\/|claude:\/\/|codex:\/\/threads\/[A-Za-z0-9-]+$)/.test(url) ? url : null);
-// Where a link goes, as that product's mark (paths from Simple Icons, CC0), so a glance tells Linear from a pull request or a chat.
+// Where a link goes, as that product's mark (paths from Simple Icons, CC0), so a glance tells Linear from a pull request or a session.
 const MARKS = {
  "linear": "M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z",
  "github": "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
@@ -1069,7 +1132,7 @@ const dayName = (iso, long) => new Date(iso + "T12:00:00").toLocaleDateString(un
 
 
 
-// New chat: a menu of the agents on this machine. An app is opened by its own link with the prompt
+// New session: a menu of the agents on this machine. An app is opened by its own link with the prompt
 // filled in and the ticket's folder chosen (neither app sends the prompt by itself); a terminal
 // agent has no link, so its entry copies the command that starts it there. A ticket that nothing
 // ties to a repository yet asks for the folder first: the ones the agent already works in, then
@@ -1164,7 +1227,7 @@ function NewChat({ id, ticket, starters, places, secondary, first }) {
       ${row(starter, root, root, leaf(root), "the whole project")}
     <//>`;
   };
-  // The button is in two parts. The left one starts the chat in the project's default agent at once (or asks
+  // The button is in two parts. The left one starts the session in the project's default agent at once (or asks
   // for its folder where none is known); the chevron opens the menu of the other agents.
   const main = starters.find((starter) => starter.id === first) || starters[0];
   const others = starters.filter((starter) => starter !== main);
@@ -1183,14 +1246,14 @@ function NewChat({ id, ticket, starters, places, secondary, first }) {
   return html`<${React.Fragment}>
     ${main ? html`<span class="splitbtn" ref=${trigger}>
       <button class=${look} onClick=${begin} aria-haspopup=${ask ? "menu" : null}
-        aria-label=${"New chat in " + main.label + (main.kind === "app" ? "" : ", copies the terminal command")}
-        title=${(ask ? "New chat in " + main.label + ": choose a folder" : main.kind === "app" ? "New chat in the " + main.label + " app" : "Copies: " + command(main, ticket.folder)) + "\n" + prompt + where}>
-        <${Mark} kind=${main.mark} plain />${copied === "main" ? "Command copied" : "New chat"}</button>
+        aria-label=${"New session in " + main.label + (main.kind === "app" ? "" : ", copies the terminal command")}
+        title=${(ask ? "New session in " + main.label + ": choose a folder" : main.kind === "app" ? "New session in the " + main.label + " app" : "Copies: " + command(main, ticket.folder)) + "\n" + prompt + where}>
+        <${Mark} kind=${main.mark} plain />${copied === "main" ? "Command copied" : "New session"}</button>
       <button class=${look + " drop"} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle}
-        aria-label=${"New chat for " + id + " in another agent"} title="Start it in another agent or folder"><${Icon} name="chevron" cls="down" /></button>
+        aria-label=${"New session for " + id + " in another agent"} title="Start it in another agent or folder"><${Icon} name="chevron" cls="down" /></button>
     </span>`
-    : html`<button class=${look} ref=${trigger} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle} title=${prompt + where}>New chat <${Icon} name="chevron" cls="down" /></button>`}
-    ${at && html`<div class="menu" role="menu" aria-label=${"New chat for " + id} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
+    : html`<button class=${look} ref=${trigger} aria-haspopup="menu" aria-expanded=${!!at} onClick=${toggle} title=${prompt + where}>New session <${Icon} name="chevron" cls="down" /></button>`}
+    ${at && html`<div class="menu" role="menu" aria-label=${"New session for " + id} ref=${menu} style=${at} onClick=${stop} onKeyDown=${keys}>
       ${picking ? folders(picking) : html`<${React.Fragment}>
         ${ask && starters.length > 0 && html`<div class="head">${choosing ? "Pick an agent, then its folder" : "No repository is known for " + id + " yet"}</div>`}
         ${(choosing ? starters : others).map((starter) => (ask
@@ -1211,15 +1274,15 @@ function NewChat({ id, ticket, starters, places, secondary, first }) {
 
 const AGENTS = { claude: ["Claude", "claude"], "claude-code": ["Claude Code", "claude"], codex: ["Codex", "codex"], cursor: ["Cursor", "cursor"] };
 
-// What a chat is doing now, as its agent records it. "asking" is a question in the middle of a turn;
-// "reply" is a turn that ended needing something from you. A chat that is open and idle says so only where asked.
-// "parked" is a chat titled ⏳: it waits on someone else, so it never moves its ticket.
-const CHAT_STATES = { running: "Running", asking: "Needs your input", reply: "Waiting on your reply", parked: "Parked, waiting on others", idle: "Chat is idle" };
+// What a session is doing now, as its agent records it. "asking" is a question in the middle of a turn;
+// "reply" is a turn that ended needing something from you. A session that is open and idle says so only where asked.
+// "parked" is a session titled ⏳: it waits on someone else, so it never moves its ticket.
+const CHAT_STATES = { running: "Running", asking: "Needs your input", reply: "Waiting on your reply", parked: "Parked, waiting on others", idle: "Session is idle" };
 const PRESSING = { asking: 0, reply: 0, running: 1 };
 const pressing = (ticket) => (ticket.chats || []).find((chat) => chat.state in PRESSING);
 const stateTitle = (chat, now) => (AGENTS[chat.agent] || [chat.agent])[0] + ": " + CHAT_STATES[chat.state].toLowerCase()
   + (chat.state_at && now ? ", since " + since(chat.state_at, now) : "") + (chat.wants && (chat.state === "reply" || chat.state === "parked") ? "\n" + chat.wants : "");
-// The state as a small label. With `linked` it opens the chat, where the chat has a link.
+// The state as a small label. With `linked` it opens the session, where the session has a link.
 function State({ chat, now, short, idle, linked }) {
   const label = chat && CHAT_STATES[chat.state];
   if (!label || (chat.state === "idle" && !idle)) return null;
@@ -1227,28 +1290,28 @@ function State({ chat, now, short, idle, linked }) {
   const inside = html`${chat.state === "running" ? html`<span class="spin"></span>` : html`<span class="pip"></span>`}${!short && html`<span class="label">${label}</span>`}`;
   const link = linked && safe(chat.link);
   return link
-    ? html`<a class=${"state is-" + chat.state} href=${link} onClick=${stop} title=${stateTitle(chat, now) + "\nOpens the chat"} aria-label=${name + ": " + label + ". Open the chat"}>${inside}</a>`
+    ? html`<a class=${"state is-" + chat.state} href=${link} onClick=${stop} title=${stateTitle(chat, now) + "\nOpens the session"} aria-label=${name + ": " + label + ". Open the session"}>${inside}</a>`
     : html`<span class=${"state is-" + chat.state} title=${stateTitle(chat, now)} aria-label=${short ? name + ": " + label : null}>${inside}</span>`;
 }
-// Where a chat goes on a click: its link, or for a terminal chat a button that copies the command that resumes it.
+// Where a session goes on a click: its link, or for a terminal session a button that copies the command that resumes it.
 function ChatGo({ chat, cls, title, children }) {
   const [done, setDone] = useState(false);
   const link = safe(chat.link);
-  if (link) return html`<a class=${cls} href=${link} onClick=${stop} title=${title + "\nOpens the chat"}>${children}</a>`;
+  if (link) return html`<a class=${cls} href=${link} onClick=${stop} title=${title + "\nOpens the session"}>${children}</a>`;
   if (typeof chat.resume !== "string") return null;
   const command = (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume;
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
   return html`<button class=${cls} onClick=${copy} title=${title + "\nCopies: " + command}>${done ? "Command copied" : children}</button>`;
 }
-// A chat that asks you something takes the bar across its card's top: what it asks. The way into the chat is the
-// card's own chat button, as on every other card.
+// A session that asks you something takes the bar across its card's top: what it asks. The way into the session is the
+// card's own session button, as on every other card.
 function ChatBar({ chat, now }) {
   const title = stateTitle(chat, now) + "\n" + chat.title;
   return html`<div class=${"waits chatbar tone-warn is-" + chat.state} title=${title}>
     <span class="pip"></span><span class="label">${CHAT_STATES[chat.state]}</span>${chat.wants && html`<span class="wants">${chat.wants}</span>`}
   </div>`;
 }
-// A chat at work: a pill where the card's chat button is, which says how long, and opens the chat.
+// A session at work: a pill where the card's session button is, which says how long, and opens the session.
 function RunPill({ chat, now }) {
   const time = chat.state_at ? since(chat.state_at, now) : "";
   const title = stateTitle(chat, now) + "\n" + chat.title;
@@ -1256,7 +1319,7 @@ function RunPill({ chat, now }) {
   return safe(chat.link) || typeof chat.resume === "string"
     ? html`<${ChatGo} chat=${chat} cls="runpill" title=${title}>${inside}<//>` : html`<span class="runpill" title=${title}>${inside}</span>`;
 }
-// Beside the search: the chats that wait on you and the chats at work, on the tickets the board shows. A click shows
+// Beside the search: the sessions that wait on you and the sessions at work, on the tickets the board shows. A click shows
 // the next such card in turn.
 function ChatTally({ state }) {
   const turn = React.useRef(0);
@@ -1275,48 +1338,48 @@ function ChatTally({ state }) {
   };
   const names = (list) => list.map(([id]) => id).join(", ");
   return html`<span class="chatcounts">
-    ${needs.length > 0 && html`<button class="chatcount needs" onClick=${() => show(needs)} title=${"Chats waiting on you: " + names(needs) + "\nShows the next one"}>
+    ${needs.length > 0 && html`<button class="chatcount needs" onClick=${() => show(needs)} title=${"Sessions waiting on you: " + names(needs) + "\nShows the next one"}>
       <span class="pip"></span>${needs.length} ${needs.length === 1 ? "needs" : "need"} you</button>`}
-    ${running.length > 0 && html`<button class="chatcount at-work" onClick=${() => show(running)} title=${"Chats at work: " + names(running) + "\nShows the next one"}>
+    ${running.length > 0 && html`<button class="chatcount at-work" onClick=${() => show(running)} title=${"Sessions at work: " + names(running) + "\nShows the next one"}>
       <span class="spin"></span>${running.length} running</button>`}
   </span>`;
 }
 
-// The bar's button when someone answered what your chat asked: it copies a line that says so, to paste, and opens the chat.
+// The bar's button when someone answered what your session asked: it copies a line that says so, to paste, and opens the session.
 function TellChat({ go }) {
   const [done, setDone] = useState(false);
   const click = (event) => {
     event.stopPropagation();
     navigator.clipboard.writeText(go.paste).then(() => { setDone(true); setTimeout(() => setDone(false), 2500); }, () => {});
   };
-  return html`<a class="go" href=${safe(go.url)} onClick=${click} title=${"Copies, to paste in the chat:\n" + go.paste + "\nand opens the chat"}>
-    <${Mark} kind=${go.mark} />${done ? "Copied: paste it in the chat" : go.words}<${Icon} name="chevron" /></a>`;
+  return html`<a class="go" href=${safe(go.url)} onClick=${click} title=${"Copies, to paste in the session:\n" + go.paste + "\nand opens the session"}>
+    <${Mark} kind=${go.mark} />${done ? "Copied: paste it in the session" : go.words}<${Icon} name="chevron" /></a>`;
 }
 
-// One chat about a ticket, found in an agent's saved sessions. The Claude desktop app has a link
-// that opens the chat, and so does the Codex app. A terminal session has none, so its button copies the command that resumes it.
+// One session about a ticket, found in an agent's saved sessions. The Claude desktop app has a link
+// that opens the session, and so does the Codex app. A terminal session has none, so its button copies the command that resumes it.
 function Chat({ chat, primary, compact, now }) {
   const [done, setDone] = useState(false);
   const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];
   const link = safe(chat.link);
-  // In a ticket's list of chats, one that is at work or waits for you says so after its title.
+  // In a ticket's list of sessions, one that is at work or waits for you says so after its title.
   const listed = (control) => (primary || !(chat.state in PRESSING || chat.state === "parked") ? control : html`<span class="chatrow">${control}<${State} chat=${chat} now=${now} /></span>`);
   if (link) {
     return listed(html`<a class=${primary ? "start" + (compact ? " mini" : "") : ""} href=${link} onClick=${stop}
-      title=${(compact ? "Open chat · " : "") + name + ": " + chat.title} aria-label=${compact ? "Open the chat in " + name : primary ? "Open chat in " + name : null}>
-      <${Mark} kind=${mark} />${compact ? "" : primary ? html`<span class="label">Open chat</span>` : chat.title}</a>`);
+      title=${(compact ? "Open session · " : "") + name + ": " + chat.title} aria-label=${compact ? "Open the session in " + name : primary ? "Open session in " + name : null}>
+      <${Mark} kind=${mark} />${compact ? "" : primary ? html`<span class="label">Open session</span>` : chat.title}</a>`);
   }
   if (typeof chat.resume !== "string") return null;
   const command = (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume;
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
   return listed(html`<button class=${(primary ? "small" : "small plain") + (compact ? " mini" : "")} onClick=${copy}
-    title=${name + ": " + chat.title + "\nCopies: " + command} aria-label=${compact ? "Copy the command that resumes the chat in " + name : primary ? (done ? "Resume command copied" : "Resume in " + name) : null}>
+    title=${name + ": " + chat.title + "\nCopies: " + command} aria-label=${compact ? "Copy the command that resumes the session in " + name : primary ? (done ? "Resume command copied" : "Resume in " + name) : null}>
     <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label long">Resume in ${name}</span><span class="label short">Resume</span>` : chat.title}</button>`);
 }
 
-// One line in a ticket's list of chats: the agent's mark, the chat's title without the ticket's id (every chat on the
-// card is about it), and on the right what the chat is doing or when it was last used. The whole line opens the chat,
-// or for a terminal chat copies the command that resumes it.
+// One line in a ticket's list of sessions: the agent's mark, the session's title without the ticket's id (every session on the
+// card is about it), and on the right what the session is doing or when it was last used. The whole line opens the session,
+// or for a terminal session copies the command that resumes it.
 function ChatLine({ chat, id, now }) {
   const [done, setDone] = useState(false);
   const [name, mark] = AGENTS[chat.agent] || [chat.agent, null];
@@ -1326,20 +1389,20 @@ function ChatLine({ chat, id, now }) {
   const full = chat.title || "";
   const short = id ? full.replace(new RegExp("\\b" + id.replace(/[-]/g, "\\-") + "\\b\\s*[:\\-\u2013\u2014]?\\s*", "i"), "").trim() : full;
   const words = /[\p{L}\p{N}]/u.test(short) ? short : full;
-  // The stage icon a chat's title starts with (🚧, 👀, 🔀…) gets a column of its own, so the titles line up.
+  // The stage icon a session's title starts with (🚧, 👀, 🔀…) gets a column of its own, so the titles line up.
   const [, stage, shown] = words.match(/^([^\p{L}\p{N}\s]+)\s*(.*)$/u) || [null, "", words];
   const stated = chat.state in PRESSING || chat.state === "parked";
   const meta = html`<span class="when" title=${!stated && chat.at ? "Last used " + when(chat.at) : null}>${stated ? html`<${State} chat=${chat} now=${now} />`
     : [chat.archived && "Archived", chat.at && since(chat.at, now)].filter(Boolean).join(" · ")}</span>`;
-  // What a click does takes the place of the time while the pointer or the focus is on the line: a chat with a link
-  // opens in its app, and one without (a terminal chat) only copies the command that resumes it.
+  // What a click does takes the place of the time while the pointer or the focus is on the line: a session with a link
+  // opens in its app, and one without (a terminal session) only copies the command that resumes it.
   const does = link ? "Open in " + name : done ? "Copied" : "Copy resume command";
   const inside = html`<${Mark} kind=${mark} /><span class="stage" aria-hidden=${stage ? null : "true"}>${stage}</span><span class="name">${shown}</span>
     <span class="right">${meta}<span class="does" aria-hidden="true">${does}${link && html`<${Icon} name="out" cls="out" />`}</span></span>`;
   const cls = "chatline" + (chat.archived ? " archived" : "") + (link ? " opens" : " copies") + (done ? " done" : "");
-  if (link) return html`<a class=${cls} href=${link} onClick=${stop} title=${"Opens the chat in " + name + ": " + full} aria-label=${"Open in " + name + ": " + full}>${inside}</a>`;
+  if (link) return html`<a class=${cls} href=${link} onClick=${stop} title=${"Opens the session in " + name + ": " + full} aria-label=${"Open in " + name + ": " + full}>${inside}</a>`;
   const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
-  return html`<button type="button" class=${cls} onClick=${copy} title=${name + " chat in a terminal: " + full + "\nA click copies: " + command}
+  return html`<button type="button" class=${cls} onClick=${copy} title=${name + " session in a terminal: " + full + "\nA click copies: " + command}
     aria-label=${(done ? "Copied. " : "Copy the command that resumes it in " + name + ": ") + full}>${inside}</button>`;
 }
 
@@ -1371,6 +1434,123 @@ function ActLine({ run, onClose }) {
     ${run.status !== "running" && onClose && html`<button class="small plain" onClick=${onClose}>Close</button>`}
   </div>`;
 }
+// An answer's few marks, drawn: **bold**, `code`, links, and lists. A ticket's id is linked to the ticket when the
+// board knows where it is (`urlOf`). Anything else stays as written.
+function inline(text, urlOf) {
+  const parts = [];
+  const mark = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]*[^\s<>).,;:!?'"])|\b([A-Z][A-Z0-9]*-\d+)\b/g;
+  let from = 0, found;
+  const link = (key, url, words) => html`<a key=${key} href=${url} target="_blank" rel="noreferrer" title=${url}>${words}</a>`;
+  while ((found = mark.exec(text))) {
+    const key = found.index;
+    const there = found[6] && urlOf && safe(urlOf(found[6]));
+    if (found[6] && !there) continue;
+    if (found.index > from) parts.push(text.slice(from, found.index));
+    if (found[1]) parts.push(html`<b key=${key}>${inline(found[1], urlOf)}</b>`);
+    else if (found[2]) parts.push(html`<code key=${key}>${found[2]}</code>`);
+    else if (found[6]) parts.push(link(key, there, found[6]));
+    else parts.push(link(key, found[4] || found[5], found[3] || found[5]));
+    from = mark.lastIndex;
+  }
+  if (from < text.length) parts.push(text.slice(from));
+  return parts;
+}
+function Prose({ text, urlOf }) {
+  const blocks = [];
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trim();
+    const item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    const last = blocks[blocks.length - 1];
+    if (item) { if (Array.isArray(last)) last.push(item[1]); else blocks.push([item[1]]); }
+    else if (line) blocks.push(line.replace(/^#{1,4}\s+/, ""));
+  }
+  return blocks.map((block, at) => (Array.isArray(block)
+    ? html`<ul key=${at}>${block.map((item, n) => html`<li key=${n}>${inline(item, urlOf)}</li>`)}</ul>`
+    : html`<p key=${at}>${inline(block, urlOf)}</p>`));
+}
+
+// The session about one ticket. The agent answers from what the board reads about it, and changes nothing. The
+// conversation is saved with the board's data, so it is here again the next time the ticket is asked about.
+const IDEAS = ["Where are we with this ticket?", "Who or what is it waiting on?", "What should I do next?"];
+function AskWindow({ project, id, title, first, urlOf, onClose }) {
+  const [talk, setTalk] = useState(first || null);
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState("");
+  const body = React.useRef(null);
+  const field = React.useRef(null);
+  const address = "/api/ask?project=" + encodeURIComponent(project) + "&ticket=" + encodeURIComponent(id);
+  const load = useCallback(async () => { try { setTalk(await api(address)); } catch (lost) { /* the next look tries again */ } }, [address]);
+  useEffect(() => { if (!first) load(); }, []);
+  const running = !!(talk && talk.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const timer = setInterval(load, 500);
+    return () => clearInterval(timer);
+  }, [running, load]);
+  const messages = (talk && talk.messages) || [];
+  const partial = (running && talk.partial) || "";
+  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [messages.length, partial, running]);
+  useEffect(() => { if (!running && field.current) field.current.focus(); }, [running]);
+  const ask = async (words) => {
+    if (!words || running) return;
+    setProblem("");
+    try { setTalk(await api("/api/ask", { project, ticket: id, text: words })); setText(""); }
+    catch (refused) { setProblem(String(refused.message || refused)); }
+  };
+  const send = (event) => { event.preventDefault(); ask(text.trim()); };
+  const keys = (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) send(event); };
+  // Do it: the yes to the change the agent last asked about. Its result is said in the conversation.
+  const [confirming, setConfirming] = useState(false);
+  const confirm = async () => {
+    setProblem(""); setConfirming(true);
+    try { setTalk(await api("/api/ask", { project, ticket: id, confirm: true })); }
+    catch (refused) { setProblem(String(refused.message || refused)); }
+    setConfirming(false);
+  };
+  const clear = async () => {
+    setProblem("");
+    try { setTalk(await api("/api/ask", { project, ticket: id, clear: true })); }
+    catch (refused) { setProblem(String(refused.message || refused)); }
+  };
+  return html`<${Dialog} cls="talk" label=${"Ask about " + id} onClose=${onClose}>
+    <div class="head">
+      <span class="what"><b>Ask about ${urlOf && safe(urlOf(id)) ? html`<a href=${safe(urlOf(id))} target="_blank" rel="noreferrer">${id}</a>` : id}</b>${title}</span>
+      ${messages.length > 0 && html`<button class="small plain" disabled=${running} onClick=${clear} title="Forget this conversation and start a new one">Clear</button>`}
+      <button class="small plain" onClick=${onClose}>Close</button>
+    </div>
+    <div class="said" ref=${body} role="log" aria-live="polite" aria-label=${"The conversation about " + id}>
+      ${talk && !messages.length && html`<div class="empty">Ask anything about ${id}, or say what to do with it. The agent answers from what the board reads about it: the ticket and its comments, its pull requests, git and Slack. Before it changes the ticket, it asks.
+        <div class="ideas">${IDEAS.map((idea) => html`<button key=${idea} class="small" onClick=${() => ask(idea)}>${idea}</button>`)}</div></div>`}
+      ${messages.map((one, at) => (one.role === "you"
+        ? html`<div key=${at} class="you" title=${when(one.at)}>${one.text}</div>`
+        : html`<div key=${at} class=${"agent" + (one.failed ? " failed" : "") + (one.result ? " result is-" + one.result : "")} title=${when(one.at)}><${Prose} text=${one.text} urlOf=${urlOf} />
+            ${one.action && !one.confirmed && at === messages.length - 1 && !running && html`<div class="confirm">
+              <button class="primary" disabled=${confirming} onClick=${confirm} title=${"The agent will: " + one.action}>${confirming ? "Starting…" : "Do it"}</button>
+              <span class="dim">or say what to change</span></div>`}
+            ${one.action && one.confirmed && html`<div class="confirm dim">You said yes</div>`}</div>`))}
+      ${running && (partial ? html`<div class="agent"><${Prose} text=${partial} urlOf=${urlOf} /></div>`
+        : html`<div class="working"><span class="spin"></span>${talk.step || "Working"}…</div>`)}
+    </div>
+    <form onSubmit=${send}>
+      <textarea ref=${field} data-autofocus rows="1" value=${text} maxLength="2000" onInput=${(event) => setText(event.target.value)} onKeyDown=${keys}
+        placeholder=${running ? "Working…" : messages.length ? "Ask a follow-up, or say what to do…" : "Ask about " + id + ", or say what to do…"} aria-label=${"A question about " + id + ", or what to do with it"}></textarea>
+      <button class="primary" type="submit" disabled=${running || !text.trim()}>Ask</button>
+      ${problem && html`<span class="problem" role="alert">${problem}</span>`}
+      <span class="foot">The agent asks before it changes the ticket. Each answer uses tokens.</span>
+    </form>
+  <//>`;
+}
+// In a card's details: the conversation about its ticket, to open again with everything asked and answered so far.
+function AskRow({ id, run, onOpen, now }) {
+  if (!run || !onOpen) return null;
+  const answers = Math.floor(run.count / 2);
+  return html`<${Row} label="Asked" at=${run.at} now=${now} what="Last asked or answered">
+    <button type="button" class="askedline" onClick=${(event) => { event.stopPropagation(); onOpen(id); }} title=${"Open the session about " + id + ": what you asked and what the agent answered"}>
+      ${run.running && html`<span class="spin"></span>`}<span class="name">${run.last}</span>
+      <span class="count">${run.running ? "answering…" : run.count + (run.count === 1 ? " message" : " messages")}</span>
+    </button><//>`;
+}
+
 // The box in a card's details writes one of two things, and says which: a comment, posted to the ticket as written
 // with no agent, or an instruction the agent carries out in the background. It starts on the comment, the one that
 // spends nothing and changes nothing but the thread. The button names what Enter does.
@@ -1378,45 +1558,95 @@ function ActLine({ run, onClose }) {
 // repository filter takes a card off the page and puts it back, and it comes back as it was. Emptied on another project.
 const OPEN = new Set();
 const DRAFTS = new Map();
-function TakeAction({ id, run, onAct, onDirect, ready }) {
-  const [text, setTextNow] = useState(() => (DRAFTS.get(id) || {}).text || "");
-  const [mode, setModeNow] = useState(() => (DRAFTS.get(id) || {}).mode || "comment");
-  const keep = (words, how) => { if (words) DRAFTS.set(id, { text: words, mode: how }); else DRAFTS.delete(id); };
-  const setText = (words) => { keep(words, mode); setTextNow(words); };
-  const setMode = (how) => { keep(text, how); setModeNow(how); };
-  const field = React.useRef(null);
-  const tracker = React.useContext(Tracker);
+function TakeAction({ id, run, onAsk }) {
+  const [text, setTextNow] = useState(() => DRAFTS.get(id) || "");
+  const setText = (words) => { if (words) DRAFTS.set(id, words); else DRAFTS.delete(id); setTextNow(words); };
   const busy = run && run.status === "running";
-  if (ready && ready.connect) return html`<div class="takeact needs" onClick=${stop}>
-    <span>Take action can tell the agent what to do with ${id}, once Linear lets it change tickets.</span><${ConnectWrite} source=${ready.connect} /></div>`;
-  const agent = mode === "agent";
   const words = text.trim();
-  const tooLong = agent && words.length > 1000;
   const send = async (event) => {
     event.preventDefault();
-    if (!words || busy || tooLong) return;
-    if (await (agent ? onAct(id, words) : onDirect(id, { comment: words }))) setText("");
+    if (!words || busy) return;
+    if (await onAsk(id, words)) setText("");
   };
-  const keys = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) send(event); };
-  const pick = (next) => { setMode(next); if (field.current) field.current.focus(); };
-  const MODES = [["comment", "Comment", "Post what you write to the ticket in " + tracker + ", as written, under your name"],
-    ["agent", "Agent", "Have the agent do what you write: it changes the ticket for you, in the background, and uses tokens"]];
-  // The box is one fixed row: the switch, the field and its button are always there and keep their place, so a click
-  // into the field moves nothing. The field's own words say where the text goes; the button names what Enter does.
+  // One fixed row. Whatever is typed opens the chat about the ticket: a question is answered there, and for a
+  // change the agent says what it understood and waits for a yes.
   return html`<form class="takeact" onSubmit=${send} onClick=${stop}>
-    <div class="tabs" role="radiogroup" aria-label=${"What to write for " + id}>
-      ${MODES.map(([key, label, means]) => html`<button key=${key} type="button" role="radio" data-mode=${key} aria-checked=${mode === key} class=${mode === key ? "on" : ""}
-        disabled=${busy} title=${means} onClick=${() => pick(key)}>${label}</button>`)}
-    </div>
-    <input ref=${field} value=${text} onInput=${(event) => setText(event.target.value)} onKeyDown=${keys} maxLength="5000" disabled=${busy}
-      placeholder=${busy ? "Working on your last request…" : agent ? "Tell the agent: mark done, assign to Dana, ignore it…" : "Comment on the ticket in " + tracker + "…"}
-      aria-label=${agent ? "What the agent should do with " + id : "A comment on " + id} aria-describedby=${"takeact-hint-" + id} />
-    <button class="small" type="submit" disabled=${busy || !words || tooLong}>${agent ? "Do it" : "Post"}</button>
-    <span class="sr-only" id=${"takeact-hint-" + id}>${agent
-      ? "The agent changes the ticket for you, in the background. Uses tokens; a name it cannot place changes nothing."
-      : "Posted to the ticket in " + tracker + " as you wrote it, under your name."}</span>
-    ${tooLong && html`<span class="toolong" role="status">The agent takes up to 1,000 characters (this is ${words.length.toLocaleString()}). A comment can be longer.</span>`}
+    <input value=${text} onInput=${(event) => setText(event.target.value)} maxLength="2000" disabled=${busy}
+      placeholder=${busy ? "Working on your last request…" : "Ask about it, or say what to do: mark done, assign to Dana…"}
+      aria-label=${"Ask the agent about " + id + ", or tell it what to do with it"} aria-describedby=${"takeact-hint-" + id} />
+    <button class="small" type="submit" disabled=${busy || !words} title="Opens the chat about the ticket. The agent answers, and asks before it changes anything">Ask</button>
+    <span class="sr-only" id=${"takeact-hint-" + id}>Opens a chat about the ticket. The agent answers a question, and for a change it says what it understood and waits for your yes. Uses tokens.</span>
   </form>`;
+}
+// Comment: a button in a card's details that opens a box to write one. It is posted to the ticket as written, under
+// your name, with no agent. What is half-written stays if the box is closed.
+const COMMENTS = new Map();
+// What a comment on the ticket would answer, above the box it is written in: who is waiting on you, or whom you
+// wait on, then the ticket's newest comments, and a Slack message still waiting for your reply.
+function CommentContext({ ticket, now }) {
+  const tracker = React.useContext(Tracker);
+  const comments = (ticket.comments || []).slice(-3);
+  const last = comments[comments.length - 1];
+  const asksYou = ticket.move === "mine" && ticket.reason === "answer";
+  const slack = asksYou && (ticket.slack || []).find((one) => one.by && one.by !== "you" && one.text && !one.reply);
+  const since = (at) => (at ? (ago(at, now) === "today" ? "today" : ago(at, now) + " ago") : "");
+  const state = asksYou && last && !last.me ? html`<b>${last.by}</b> is waiting on your reply`
+    : asksYou && slack ? html`<b>${slack.by}</b> is waiting on your reply in Slack`
+    : asksYou ? html`Someone is waiting on your reply`
+    : last && last.me && ticket.move === "theirs" && ticket.waiting_on ? html`You commented last. Waiting on <b>${ticket.waiting_on}</b>`
+    : last && !last.me ? html`<b>${last.by}</b> commented last`
+    : null;
+  if (!state && !comments.length && !ticket.last) return null;
+  return html`<div class="context">
+    ${state && html`<div class=${"state" + (asksYou ? " yours" : "")}>${state}</div>`}
+    ${!comments.length && ticket.last && html`<p class="dim">${ticket.last}</p>`}
+    ${comments.length > 0 && html`<div class="thread" tabIndex="0" role="group" ref=${(box) => { if (box && !box.dataset.shown) { box.dataset.shown = "1"; box.scrollTop = box.scrollHeight; } }} aria-label=${"The newest comments in " + tracker}>
+      ${comments.map((one, at) => html`<div key=${at} class=${"said" + (one.me ? " me" : "")}>
+        <div class="who"><b>${one.me ? "You" : one.by}</b><span class="dim">${since(one.at)}</span>
+          ${safe(one.url) && html`<a href=${safe(one.url)} target="_blank" rel="noreferrer">Open in ${tracker}</a>`}</div>
+        <div class="words">${one.text}</div></div>`)}
+    </div>`}
+    ${slack && html`<div class="said slack"><div class="who"><b>${slack.by}</b><span class="dim">in Slack${slack.where ? " · " + slack.where : ""} · ${since(slack.at)}</span>
+        ${safe(slack.url) && html`<a href=${safe(slack.url)} target="_blank" rel="noreferrer">Open in Slack</a>`}</div>
+      <div class="words">${slack.text}</div>
+      <div class="dim">A comment here goes to ${tracker}, not to Slack.</div></div>`}
+  </div>`;
+}
+function CommentButton({ id, ticket, now, run, onDirect, ready }) {
+  const [writing, setWriting] = useState(false);
+  const [text, setTextNow] = useState(() => COMMENTS.get(id) || "");
+  const [sending, setSending] = useState(false);
+  const setText = (words) => { if (words) COMMENTS.set(id, words); else COMMENTS.delete(id); setTextNow(words); };
+  const tracker = React.useContext(Tracker);
+  const busy = sending || (run && run.status === "running");
+  const words = text.trim();
+  const post = async (event) => {
+    event.preventDefault();
+    if (!words || busy) return;
+    setSending(true);
+    const sent = await onDirect(id, { comment: words });
+    setSending(false);
+    if (sent) { setText(""); setWriting(false); }
+  };
+  const keys = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) post(event); };
+  return html`<${React.Fragment}>
+    <button class="small" type="button" data-comment onClick=${(event) => { event.stopPropagation(); setWriting(true); }}
+      title=${"Write a comment on " + id + " in " + tracker}><${Mark} kind=${tracker.toLowerCase()} plain />Comment${text.trim() ? " · draft" : ""}</button>
+    ${writing && html`<${Dialog} cls="ask comment" label=${"Comment on " + id} onClose=${() => setWriting(false)}>
+      <b class="title"><${Mark} kind=${tracker.toLowerCase()} plain />Comment on ${ticket && safe(ticket.url)
+        ? html`<a href=${safe(ticket.url)} target="_blank" rel="noreferrer" title=${"Open " + id + " in " + tracker}>${id}</a>` : id}</b>
+      ${ready && ready.connect ? html`<p class="dim">A comment can be posted once Linear lets the board change tickets.</p>
+        <div class="row-end"><${ConnectWrite} source=${ready.connect} /><button class="small plain" onClick=${() => setWriting(false)}>Close</button></div>`
+      : html`<form onSubmit=${post}>
+        ${ticket && html`<${CommentContext} ticket=${ticket} now=${now} />`}
+        <textarea data-autofocus rows="5" value=${text} maxLength="5000" disabled=${busy} onInput=${(event) => setText(event.target.value)} onKeyDown=${keys}
+          placeholder=${"Comment on the ticket in " + tracker + "…"} aria-label=${"A comment on " + id}></textarea>
+        <div class="row-end"><span class="dim grow">Posted to ${tracker} as you wrote it, under your name.</span>
+          <button class="small plain" type="button" onClick=${() => setWriting(false)}>Cancel</button>
+          <button class="primary" type="submit" disabled=${busy || !words} title="Cmd+Enter">${sending ? "Posting…" : "Post"}</button></div>
+      </form>`}
+    <//>`}
+  <//>`;
 }
 
 // Status and Assignee: what the tracker lets this ticket move to and who can take it, read when the card opens.
@@ -1490,7 +1720,7 @@ const ReasonUnlessSaid = ({ ticket, words }) => {
 const whyOf = (why) => (why && !/^it is (in your hands|next by priority)\.?$/i.test(why.trim()) ? why : null);
 
 // `compact` is a row in Waiting on others or Not started: the title, how long the wait is, and one line of facts. Its reason, its repository and its sub-issues (`family`) wait in the details.
-function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent, apart = [], jump, fresh, compact, family = [], changed, moved, onSeen, starters = [], first, places, checking, checkNow, askAgent, alert, wait, actRun, actError, closeError, onAct, closeAct, actReady, onDirect, loadOptions, urlOf }) {
+function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent, apart = [], jump, fresh, compact, family = [], changed, moved, onSeen, starters = [], first, places, checking, checkNow, askAgent, alert, wait, actRun, actError, closeError, onAct, closeAct, actReady, onDirect, loadOptions, urlOf, onAsk, openAsk, askRun }) {
   const [open, setOpenNow] = useState(() => OPEN.has(id));
   const setOpen = (next) => { if (next) OPEN.add(id); else OPEN.delete(id); setOpenNow(next); };
   // The Status and Assignee menus could not be read: the card says the tracker's status itself again.
@@ -1508,16 +1738,16 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   const quick = !!(onDirect && !sub && !(actReady && actReady.connect));
   const saidByMenu = (words) => open && quick && !menusOff && !!words && words.toLowerCase() === (ticket.linear_status || "").toLowerCase();
   const chats = ticket.chats || [];
-  // The chat that is at work or waits for you. One that asks you something takes the bar across the card's top, in
-  // place of the card's own; one at work is a pill where the chat button is, and the card's bar stays. Neither is on a
-  // sub-issue's line, which keeps the small state. An idle or parked chat shows nothing on the card.
+  // The session that is at work or waits for you. One that asks you something takes the bar across the card's top, in
+  // place of the card's own; one at work is a pill where the session button is, and the card's bar stays. Neither is on a
+  // sub-issue's line, which keeps the small state. An idle or parked session shows nothing on the card.
   const live = pressing(ticket);
   const chatBar = !sub && live && live.state !== "running" ? live : null;
   const runningChat = !sub && live && live.state === "running" ? live : null;
   if (chatBar) alert = null;
-  // One way into a ticket's chat, always in the same place: the button right of the title. It reads "Open chat" for
-  // the chat that asks you something or is on the ticket, else the newest one; "New chat" where there is none; and
-  // is the pill while a chat is at work. A bar never holds a second one. A card whose bar is about a chat has the
+  // One way into a ticket's session, always in the same place: the button right of the title. It reads "Open session" for
+  // the session that asks you something or is on the ticket, else the newest one; "New session" where there is none; and
+  // is the pill while a session is at work. A bar never holds a second one. A card whose bar is about a session has the
   // button even where the move is not yours.
   const canOpen = (chat) => !!chat && (!!safe(chat.link) || typeof chat.resume === "string");
   const barChat = !sub && [chatBar, alert && alert.go && alert.go.openChat].find(canOpen);
@@ -1550,11 +1780,11 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
       <button class="kidtitle" title=${kidTicket.title + "\nIt has its own card. Show it on the board."} onClick=${(event) => { event.stopPropagation(); if (jump) jump(kid); }}>${kidTicket.title}</button>
       <span class=${"dim" + (late ? " stale" : "")}>${[kidStatus(kidTicket), kidTicket.move === "theirs" && kidTicket.waiting_since && shortAgo(kidTicket.waiting_since, now)].filter(Boolean).join(" · ")}</span>
     </div></div>`; })}</div>`;
-  // A ticket on the board for its chat, that its tracker gives to someone else or to nobody.
+  // A ticket on the board for its session, that its tracker gives to someone else or to nobody.
   const tracker = React.useContext(Tracker);
   const assigned = ticket.owner && ticket.owner !== "unassigned" ? tracker + " assigns it to " + ticket.owner + "." : "Nobody is assigned in " + tracker + ".";
   // A ticket on the board because someone mentioned you on it, or asked you about it in Slack, and waits for your answer.
-  const notMine = alert && alert.mention ? null : ticket.by_chat ? html`<span class="reason notmine" title=${assigned + " It is here because a chat of yours is about it."}>Not assigned to you</span>`
+  const notMine = alert && alert.mention ? null : ticket.by_chat ? html`<span class="reason notmine" title=${assigned + " It is here because a session of yours is about it."}>Not assigned to you</span>`
     : ticket.by_mention && ticket.asked_in === "slack" ? html`<span class="reason notmine" title=${assigned + (ticket.owner && ticket.owner !== "unassigned"
         ? " It is here because someone asked you about it in Slack. It leaves the board once you reply there or on the ticket."
         : " It is here because someone asked you about it in Slack. It leaves the board once someone is assigned: you, to work on it, or another person.")}>Asked in Slack</span>`
@@ -1591,7 +1821,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     compact && ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
     compact && priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority",
     ticket.mine === false && !ticket.by_chat && !ticket.by_mention ? ticket.owner || "not yours" : null,
-    ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its chat"
+    ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its session"
       : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned")
         + (ticket.asked_in === "slack" ? ", on the board because you were asked in Slack" : ", on the board because you were mentioned") : null,
   ].filter(Boolean);
@@ -1630,10 +1860,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   // that change the ticket for everyone.
   const rechecking = !!checking && checking.ticket === id;
   const moreItems = [
-    ...(checkNow && !checking ? (askAgent
+    ...(checkNow && !checking
       ? [{ group: "Check again", label: "By rule", how: "free", title: "Read the sources now and judge this ticket again by rule, even if nothing changed.", onPick: () => checkNow(id) },
-         { group: "Check again", label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent read this ticket's comments and word it.", onPick: () => askAgent(id) }]
-      : [{ group: "Check again", label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent judge this ticket again, even if nothing changed.", onPick: () => checkNow(id) }]) : []),
+         { group: "Check again", label: "With the agent", how: "a few tokens", title: "Read the sources now and have the agent read this ticket's comments and word it.", onPick: () => askAgent(id) }] : []),
     ...(decide && !sub ? [
       { group: "Snooze", label: "1 day", how: "back tomorrow", onPick: () => decide("snooze", id, daysOn(1)) },
       { group: "Snooze", label: "1 week", how: "back " + dayName(daysOn(7)), onPick: () => decide("snooze", id, daysOn(7)) },
@@ -1691,7 +1920,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
       </div>`}
       ${(hasRows || quick || factWords.length > 0 || prLinks.length > 0 || otherLinks.length > 0 || chats.length > 0 || saidCount > 0) && html`<div class="rows">
         ${focus && whyOf(focus.why) && html`<${Row} label="Why first">${blockedWhy(focus.why, ticket.blocks, jump, urlOf) || whyOf(focus.why)}<//>`}
-        ${live && live.state === "reply" && live.wants && html`<${Row} label="The chat asks">${live.wants}<//>`}
+        ${live && live.state === "reply" && live.wants && html`<${Row} label="The session asks">${live.wants}<//>`}
         ${waitRow && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
         ${reaction && html`<${Row} label="In Slack" mark="slack"><div class="said">
           <div class="reacted">${whoReacted(reaction.by)} ${reaction.kind === "on_it" ? (reaction.by.length > 1 ? "are" : "is") + " on it" : (reaction.by.length > 1 ? "are" : "is") + " done"}</div>
@@ -1709,9 +1938,10 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
         ${prLinks.length > 0 && html`<${Row} label=${prLinks.length === 1 ? "Pull request" : "Pull requests"}><div class="prs">
           ${prLinks.map((link) => html`<div class="pr" key=${link.url}><${Link} url=${link.url}>${link.label}<//><${Build} link=${link} /></div>`)}
         </div><//>`}
-        ${chats.length > 0 && html`<${Row} label=${chats.length === 1 ? "Chat" : "Chats · " + chats.length}><div class="chatlist">
+        ${chats.length > 0 && html`<${Row} label=${chats.length === 1 ? "Session" : "Sessions · " + chats.length}><div class="chatlist">
           ${chats.map((chat, index) => html`<${ChatLine} key=${chat.link || chat.resume || index} chat=${chat} id=${id} now=${now} />`)}
         </div><//>`}
+        <${AskRow} id=${id} run=${askRun} onOpen=${openAsk} now=${now} />
         ${otherLinks.length > 0 && html`<${Row} label="Links"><div class="links">
           ${otherLinks.map((link) => html`<${Link} key=${link.url} url=${link.url}>${link.label}<//>`)}
         </div><//>`}
@@ -1720,8 +1950,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
       </div>`}
       ${showSaid && saidCount > 0 && html`<div class="rows said-rows"><${SaidRows} ticket=${ticket} now=${now} skip=${because && because.said} /></div>`}
       <div class="footer">
-        ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAct=${onAct} onDirect=${onDirect} ready=${actReady} />`}
+        ${onAct && html`<${TakeAction} id=${id} run=${actRun} onAsk=${onAsk} />`}
         <div class="acts">
+          ${onDirect && html`<${CommentButton} id=${id} ticket=${ticket} now=${now} run=${actRun} onDirect=${onDirect} ready=${actReady} />`}
           ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} first=${first} secondary=${action && chats.length > 0} />`}
           ${moreItems.length > 0 && html`<${Dropdown} label=${rechecking ? "Checking again…" : "More"} icon="more" menuLabel=${"More for " + id} items=${moreItems} />`}
         </div>
@@ -1770,6 +2001,7 @@ function SaidRows({ ticket, now, skip }) {
         <div class="head"><span title=${one.where || ""}>${one.by === "you" ? "You" : one.by}${one.where ? " in " + where(one) : ""}</span>
           <span class="when" title=${one.at ? when(one.at) : ""}>· <span class="rel">${saidWhen(one.at, now)}</span><span class="abs">${one.at && stampOf(one.at, now)}</span></span>${saidOpen(one.url, "Open")}</div>
         <div class="words"><${Words} text=${one.text} /></div>
+        ${one.reply && one.reply.text && html`<div class="reply" title=${one.reply.at ? "You replied " + when(one.reply.at) : ""}><span class="who">You replied</span> <${Words} text=${one.reply.text} />${saidOpen(one.reply.url, "Open")}</div>`}
         ${(one.reactions || []).length > 0 && html`<div class="reactions">${one.reactions.map((reaction, at) => html`<span key=${at}
           class=${"reaction" + (reaction.kind ? " " + reaction.kind : "")} title=${whoReacted(reaction.by) + " reacted :" + reaction.emoji + ":"}><${Emoji} name=${reaction.emoji} /> ${whoReacted(reaction.by)}</span>`)}</div>`}</div>`)}<//>`}
     ${meetings.length > 0 && html`<${Row} label="Meetings">
@@ -1805,20 +2037,20 @@ const Row = ({ label, mark, children, at, now, what }) => html`<div class="row">
   <div class="label">${mark && html`<${Mark} kind=${mark} plain />`}${label}<${Stamp} at=${at} now=${now} what=${what} /></div>
   <div class="value">${children}</div>${at ? html`<${Stamp} at=${at} now=${now} what=${what} />` : html`<span class="stamp"></span>`}</div>`;
 
-function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct, onDirect, loadOptions, actErrors, closeError }) {
+function Board({ project, state, decide, many, showAlerts, query, clear, checking, checkNow, askAgent, changed, onAct, closeAct, onDirect, loadOptions, actErrors, closeError, onAsk, openAsk }) {
   const [showDone, setShowDone] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
   const { repo } = React.useContext(Filter);
   const tickets = state.tickets || {};
   const today = state.now.slice(0, 10);
   const snoozed = Object.entries(state.decisions.snoozed || {}).filter(([id, until]) => until > today && tickets[id]);
-  // A mention or Slack ask you dismissed: the ticket leaves at once, unless a chat or work of yours keeps it.
+  // A mention or Slack ask you dismissed: the ticket leaves at once, unless a session or work of yours keeps it.
   const dismissedMention = (id) => tickets[id].by_mention && tickets[id].mention_key && (state.decisions.dismissed || {})[tickets[id].mention_key]
     && !tickets[id].by_chat && !tickets[id].branch && !(tickets[id].links || []).length;
   // A ticket you asked Take action to ignore is dismissed by its id: it leaves the board until you bring it back.
   const ignored = (id) => !!(state.decisions.dismissed || {})[id];
   const asleep = new Set([...snoozed.map(([id]) => id), ...Object.keys(tickets).filter(dismissedMention), ...Object.keys(tickets).filter(ignored)]);
-  // The chats about a ticket that count for where it sits. A chat that only shares the ticket's branch may be about
+  // The sessions about a ticket that count for where it sits. A session that only shares the ticket's branch may be about
   // something else, so it does not count.
   const about = (id) => (tickets[id].move === "done" ? [] : (tickets[id].chats || []).filter((chat) => chat.by !== "branch" && !chat.archived));
   // Today's focus tickets are in "Your move", in the check's order after the live ones. They carry no number on the board.
@@ -1857,15 +2089,15 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   const every = Object.keys(tickets).filter((id) => !isChild(id) && !asleep.has(id));
   // A family stays together: it shows when the parent or any of its sub-issues fits the filter.
   const tops = every.filter((id) => [id, ...(kids[id] || [])].some(fits));
-  // A ticket stays in its column while a chat works on it. A chat that asks you something, in its family, makes the
-  // move yours, so the ticket is in "Your move" until you answer. A parked chat (titled ⏳) waits on someone else and
+  // A ticket stays in its column while a session works on it. A session that asks you something, in its family, makes the
+  // move yours, so the ticket is in "Your move" until you answer. A parked session (titled ⏳) waits on someone else and
   // moves nothing. A parent sits in the column of the most pressing ticket in its family.
   const family = (id) => [id, ...(kids[id] || [])];
   const chatsOf = (id) => family(id).flatMap((one) => about(one));
   const asksYou = (id) => chatsOf(id).some((chat) => chat.state === "asking" || chat.state === "reply");
   const runs = (id) => chatsOf(id).some((chat) => chat.state === "running");
-  // A ticket a chat was live on in the last hours keeps its place when the chat stops: the work may go on in that chat.
-  // One that a chat asked something stays in "Your move" for as long. Kept in this browser.
+  // A ticket a session was live on in the last hours keeps its place when the session stops: the work may go on in that session.
+  // One that a session asked something stays in "Your move" for as long. Kept in this browser.
   const liveNow = Object.fromEntries(Object.keys(tickets).filter((id) => tickets[id].move !== "done" && (asksYou(id) || runs(id)))
     .map((id) => [id, asksYou(id) ? "asks" : "runs"]));
   const kept = useKeptLive(project, state.now, liveNow);
@@ -1873,7 +2105,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   const column = (id) => focus[id] || asksYou(id) || (keptOn(id) && kept[id].asked) ? "mine" : family(id).filter((one) => tickets[one].mine !== false)
     .map((one) => tickets[one].move).sort((a, b) => (RANK[a] ?? 9) - (RANK[b] ?? 9))[0] || tickets[id].move;
   const groups = Object.fromEntries(COLUMNS.map(([key]) => [key, tops.filter((id) => column(id) === key)]));
-  // Each column leads with the tickets being worked on: a chat that waits on you, then one at work, then one that was
+  // Each column leads with the tickets being worked on: a session that waits on you, then one at work, then one that was
   // live in the last hours. In "Your move" the ones you can act on come next, in focus order, and last the ones that
   // only wait to reach production, where there is nothing to do yet. "Not started" goes by priority after the live ones.
   const live = (id) => (asksYou(id) ? 0 : runs(id) ? 1 : keptOn(id) ? 2 : 3);
@@ -1917,21 +2149,21 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
       const tracker = markOf(ticket.url) === "jira" ? "Jira" : "Linear";
       // The comment that asks, where the check has its link; else the ticket.
       const at = safe(ticket.answer_url) ? ticket.answer_url : safe(ticket.url) ? ticket.url : null;
-      // A reply to what you asked, with nothing asked back: go on in the chat that asked, with a line to paste that says so.
+      // A reply to what you asked, with nothing asked back: go on in the session that asked, with a line to paste that says so.
       const chat = ticket.answered && (ticket.chats || []).find((one) => safe(one.link));
       const who = typeof ticket.answered === "string" ? ticket.answered : "They";
-      // A chat already on it (at work, or active since the answer came) has the answer: no need to tell it, only a way in.
+      // A session already on it (at work, or active since the answer came) has the answer: no need to tell it, only a way in.
       const answeredAt = Date.parse(ticket.answered_at || "");
       const onIt = ticket.answered && (ticket.chats || []).find((one) => one.state in PRESSING || (answeredAt && Date.parse(one.at || "") > answeredAt));
       if (onIt && (safe(onIt.link) || typeof onIt.resume === "string")) {
-        return { ...alert, label: "Working on it", tone: "accent", meaning: "Someone answered what you asked, and a chat of yours is on it",
-          text: who + " answered, and your chat is on it", go: { openChat: onIt } };
+        return { ...alert, label: "Working on it", tone: "accent", meaning: "Someone answered what you asked, and a session of yours is on it",
+          text: who + " answered, and your session is on it", go: { openChat: onIt } };
       }
-      // An answer on a ticket of yours with no chat yet: nothing else holds it up, so the next step is a chat to build it in.
+      // An answer on a ticket of yours with no session yet: nothing else holds it up, so the next step is a session to build it in.
       if (ticket.answered && !chat && ticket.mine !== false && !(ticket.chats || []).length) {
-        return { ...alert, text: who + " answered: work on it in a new chat", go: { newChat: true } };
+        return { ...alert, text: who + " answered: work on it in a new session", go: { newChat: true } };
       }
-      go = chat ? { words: "Tell the chat", url: chat.link, chat: true, mark: (AGENTS[chat.agent] || [])[1],
+      go = chat ? { words: "Tell the session", url: chat.link, chat: true, mark: (AGENTS[chat.agent] || [])[1],
           paste: who + " answered your questions on " + id + ". Read their comment in " + tracker + ", then go on with what it settles"
             + (at ? ": " + at : ".") }
         : said ? { words: "Answer in Slack", url: said.url }
@@ -2018,7 +2250,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   };
   const parentOf = (id) => (hasParent(id) ? { id: tickets[id].parent, title: tickets[tickets[id].parent].title, url: tickets[tickets[id].parent].url } : null);
   const apartOf = (id) => (own[id] || []).filter((kid) => !asleep.has(kid)).map((kid) => [kid, tickets[kid]]);
-  const item = (id, extra) => html`<${Item} key=${id} id=${id} first=${state.default_chat} ticket=${tickets[id]} now=${state.now} parent=${parentOf(id)} apart=${apartOf(id)} jump=${jump} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} actError=${(actErrors || {})[id]} closeError=${closeError} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} urlOf=${urlOf} ...${extra} />`;
+  const item = (id, extra) => html`<${Item} key=${id} id=${id} first=${state.default_chat} ticket=${tickets[id]} now=${state.now} parent=${parentOf(id)} apart=${apartOf(id)} jump=${jump} decide=${decide} flags=${flags[id]} changed=${changed(id) && !noticed.has(id)} moved=${moved[id]} onSeen=${() => seen(id)} starters=${starters} places=${state.places} checking=${checking} checkNow=${checkNow} askAgent=${askAgent} actRun=${(state.acts || {})[id]} actError=${(actErrors || {})[id]} closeError=${closeError} onAct=${onAct} closeAct=${closeAct} actReady=${state.act_ready} onDirect=${onDirect} loadOptions=${loadOptions} urlOf=${urlOf} onAsk=${onAsk} openAsk=${openAsk} askRun=${(state.asks || {})[id]} ...${extra} />`;
   const kinOf = (id) => (kids[id] || []).map((kid) => [kid, tickets[kid], flags[kid] || []]);
   // Mentions and Slack asks you dismissed in the last 30 days, newest first, to bring one back after a mistake. One
   // that a newer mention or ask has brought back since is left out: its card is on the board again.
@@ -2443,16 +2675,6 @@ const Switch = ({ label, value, options, onPick }) => html`<div class="tabs" rol
   ${options.map(([key, text]) => html`<button key=${String(key)} role="radio" aria-checked=${value === key} class=${value === key ? "on" : ""}
     onClick=${() => value !== key && onPick(key)}>${text}</button>`)}
 </div>`;
-const JUDGE_HINT = {
-  rules: "Code judges and words every ticket, so a check takes seconds and costs nothing. Check with agent, and Check again with the agent on a card, still ask the agent.",
-  agent: "A ticket with a new comment or review thread goes to the agent; the rest are judged by rule. Costs tokens only when there is something to read.",
-};
-const MODE_LABEL = { lean: "Code gathers, the agent judges", full: "The agent gathers by itself" };
-const MODE_HINT = {
-  lean: "The agent starts with no tools and gets one page of facts. It uses far fewer tokens. If code cannot read a source, the agent gathers by itself that time.",
-  full: "The agent runs the whole ticket check with its own tools. It can look anything up, and uses many more tokens.",
-};
-const SCOPE_LABEL = { all: "Every ticket", changed: "Only tickets that changed" };
 const effortName = (one) => (one ? one[0].toUpperCase() + one.slice(1) : "The agent's default");
 
 // The settings page for all projects, at /settings.
@@ -2468,7 +2690,6 @@ function GlobalSettings() {
     setData(next);
     setMinutes(String(next.watch.every_minutes));
     setForm({ model: next.refresh.model, effort: next.refresh.effort, minutes: String(next.refresh.timeout_minutes),
-      mode: next.refresh.mode, scope: next.refresh.scope,
       auto: next.chats.new_chat === null, picked: next.chats.starters.filter((one) => one.shown).map((one) => one.id) });
   };
   useEffect(() => { api("/api/settings").then(take).catch((problem) => setError(String(problem.message || problem))); }, []);
@@ -2484,14 +2705,12 @@ function GlobalSettings() {
   if (!data || !form) return html`${header}<main>${error ? html`<${ErrorBanner} error=${error} onClose=${() => setError("")} />` : html`<p class="dim">Loading…</p>`}</main>`;
   const run = data.refresh;
   const changed = form.model !== run.model || form.effort !== run.effort || Number(form.minutes) !== run.timeout_minutes
-    || form.mode !== run.mode || form.scope !== run.scope
     || form.auto !== (data.chats.new_chat === null)
     || (!form.auto && form.picked.join() !== data.chats.starters.filter((one) => one.shown).map((one) => one.id).join());
-  Unsaved.text = changed ? "The agent and New chat settings are not saved." : "";
+  Unsaved.text = changed ? "The agent and New session settings are not saved." : "";
   // The interval saves when the field is left or Enter is pressed, like the switches beside it.
   const saveMinutes = () => { if (Number(minutes) >= 1 && Number(minutes) !== data.watch.every_minutes) send({ watch_minutes: Number(minutes) }, "Saved: every " + minutes + " minutes", "auto"); };
   const save = () => send({ model: form.model.trim(), effort: form.effort, timeout_minutes: Number(form.minutes),
-    refresh_mode: form.mode, refresh_scope: form.scope,
     new_chat: form.auto ? null : data.chats.starters.map((one) => one.id).filter((id) => form.picked.includes(id)) }, "Saved");
   const pick = (id) => setForm({ ...form, picked: form.picked.includes(id) ? form.picked.filter((one) => one !== id) : [...form.picked, id] });
   const own = (key) => data.projects.filter((one) => one.own && key in one.own).map((one) => one.name);
@@ -2516,11 +2735,6 @@ function GlobalSettings() {
         ${differs("watch") || html`<span class="hint quiet">When it is off, a board changes only when you check it yourself.</span>`}
       </div>
       <div class="set">
-        <span class="name">Judge with</span>
-        <${Switch} label="Judge with" value=${data.watch.judge} options=${[["rules", "Rules"], ["agent", "Agent"]]} onPick=${(judge) => send({ judge }, "Saved: judge with " + judge, "auto")} />
-        <span class="hint">${JUDGE_HINT[data.watch.judge]}${own("judge").length ? " " + own("judge").join(", ") + " set their own." : ""}</span>
-      </div>
-      <div class="set">
         <label class="name" for="set-watch-minutes">Every</label>
         <span><input id="set-watch-minutes" class="field short" type="number" min="1" max="720" value=${minutes}
           onInput=${(event) => setMinutes(event.target.value)} onBlur=${saveMinutes} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} /> minutes</span>
@@ -2531,7 +2745,7 @@ function GlobalSettings() {
 
     <section>
       <h2>Check with an agent</h2>
-      <p class="lede">What the Check with agent button runs. Code gathers the facts first, so the agent only judges and writes; a small model at medium effort is enough. The agent switch saves at once, the rest waits for Save changes.</p>
+      <p class="lede">What the Check with agent button, and Check again with the agent on a card, run. Code gathers the facts first, so the agent starts with no tools and only judges and writes; a small model at medium effort is enough. The agent switch saves at once, the rest waits for Save changes.</p>
       <div class="set">
         <span class="name">Agent</span>
         ${run.custom
@@ -2558,21 +2772,6 @@ function GlobalSettings() {
         </select>
       </div>
       <div class="set">
-        <label class="name" for="set-mode">Who gathers</label>
-        <select id="set-mode" class="field" value=${form.mode} onChange=${(event) => setForm({ ...form, mode: event.target.value })}>
-          ${Object.entries(MODE_LABEL).map(([key, text]) => html`<option key=${key} value=${key}>${text}</option>`)}
-        </select>
-        <span class="hint quiet">${MODE_HINT[form.mode]}</span>
-      </div>
-      ${form.mode === "lean" && html`<div class="set">
-        <label class="name" for="set-scope">It writes</label>
-        <select id="set-scope" class="field" value=${form.scope} onChange=${(event) => setForm({ ...form, scope: event.target.value })}>
-          ${Object.entries(SCOPE_LABEL).map(([key, text]) => html`<option key=${key} value=${key}>${text}</option>`)}
-        </select>
-        <span class="hint quiet">${form.scope === "all" ? "Every ticket is judged and worded again on each agent check."
-          : "Only tickets with a new comment or review thread go to the agent; the rest are judged by rule, and with nothing to read the agent is not run at all."}</span>
-      </div>`}
-      <div class="set">
         <label class="name" for="set-minutes">Stop after</label>
         <span><input id="set-minutes" class="field short" type="number" min="1" max="120" value=${form.minutes}
           onInput=${(event) => setForm({ ...form, minutes: event.target.value })} /> minutes</span>
@@ -2580,8 +2779,8 @@ function GlobalSettings() {
     </section>
 
     <section>
-      <h2>New chat menu</h2>
-      <p class="lede">What a ticket's New chat button offers. An app opens with the prompt filled in; a terminal agent gets a command to paste.</p>
+      <h2>New session menu</h2>
+      <p class="lede">What a ticket's New session button offers. An app opens with the prompt filled in; a terminal agent gets a command to paste.</p>
       <div class="set">
         <span class="name">Show</span>
         <div>
@@ -2626,8 +2825,6 @@ function GlobalSettings() {
         <dl class="facts">
           ${fact("Agent program", html`<span class="path">${run.program}</span>${!run.found && html`<span class="stale"> · not found</span>`}`)}
           ${fact("Agent profile", run.profile_dir ? html`<span class="path">${run.profile_dir}</span>` : "The agent's default")}
-          ${run.agent === "claude" && fact("Extra servers", run.mcp_config ? html`<span class="path">${run.mcp_config}</span>` : "None")}
-          ${run.agent === "claude" && run.allowed_tools.length > 0 && fact("Extra tools", html`<span class="path">${run.allowed_tools.join(", ")}</span>`)}
           ${fact("Settings file", html`<span class="path">${data.file}</span>`)}
           ${fact("Projects file", html`<span class="path">${data.places.projects}</span>`)}
           ${fact("Saved runs", html`<span class="path">${data.places.settings}</span>`)}
@@ -2641,8 +2838,8 @@ function GlobalSettings() {
   </main>`;
 }
 const TRACKER_NAMES = { linear: "Linear", jira: "Jira" };
-const OWN_NAMES = { watch: "automatic check", watch_minutes: "check interval", judge: "judge with", agent: "agent", model: "model",
-  effort: "effort", refresh_mode: "who gathers", refresh_scope: "it writes", timeout_minutes: "stop after", default_chat: "new chat" };
+const OWN_NAMES = { watch: "automatic check", watch_minutes: "check interval", agent: "agent", model: "model",
+  effort: "effort", timeout_minutes: "stop after", default_chat: "new session" };
 
 // A choice that a project can leave to the setting for all projects: the first option says what that is.
 function Own({ id, label, value, global, options, onChange }) {
@@ -2683,7 +2880,7 @@ function ProjectSettings({ project, setError }) {
   const now = new Date().toISOString();
   const everywhere = html`<a href="/settings">Settings for all projects</a>`;
 
-  // Facts shown here but changed elsewhere, or only read: the folder, the deploy branches, the last runs, the chats.
+  // Facts shown here but changed elsewhere, or only read: the folder, the deploy branches, the last runs, the sessions.
   const found = Object.entries(data.chats.sources || {});
   const last = data.refresh && data.refresh.last;
   const fact = (name, value) => value && html`<dt>${name}</dt><dd>${value}</dd>`;
@@ -2698,11 +2895,11 @@ function ProjectSettings({ project, setError }) {
           : watched.changed.length ? " · changed: " + watched.changed.join(", ") + (watched.agent ? " · agent " + watched.agent : "") : " · nothing changed"}`)}
         ${one.configured && fact("Agent check runs", html`${one.refresh.label}${one.refresh.model ? ", " + one.refresh.model : ""}${one.refresh.effort ? ", " + one.refresh.effort + " effort" : ""}${!one.refresh.found ? html`<span class="stale"> · ${one.refresh.program} not found</span>` : ""}`)}
         ${last && last.started && fact("Last agent run", html`${last.status} ${since(last.finished || last.started, now)}${last.agent ? " · " + last.agent : ""}${last.model ? " · " + last.model + ", " + last.effort + " effort" : ""}${used(last) && html`<span class="dim"> · ${used(last)}</span>`}`)}
-        ${fact("Chats found", found.length === 0 ? "Open the Board tab once to read them."
+        ${fact("Sessions found", found.length === 0 ? "Open the Board tab once to read them."
           : found.map(([name, text], at) => html`<span key=${name}>${at ? " · " : ""}${(AGENTS[name] || [name])[0] + (name === "claude" ? " app" : "")}: <span class=${String(text).startsWith("could not") ? "stale" : ""}>${text}</span></span>`))}
         ${data.chats.claude_app_dirs.length > 0 && fact("Extra Claude app folders", html`<span class="path">${data.chats.claude_app_dirs.join(", ")}</span>`)}
       </dl>
-      <p class="lede">${one.configured ? "The folder is changed by asking your agent to run the tickets-setup skill, and the deploy branches in the projects file. " : ""}The board finds a ticket's chats in each agent's saved sessions on this machine.</p>
+      <p class="lede">${one.configured ? "The folder is changed by asking your agent to run the tickets-setup skill, and the deploy branches in the projects file. " : ""}The board finds a ticket's sessions in each agent's saved sessions on this machine.</p>
     </section>`;
 
   if (!one.configured || !form) {
@@ -2769,16 +2966,14 @@ function ProjectSettings({ project, setError }) {
   const allWatch = data.watch;
   const agents = all.agents.map((agent) => [agent.id, agent.label]);
   const pick = (key, global) => form.own[key] ?? global;
-  const mode = pick("refresh_mode", all.mode);
   const agentId = pick("agent", all.agent);
   const agentLabel = all.custom ? all.label : ((all.agents.find((agent) => agent.id === agentId) || {}).label || agentId);
   const model = form.own.model || (form.own.agent && form.own.agent !== all.agent ? "" : all.model);
   const effort = pick("effort", all.effort);
   const summary = [
     pick("watch", allWatch.on) ? "Checked every " + pick("watch_minutes", allWatch.every_minutes) + " min" : "No automatic check",
-    pick("judge", allWatch.judge) === "agent" ? "the agent judges tickets with something new" : "judged by rules",
+    "judged by rules",
     [agentLabel, model, effort && effort + " effort"].filter(Boolean).join(", "),
-    mode === "lean" ? "code gathers, the agent judges" : "the agent gathers by itself",
     "stops after " + pick("timeout_minutes", all.timeout_minutes) + " min",
   ].join(" · ");
   const ownCount = Object.keys(form.own).length;
@@ -2813,11 +3008,6 @@ function ProjectSettings({ project, setError }) {
         <span class="hint quiet">Empty: every ${allWatch.every_minutes} minutes, as all projects.</span>
       </div>
       <div class="set">
-        <label class="name" for="own-judge">Judge with</label>
-        <${Own} id="own-judge" label="Judge with" value=${form.own.judge} global=${allWatch.judge} options=${[["rules", "Rules"], ["agent", "Agent"]]} onChange=${(value) => set("judge", value)} />
-        <span class="hint quiet">${JUDGE_HINT[form.own.judge || allWatch.judge]}</span>
-      </div>
-      <div class="set">
         <label class="name" for="own-agent">Check agent</label>
         ${all.custom ? html`<span>${all.label}, by a custom command for every project</span>`
           : html`<${Own} id="own-agent" label="Check agent" value=${form.own.agent} global=${all.agent} options=${agents} onChange=${(value) => set("agent", value)} />`}
@@ -2833,15 +3023,6 @@ function ProjectSettings({ project, setError }) {
         <${Own} id="own-effort" label="Effort" value=${form.own.effort} global=${all.effort} options=${all.efforts.filter(Boolean).map((key) => [key, effortName(key)])} onChange=${(value) => set("effort", value)} />
       </div>
       <div class="set">
-        <label class="name" for="own-refresh_mode">Who gathers</label>
-        <${Own} id="own-refresh_mode" label="Who gathers" value=${form.own.refresh_mode} global=${all.mode} options=${Object.entries(MODE_LABEL)} onChange=${(value) => set("refresh_mode", value)} />
-        <span class="hint quiet">${MODE_HINT[mode]}</span>
-      </div>
-      ${mode === "lean" && html`<div class="set">
-        <label class="name" for="own-refresh_scope">It writes</label>
-        <${Own} id="own-refresh_scope" label="It writes" value=${form.own.refresh_scope} global=${all.scope} options=${Object.entries(SCOPE_LABEL)} onChange=${(value) => set("refresh_scope", value)} />
-      </div>`}
-      <div class="set">
         <label class="name" for="own-timeout_minutes">Stop after</label>
         <span>${number("timeout_minutes", 1, 120)} minutes</span>
       </div>
@@ -2853,11 +3034,11 @@ function ProjectSettings({ project, setError }) {
     </section>
 
     <section>
-      <h2>New chat</h2>
-      <p class="lede">The agent a ticket's New chat button starts when you click it. The chevron beside it offers the others.</p>
+      <h2>New session</h2>
+      <p class="lede">The agent a ticket's New session button starts when you click it. The chevron beside it offers the others.</p>
       <div class="set">
         <label class="name" for="own-default_chat">Starts in</label>
-        <${Own} id="own-default_chat" label="New chat starts in" value=${form.own.default_chat} global=${data.chats.default_chat || "the first agent found"}
+        <${Own} id="own-default_chat" label="New session starts in" value=${form.own.default_chat} global=${data.chats.default_chat || "the first agent found"}
           options=${data.chats.starters.filter((s) => s.shown || s.id === form.own.default_chat).map((s) => [s.id, s.label + (s.kind === "app" ? " app" : " in a terminal")])} onChange=${(value) => set("default_chat", value)} />
         <span class="hint quiet">An app opens with the prompt filled in; a terminal agent gets its command copied.</span>
       </div>
@@ -2890,7 +3071,7 @@ function Usage({ usage }) {
       ${usage.projects.length > 1 && usage.projects.map((one) => fact(one.name + ", 30 days", used(one)))}
       ${usage.since && fact("Counted since", html`${since(usage.since, new Date().toISOString())}<div class="path dim">${usage.file}</div>`)}
     </dl>
-    <p class="lede">What the board's agent used, across every project. On a Claude subscription it counts toward the same limits as your own chats; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill.</p>
+    <p class="lede">What the board's agent used, across every project. On a Claude subscription it counts toward the same limits as your own sessions; the dollar figure is what the same tokens would cost on the API, to compare runs, not a bill.</p>
   </section>`;
 }
 
@@ -3067,8 +3248,8 @@ function useChanged(project, tickets) {
   }, [key, tickets]);
   return useCallback((id) => !!before && !!tickets && !!tickets[id] && before[id] !== markOfTicket(tickets[id]), [before, tickets]);
 }
-// The tickets a chat was live on (asking you something, or at work) in the last 12 hours, kept in this browser so a
-// ticket keeps its place at the top of its column when the chat stops. `asked` says a chat asked you something in
+// The tickets a session was live on (asking you something, or at work) in the last 12 hours, kept in this browser so a
+// ticket keeps its place at the top of its column when the session stops. `asked` says a session asked you something in
 // that time, which keeps the ticket in "Your move". `live` is the tickets live now: "asks" or "runs".
 const KEPT_HOURS = 12;
 function useKeptLive(project, now, live) {
@@ -3169,7 +3350,7 @@ function Home() {
           const notes = [
             one.mismatches > 0 && html`<span key="m" class="warn"><${Icon} name="warn" /> ${plural(one.mismatches, "mismatch", "mismatches")}</span>`,
             one.could_not_check > 0 && html`<span key="c" class="bad">${plural(one.could_not_check, "source", "sources")} not read</span>`,
-            one.working > 0 && html`<span key="w">${plural(one.working, "ticket", "tickets")} in a chat now</span>`,
+            one.working > 0 && html`<span key="w">${plural(one.working, "ticket", "tickets")} in a session now</span>`,
             one.snoozed > 0 && html`<span key="s"><${Icon} name="clock" /> ${one.snoozed} snoozed</span>`,
             !one.configured && html`<span key="f">Not in the projects file</span>`,
           ].filter(Boolean);
@@ -3257,7 +3438,7 @@ function App() {
       if (event.key === "/") { event.preventDefault(); if (search.current) search.current.focus(); }
       if (event.key === "?") { event.preventDefault(); setShowKeys(true); }
       if (event.key === "r") window.dispatchEvent(new Event("board:refresh"));
-      // On a ticket's row: c opens its chat (or starts a new one in the default agent), s snoozes it for a day, x dismisses its mention.
+      // On a ticket's row: c opens its session (or starts a new one in the default agent), s snoozes it for a day, x dismisses its mention.
       const row = document.activeElement && document.activeElement.closest && document.activeElement.closest(".item[data-id]");
       if (row && event.key === "c") {
         const go = row.querySelector(":scope > .top > .do .runpill, :scope > .top > .do .start, :scope > .top > .do button.small");
@@ -3270,7 +3451,6 @@ function App() {
         if (!box()) { const chev = row.querySelector(":scope > .top .chev"); if (chev) chev.click(); }
         setTimeout(() => {
           if (box()) box().focus();
-          setTimeout(() => { const ask = row.querySelector(':scope > .more .takeact [data-mode="agent"]'); if (ask) ask.click(); }, 0);
         }, 0);
       }
       if (row && event.key === "s" && row.dataset.snooze && decideRef.current) decideRef.current("snooze", row.dataset.id, daysOn(1));
@@ -3332,7 +3512,7 @@ function App() {
     if (!ticket) { setError(text); return; }
     setActErrors((now) => { const next = { ...now }; if (text) next[ticket] = text; else delete next[ticket]; return next; });
   };
-  useEffect(() => { setActErrors({}); OPEN.clear(); DRAFTS.clear(); }, [project]);
+  useEffect(() => { setActErrors({}); OPEN.clear(); DRAFTS.clear(); COMMENTS.clear(); }, [project]);
   const checkNow = async (ticket, agent) => {
     setError(""); failed(ticket, "");
     try {
@@ -3374,6 +3554,21 @@ function App() {
       if (again && (acts[ticket] || {}).status === "done") setUndo({ text: again.said, ticket, back: again.back });
       return true;
     } catch (problem) { failed(ticket, problem); return false; }
+  };
+  // Ask: a question typed in a card's box opens the session about that ticket, where the agent answers.
+  const [chatting, setChatting] = useState(null);
+  const askAbout = async (ticket, text) => {
+    failed(ticket, "");
+    try { const first = await api("/api/ask", { project, ticket, text }); setChatting({ ticket, first }); refresh(); return true; }
+    catch (problem) { failed(ticket, problem); return false; }
+  };
+  useEffect(() => { setChatting(null); }, [project]);
+  // Where a ticket named in an answer is: its own link when it is on the board, else built as the others are.
+  const ticketUrl = (id) => {
+    const tickets = (state && state.tickets) || {};
+    if (tickets[id] && tickets[id].url) return tickets[id].url;
+    const base = (Object.values(tickets).map((ticket) => /^https:\/\/linear\.app\/[^/]+\/issue\//.exec(ticket.url || "")).find(Boolean) || [])[0];
+    return base ? base + id : null;
   };
   const loadOptions = useCallback((ticket) => api("/api/act/options?project=" + encodeURIComponent(project) + "&ticket=" + encodeURIComponent(ticket)), [project]);
   const closeAct = async (ticket) => {
@@ -3444,7 +3639,6 @@ function App() {
   const leftOut = state ? (state.could_not_check || []).filter((line) => LEFT_OUT.test(line)) : [];
   const notRead = state ? (state.could_not_check || []).filter((line) => !LEFT_OUT.test(line)) : [];
   const never = state && !state.at && !(state.watch && state.watch.checked_at) && !Object.keys(state.tickets || {}).length;
-  const judgeAgent = state && state.watch && state.watch.judge === "agent";
 
   return html`<${React.Fragment}>
     <header class="boardhead">
@@ -3496,8 +3690,8 @@ function App() {
         <span><kbd>/</kbd></span><span>Search the tickets</span>
         <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next and previous ticket</span>
         <span class="still"><kbd>Enter</kbd></span><span class="still">Open or close the ticket's details</span>
-        <span><kbd>c</kbd></span><span>Open the ticket's chat, or start a new one</span>
-        <span><kbd>a</kbd></span><span>Tell the agent what to do with the ticket</span>
+        <span><kbd>c</kbd></span><span>Open the ticket's session, or start a new one</span>
+        <span><kbd>a</kbd></span><span>Ask the agent about the ticket, or tell it what to do</span>
         <span><kbd>s</kbd></span><span>Snooze the ticket for a day</span>
         <span><kbd>x</kbd></span><span>Dismiss the ticket's mention</span>
         <span><kbd>r</kbd></span><span>Check with the agent (asks first; uses tokens)</span>
@@ -3528,12 +3722,14 @@ function App() {
       ${tab === "settings" && project && html`<${ProjectSettings} project=${project} setError=${setError} />`}
       ${never && tab === "board" && html`<div class="never-checked">
         <h2>Not checked yet</h2>
-        <p>The board fills once a check has read ${project}'s tracker, pull requests and git. ${judgeAgent ? "Tickets with something to read go to the agent, which uses a few tokens." : "Rules judge each ticket, so it costs nothing."}</p>
+        <p>The board fills once a check has read ${project}'s tracker, pull requests and git. Rules judge each ticket, so it costs nothing.</p>
         <button class="primary" disabled=${!!checking} onClick=${() => checkNow()}>${checking ? "Checking…" : "Check now"}</button>
       </div>`}
       ${state && !never && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} many=${many} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
-        askAgent=${state.watch && state.watch.judge === "rules" ? (id) => checkNow(id, true) : null} onAct=${takeAction} closeAct=${closeAct} onDirect=${quickAct} loadOptions=${loadOptions} actErrors=${actErrors} closeError=${(id) => failed(id, "")} />`}
+        askAgent=${(id) => checkNow(id, true)} onAct=${takeAction} closeAct=${closeAct} onDirect=${quickAct} loadOptions=${loadOptions} actErrors=${actErrors} closeError=${(id) => failed(id, "")} onAsk=${askAbout} openAsk=${(ticket) => setChatting({ ticket })} />`}
+      ${chatting && html`<${AskWindow} key=${chatting.ticket} project=${project} id=${chatting.ticket} first=${chatting.first} urlOf=${ticketUrl}
+        title=${state && state.tickets[chatting.ticket] ? state.tickets[chatting.ticket].title : ""} onClose=${() => { setChatting(null); refresh(); }} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
     <//>
     <//>
