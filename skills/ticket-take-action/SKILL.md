@@ -41,6 +41,7 @@ Match what the user asked for with one or more of these:
 | unassign it, nobody's | `--assignee none` |
 | urgent, high, medium, low, no priority | `--priority` with that level |
 | tell them, ask them, reply, note that | `--comment TEXT` |
+| label it merged, on staging, done (deployed) | `--label merged`, `--label staging` or `--label production`: adds the Linear label that already says that stage, and removes none. Linear only |
 | ignore it, hide it, not my business | `--ignore`: the ticket leaves the ticket board. The tracker is not touched |
 | snooze it, later, next week | `--snooze YYYY-MM-DD`: the day it comes back on the board |
 
@@ -48,7 +49,7 @@ Several of these can go in one command.
 
 - **Use the names from step 2.** Pick a status from `statuses` and a person from `people`. When the user's word fits one of them plainly ("done" and `Done`), use it. When it fits several (two people called Marko), or none, do nothing and say which were possible.
 - **A comment is the user's words.** Write the comment as they gave it, fixing only obvious typos. When they asked for one but did not say what it says, do nothing and ask what it should say.
-- **Anything else**, such as editing the description, adding labels, linking tickets, or deleting the ticket, is not something this skill does. Say so and stop.
+- **Anything else**, such as editing the description, adding other labels, removing labels, linking tickets, or deleting the ticket, is not something this skill does. Say so and stop.
 
 ## 4. Do it
 

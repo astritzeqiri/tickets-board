@@ -2704,8 +2704,8 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
     """Where the sources disagree. Every key stays the same from check to check, since a dismissal is stored against it."""
     found = []
 
-    def add(ticket, kind, text):
-        found.append({"key": "%s:%s" % (ticket, kind), "ticket": ticket, "text": text})
+    def add(ticket, kind, text, **more):
+        found.append(dict({"key": "%s:%s" % (ticket, kind), "ticket": ticket, "text": text}, **more))
 
     for ticket_id, issue in issues.items():
         if not issue["mine"]:
@@ -2730,10 +2730,13 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
             # under its own key, so dismissing the status one does not hide it.
             gone = {"merged": "merged", "staging": "on staging", "production": "on production"}[landed[0]["stage"]]
             if not labelled:
-                add(ticket_id, "merged-not-done", "The work is %s in %s, but %s still says %s." % (gone, landed[0]["repo"], said, status))
+                # `label`: the stage git shows, for the board's button that adds that stage's label to the ticket.
+                add(ticket_id, "merged-not-done", "The work is %s in %s, but %s still says %s." % (gone, landed[0]["repo"], said, status),
+                    **({"label": landed[0]["stage"]} if issue.get("tracker", "Linear") == "Linear" else {}))
             elif labelled != landed[0]["stage"]:
                 label = next(name for name in issue["labels"] if STAGE_LABELS.get(re.sub(r"[^a-z]", "", name.lower())) == labelled)
-                add(ticket_id, "label-stage", "The work is %s in %s, but its label in %s says %s." % (gone, landed[0]["repo"], said, label))
+                add(ticket_id, "label-stage", "The work is %s in %s, but its label in %s says %s." % (gone, landed[0]["repo"], said, label),
+                    label=landed[0]["stage"])
         if known and pr and issue["state_type"] in ("unstarted", "backlog", "triage"):
             add(ticket_id, "pr-not-started", "PR %s is open, but %s still says %s." % (pr["id"], said, status))
         if (known and issue["state_type"] == "started" and not rows and not prs
@@ -3440,7 +3443,9 @@ def same(run, old):
         return {key: {name: value for name, value in ticket.items() if name not in VOLATILE} for key, ticket in (tickets or {}).items()}
     return (plain(run["tickets"]) == plain(old.get("tickets")) and run["focus"] == (old.get("focus") or [])
             and run["could_not_check"] == (old.get("could_not_check") or [])
-            and [(one["key"], one["text"]) for one in run["mismatches"]] == [(one.get("key"), one.get("text")) for one in old.get("mismatches") or []])
+            # The label a mismatch's button adds counts too, so mismatches saved before it get it on the next check.
+            and [(one["key"], one["text"], one.get("label")) for one in run["mismatches"]]
+            == [(one.get("key"), one.get("text"), one.get("label")) for one in old.get("mismatches") or []])
 
 
 def status_file(project):

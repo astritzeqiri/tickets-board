@@ -13,6 +13,7 @@
   --danger: #a32d2d; --danger-bg: #fcebeb; --chip: #eeece5; --good: #3b6d11; --good-bg: #eaf3de;
   --edge: #8a887f; /* the edge of a field or select: 3:1 against the page and a card */
   --claude: #a04524; --claude-bg: #fbe9e1; /* Claude's clay, for a session of its at work */
+  --merged: #5b3ea6; --merged-bg: #efeafb; --staging: #0b6b66; --staging-bg: #dff2ef; /* how far landed work got */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,6 +22,7 @@
     --danger: #f09595; --danger-bg: #4a1717; --chip: #2a2a28; --good: #a8d47e; --good-bg: #1f3310;
     --edge: #6a6963;
     --claude: #e8926f; --claude-bg: #46200f;
+    --merged: #c4b2f3; --merged-bg: #2d2150; --staging: #7fd3c8; --staging-bg: #0f3532;
   }
 }
 * { box-sizing: border-box; }
@@ -418,11 +420,18 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .meta > .reason { margin: 0 0 0 15px; vertical-align: 0; }
 .meta > .reason::before { content: none; }
 .meta > .reason + *::before { content: ""; }
+.meta > .stagepill { margin-left: 15px; }
+.meta > .stagepill::before { content: none; }
 .subline { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .subline .title { flex: 1; min-width: 0; color: var(--dim); }
 .col:not(.mine) .title { text-wrap-style: pretty; }
 .id { font-weight: 500; white-space: nowrap; }
 .urgent { color: var(--danger); }
+/* Landed work's stage next to the id, as a pill in the stage's own colour: merged, on staging, in production. */
+.stagepill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 18px; }
+.stagepill.merged { color: var(--merged); background: var(--merged-bg); }
+.stagepill.staging { color: var(--staging); background: var(--staging-bg); }
+.stagepill.production { color: var(--good); background: var(--good-bg); }
 .high, .stale, .flagged { color: var(--warn); }
 .repo { font: inherit; border: 0; border-radius: 0; padding: 3px 0; margin: -3px 0; color: inherit; }
 .repo:hover, .repo.on { color: var(--text); }
@@ -491,6 +500,7 @@ h1 a:hover { text-decoration: none; opacity: .75; }
 .actline button { margin-left: auto; flex: none; }
 .flagline { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; color: var(--warn); font-size: 12.5px; line-height: 1.4; min-width: 0; }
 .flagline .ico { margin-top: 2px; }
+.flagline .labelfix { flex: none; margin-left: 4px; padding: 0 8px; line-height: 18px; }
 .flagline span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .more .links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
 /* A ticket's details as rows, one per source: a label column (Linear, Git, Slack…) and what that source says.
@@ -1006,10 +1016,27 @@ function Flag({ flags }) {
 }
 // The same on a closed card, in words on a line of its own (the first one, cut to the line), so the card tells a
 // harmless mismatch from a serious one without a hover.
-function FlagLine({ flags }) {
+function FlagLine({ flags, onDirect, run }) {
   if (!flags || !flags.length) return null;
   const more = flags.length > 1 ? " (+" + (flags.length - 1) + " more)" : "";
-  return html`<div class="flagline" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /><span>${flags[0].text}${more}</span></div>`;
+  return html`<div class="flagline" title=${flags.map((flag) => flag.text).join("\n")}><${Icon} name="warn" /><span>${flags[0].text}${more}</span><${LabelFix} flag=${flags[0]} onDirect=${onDirect} run=${run} /></div>`;
+}
+// Git shows the work merged or deployed and the ticket has no label that says so: one button adds the label for that
+// stage, one that already exists in the tracker (In Staging, say), and the refresh after it clears the mismatch.
+const LABEL_WORDS = { merged: "Merged", staging: "On staging", production: "Done" };
+function LabelFix({ flag, onDirect, run }) {
+  const [busy, setBusy] = useState(false);
+  const tracker = React.useContext(Tracker);
+  if (!flag || !LABEL_WORDS[flag.label] || !onDirect) return null;
+  const running = !!(run && run.status === "running");
+  const add = async (event) => {
+    event.stopPropagation();
+    setBusy(true);
+    await onDirect(flag.ticket, { label: flag.label });
+    setBusy(false);
+  };
+  return html`<button class="small labelfix" type="button" disabled=${busy || running} onClick=${add}
+    title=${"Add the " + tracker + " label that says " + LABEL_WORDS[flag.label].toLowerCase() + " to " + flag.ticket + ". It uses a label that already exists there and removes none."}>${busy || running ? "Adding…" : "Add label " + LABEL_WORDS[flag.label]}</button>`;
 }
 
 function ago(iso, nowIso) {
@@ -1886,11 +1913,12 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     ${!sub && from}
     ${!sub && notMine}
     ${!sub && alert && alert.key !== reasonOf(ticket) && !ticket.by_mention && html`<${Reason} ticket=${ticket} />`}
-    ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && !saidByMenu(stage) && html`<span>${stage}</span>`}
+    ${!sub && stage && ticket.stage !== "not_started" && ticket.stage !== "waiting" && !saidByMenu(stage)
+      && html`<span class=${["merged", "staging", "production"].includes(ticket.stage) ? "stagepill " + ticket.stage : null}>${stage}</span>`}
     ${!sub && (priority === "urgent" || priority === "high" || (fresh && priority)) && html`<span class=${priority}>${ticket.priority}</span>`}
     ${!sub && fresh && age && html`<span>${ticket.created ? "Created " : "Changed "}${age}</span>`}
     ${!sub && html`<${Repo} name=${ticket.repo} />`}
-  </div>${!sub && !open && html`<${FlagLine} flags=${flags} />`}`;
+  </div>${!sub && !open && html`<${FlagLine} flags=${flags} onDirect=${onDirect} run=${actRun} />`}`;
   // A compact row's line of facts: the id, who it waits on, its sub-issues, and a priority worth seeing.
   const compactFacts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
@@ -1900,7 +1928,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     ${waiting && !bySubs && !wait && html`<span class="on" title=${"Waiting on " + ticket.waiting_on}>on ${ticket.waiting_on}</span>`}
     ${kidCount > 0 && html`<span>${kidCount === 1 ? "1 sub-issue" : kidCount + " sub-issues"}</span>`}
     ${(priority === "urgent" || priority === "high") && html`<span class=${priority}>${ticket.priority}</span>`}
-  </div><${FlagLine} flags=${open ? familyFlags.filter((flag) => !flags.includes(flag)) : familyFlags} />`;
+  </div><${FlagLine} flags=${open ? familyFlags.filter((flag) => !flags.includes(flag)) : familyFlags} onDirect=${onDirect} />`;
   // What the tracker says, for the details: its status (and the board's stage where the card does not show it and it
   // differs), and for a compact card when it was made and a priority its row leaves out; then whose it is.
   const trackerMark = markOf(ticket.url) === "linear" || markOf(ticket.url) === "jira" ? markOf(ticket.url) : null;
@@ -2045,6 +2073,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     ${open && html`<div class="more" onClick=${stop}>
       ${flags.map((flag) => html`<div class="flag" key=${flag.key}>
         <span class="grow"><${Icon} name="warn" /> ${flag.text}</span>
+        <${LabelFix} flag=${flag} onDirect=${onDirect} run=${actRun} />
         ${decide && html`<button class="small plain" title="Hide this mismatch; it stays hidden on later refreshes" onClick=${() => decide("dismiss", flag.key)}>Hide</button>`}
       </div>`)}
       ${because && html`<div class="because">

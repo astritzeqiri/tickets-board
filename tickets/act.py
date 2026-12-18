@@ -6,8 +6,10 @@
 
   tickets act do ABC-1 [--project NAME] [--status NAME] [--assignee NAME|me|none]
                        [--priority urgent|high|medium|low|none] [--comment TEXT]
-                       [--ignore] [--snooze YYYY-MM-DD]
-      change it, and print what changed. --ignore and --snooze change only the board.
+                       [--label NAME|merged|staging|production] [--ignore] [--snooze YYYY-MM-DD]
+      change it, and print what changed. --label adds one label that already exists in Linear (merged, staging and
+      production pick the label that says that stage, such as In Staging or Done) and removes none.
+      --ignore and --snooze change only the board.
 
 This is the one part of the repository that writes to a ticket, and only when a person asked: the
 ticket-take-action skill calls it, and the board runs that skill when someone types what to do on a
@@ -68,6 +70,19 @@ def project_for(ticket, wanted=None):
     return watch.load_project(found[0])
 
 
+def label_for(wanted, names):
+    """The one existing label `wanted` names. A stage (merged, staging, production) is the label that says it, as the
+    check reads labels; any other word is a label's name. Labels are never made here: none that fits changes nothing."""
+    if wanted in watch.LANDED:
+        fits = sorted(name for name in names if watch.label_stage([name]) == wanted)
+        if len(fits) == 1:
+            return fits[0]
+        words = {"merged": "Merged", "staging": "On Staging", "production": "Done"}[wanted]
+        raise Refused("Linear has no label that says %s: add one such as %s in Linear first" % (wanted, words) if not fits
+                      else "more than one label says %s: say which" % wanted, fits)
+    return pick(wanted, sorted(names), "label")
+
+
 def pick(wanted, options, what):
     """The one option `wanted` names: an exact match (case ignored), else the only one it starts or is part of."""
     text = (wanted or "").strip().lower()
@@ -114,7 +129,7 @@ class LinearKey:
 
     def issue(self, ticket):
         data = self.ask("""query($id: String!) { issue(id: $id) {
-          id identifier title url priority state { name } assignee { name displayName }
+          id identifier title url priority state { name } assignee { name displayName } labels { nodes { id name } }
           team { id states { nodes { id name type } } members(first: 250) { nodes { id name displayName active } } } } }""",
                         {"id": ticket})
         issue = data.get("issue")
@@ -133,9 +148,26 @@ class LinearKey:
                 "statuses": [one["name"] for one in issue["team"]["states"]["nodes"]],
                 "people": sorted(one["name"] for one in self.people(issue)), "priorities": PRIORITIES}
 
-    def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
+    def labels(self, issue):
+        """The labels the ticket's team can use: its own and the workspace's, without groups. {name: id}"""
+        got = self.ask("""query($team: ID) { issueLabels(first: 250, filter: {or: [{team: {id: {eq: $team}}}, {team: {null: true}}]}) {
+          nodes { id name isGroup } } }""", {"team": issue["team"]["id"]})
+        return {one["name"]: one["id"] for one in (got.get("issueLabels") or {}).get("nodes") or [] if not one.get("isGroup")}
+
+    def do(self, ticket, status=None, assignee=None, priority=None, comment=None, label=None):
         issue = self.issue(ticket)
         change, done = {}, []
+        if label:
+            labels = self.labels(issue)
+            name = label_for(label, labels)
+            if name in [one["name"] for one in (issue.get("labels") or {}).get("nodes") or []]:
+                done.append("label %s was already there" % name)
+            else:
+                got = self.ask("mutation($id: String!, $label: String!) { issueAddLabel(id: $id, labelId: $label) { success } }",
+                               {"id": issue["id"], "label": labels[name]})
+                if not (got.get("issueAddLabel") or {}).get("success"):
+                    raise Refused("Linear did not add the label")
+                done.append("label + %s" % name)
         if status:
             states = {one["name"]: one["id"] for one in issue["team"]["states"]["nodes"]}
             name = pick(status, list(states), "status")
@@ -238,9 +270,29 @@ class LinearMcp:
                 "priority": (priority.get("name") if isinstance(priority, dict) else priority),
                 "statuses": self.statuses(issue), "priorities": PRIORITIES, "people": sorted(self.people(issue))}
 
-    def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
+    def labels(self, issue):
+        """The labels the ticket's team can use, by name."""
+        team, found, cursor = self.team(issue), [], None
+        for _ in range(5):
+            got = self.call("list_issue_labels", dict({"team": team, "limit": 250} if team else {"limit": 250}, **({"cursor": cursor} if cursor else {})))
+            listed = got.get("labels") if isinstance(got, dict) else got
+            found += [one.get("name") for one in listed or [] if isinstance(one, dict) and one.get("name")
+                      and not one.get("isGroup") and not one.get("retiredAt")]
+            cursor = got.get("cursor") if isinstance(got, dict) else None
+            if not (isinstance(got, dict) and got.get("hasNextPage") and cursor):
+                break
+        return found
+
+    def do(self, ticket, status=None, assignee=None, priority=None, comment=None, label=None):
         issue = self.issue(ticket)
         change, done = {"id": ticket}, []
+        if label:
+            name = label_for(label, self.labels(issue))
+            if name in watch.label_names(issue.get("labels")):
+                done.append("label %s was already there" % name)
+            else:
+                change["addLabels"] = [name]
+                done.append("label + %s" % name)
         if status:
             options = self.statuses(issue)
             name = pick(status, options, "status") if options else status
@@ -301,7 +353,9 @@ class Jira:
                 "people": sorted(one.get("displayName") for one in self.people(ticket)),
                 "priorities": [one.get("name") for one in self.ask("/rest/api/3/priority")]}
 
-    def do(self, ticket, status=None, assignee=None, priority=None, comment=None):
+    def do(self, ticket, status=None, assignee=None, priority=None, comment=None, label=None):
+        if label:
+            raise Refused("adding a label is for Linear tickets only")
         # Every name is settled before anything is sent, so a name that fits nobody changes nothing.
         issue = self.issue(ticket)
         fields = issue.get("fields") or {}
@@ -373,10 +427,11 @@ def options(name, ticket):
     return tracker_for(project).show(ticket)
 
 
-def direct(name, ticket, status=None, comment=None, assignee=None):
-    """The board's own quick actions, with no agent: a status or a person picked from a menu, or a comment sent as typed."""
+def direct(name, ticket, status=None, comment=None, assignee=None, label=None):
+    """The board's own quick actions, with no agent: a status or a person picked from a menu, a comment sent as typed,
+    or the label of the stage git shows, from a mismatch's button."""
     project = project_for(ticket, name)
-    return tracker_for(project).do(ticket, status=status, assignee=assignee, comment=comment)
+    return tracker_for(project).do(ticket, status=status, assignee=assignee, comment=comment, label=label)
 
 
 def keep_result(answer):
@@ -422,6 +477,7 @@ def main(argv=None):
     parser.add_argument("--assignee")
     parser.add_argument("--priority")
     parser.add_argument("--comment")
+    parser.add_argument("--label")
     parser.add_argument("--ignore", action="store_true")
     parser.add_argument("--snooze")
     args = parser.parse_args(argv)
@@ -439,12 +495,12 @@ def main(argv=None):
             answer = tracker_for(project).show(ticket)
             answer["project"] = project["name"]
         else:
-            changes = [args.status, args.assignee, args.priority, args.comment]
+            changes = [args.status, args.assignee, args.priority, args.comment, args.label]
             if not any(changes) and not args.ignore and not args.snooze:
-                raise Refused("nothing to do: give --status, --assignee, --priority, --comment, --ignore or --snooze")
+                raise Refused("nothing to do: give --status, --assignee, --priority, --comment, --label, --ignore or --snooze")
             answer = {"id": ticket, "done": []}
             if any(changes):
-                answer = tracker_for(project).do(ticket, args.status, args.assignee, args.priority, args.comment)
+                answer = tracker_for(project).do(ticket, args.status, args.assignee, args.priority, args.comment, args.label)
             answer["done"] += board_only(project, ticket, args.ignore, args.snooze)
             answer["project"] = project["name"]
             keep_result(answer)
