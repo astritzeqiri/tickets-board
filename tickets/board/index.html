@@ -892,7 +892,10 @@ td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-ali
 .version { position: fixed; left: 14px; bottom: 14px; z-index: 9; display: flex; align-items: center; gap: 8px; max-width: min(34em, calc(100vw - 140px));
   padding: 4px 6px 4px 10px; min-height: 24px; font-size: 12px; color: var(--dim); background: var(--card); border: 1px solid var(--line); border-radius: 9px; opacity: .55; transition: opacity .15s; }
 .version:hover, .version:focus-within { opacity: 1; }
-.version.quiet { padding-right: 10px; }
+.version.quiet { padding-right: 10px; font: inherit; font-size: 12px; color: var(--dim); cursor: pointer; }
+.version.quiet[aria-expanded="true"] { opacity: 1; }
+.menu.versions { left: 14px; bottom: 46px; min-width: 220px; }
+.menu.versions .said { padding: 4px 10px 6px; color: var(--dim); font-size: 12px; white-space: normal; }
 .version.news { opacity: 1; color: var(--text); background: var(--accent-bg); border-color: transparent; }
 .version.failed { opacity: 1; color: var(--danger); background: var(--danger-bg); border-color: transparent; }
 .version button { font-size: 12px; padding: 2px 9px; }
@@ -1225,6 +1228,34 @@ const SEEN_FAILURE = "tickets-board:update-failure";
 function VersionCorner() {
   const [info, load, setInfo] = useUpdate(30 * 60000);
   const [problem, setProblem] = useState("");
+  // The quiet pill opens a small menu: check GitHub now, or go to the Updates settings.
+  const [open, setOpen] = useState(false);
+  const [said, setSaid] = useState("");
+  const pill = React.useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event) => { if (!event.target.closest(".menu.versions") && event.target !== pill.current) setOpen(false); };
+    const key = (event) => { if (event.key === "Escape") { setOpen(false); if (pill.current) pill.current.focus(); } };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const checkNow = async () => {
+    setSaid("Checking with GitHub…");
+    try {
+      const next = await load(true);
+      setSaid(next.available ? next.latest + " is out." : next.error === "no release is published yet" ? "No release is published yet."
+        : next.error ? "Could not check: " + next.error : "You have the newest release.");
+      if (next.available) setOpen(false);     // the corner itself now offers it
+    } catch (error) { setSaid(String(error.message || error)); }
+  };
+  const toSettings = (event) => {
+    setOpen(false);
+    if (route().page !== "settings") return;   // the link goes there
+    event.preventDefault();
+    const here = document.getElementById("updates");
+    if (here) here.scrollIntoView({ behavior: "smooth" });
+  };
   const run = info && info.run;
   const running = run && run.status === "running";
   const restarting = run && run.status === "done" && run.updated;
@@ -1266,7 +1297,17 @@ function VersionCorner() {
       ${!blocked.length && html`<button class="small primary" onClick=${install}>Update</button>`}
     </div>`;
   }
-  return html`<a class="version quiet" href="/settings#updates" title=${"Ticket board " + named + (info.latest && !info.available ? ", the newest release" : "")}>v${info.version}</a>`;
+  return html`<${React.Fragment}>
+    <button ref=${pill} class="version quiet" aria-haspopup="menu" aria-expanded=${open} title=${"Ticket board " + named}
+      onClick=${() => { setSaid(""); setOpen(!open); }}>v${info.version}</button>
+    ${open && html`<div class="menu versions" role="menu">
+      <div class="said">Ticket board ${named}<br />${info.mode === "off" ? "Not checking for updates" : "Checked " + checkedAgo(info.checked_at) + (info.latest && !info.available ? ": the newest release" : info.error ? ": " + info.error : "")}</div>
+      <hr />
+      <button role="menuitem" onClick=${checkNow}>Check for updates</button>
+      <a role="menuitem" href="/settings#updates" onClick=${toSettings}>Update settings</a>
+      ${said && html`<div class="said" role="status">${said}</div>`}
+    </div>`}
+  <//>`;
 }
 function UpdateSettings({ mode, send, note }) {
   const [info, load] = useUpdate(30 * 60000);
@@ -1286,7 +1327,7 @@ function UpdateSettings({ mode, send, note }) {
   useEffect(() => { if (location.hash === "#updates") { const here = document.getElementById("updates"); if (here) here.scrollIntoView(); } }, []);
   return html`<section id="updates">
     <h2>Updates</h2>
-    <p class="lede">New versions are published as releases on GitHub. The board asks GitHub once a day and shows a new one in the bottom left corner and in the menu bar; it is installed only when you say so. An update moves this folder to the release with git, writes the skills again and starts the board on the new code. It never discards a change of yours, and waits while something runs.</p>
+    <p class="lede">New versions are published as releases on GitHub. The board asks GitHub once a day and shows a new one in the bottom left corner and in the menu bar. It is installed when you press Update, or by itself while nothing runs if you pick Install them. An update moves this folder to the release with git, writes the skills again and starts the board on the new code. It never discards a change of yours, and waits while something runs.</p>
     <div class="set">
       <span class="name">Version</span>
       <span>${info ? info.version : "…"}${info && info.describe && info.describe !== "v" + info.version ? html` <span class="dim">(${info.describe})</span>` : ""}</span>
@@ -1307,8 +1348,8 @@ function UpdateSettings({ mode, send, note }) {
     </div>
     <div class="set">
       <span class="name">New releases</span>
-      <${Switch} label="New releases" value=${mode} options=${[["notify", "Tell me"], ["off", "Don't check"]]}
-        onPick=${(value) => send({ updates: value }, value === "off" ? "Saved: the board no longer asks GitHub" : "Saved: the board says when a release is out", "updates")} />
+      <${Switch} label="New releases" value=${mode} options=${[["notify", "Tell me"], ["auto", "Install them"], ["off", "Don't check"]]}
+        onPick=${(value) => send({ updates: value }, { notify: "Saved: the board says when a release is out", auto: "Saved: releases install by themselves while nothing runs", off: "Saved: the board no longer asks GitHub" }[value], "updates")} />
     </div>
     ${note && html`<p class="dim" role="status">${note}</p>`}
   </section>`;

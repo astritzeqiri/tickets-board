@@ -94,20 +94,43 @@ class AskingGitHub(Scratch):
         self.assertEqual(update.status(repo=self.root, fetch=never)["mode"], "off")
 
 
-class NeverByItself(Scratch):
-    def test_the_board_loop_only_checks(self):
+class InTheBoard(Scratch):
+    def setUp(self):
+        super().setUp()
         update.LOOKED[0] = 0
-        original = update.apply
-        update.apply = lambda *args, **kwargs: self.fail("the loop installed a release")
-        try:
-            update.tick(now=10 ** 6, fetch=lambda: {"tag": "v9.0.0"})
-        finally:
-            update.apply = original
-        self.assertEqual(update.read_cache()["latest"]["tag"], "v9.0.0")
+        update.TRIED.clear()
+        self.installed = []
+        self.original = update.apply
+        update.apply = lambda tag, **kwargs: self.installed.append(tag) or {"updated": True}
+        write(self.root, "tickets/version.py", 'VERSION = "0.1.0"\n')
+        self.status = update.status
+        update.status = lambda fetch=None: dict(self.status(repo=self.root, fetch=fetch), blocked=[])
 
-    def test_auto_is_not_a_mode(self):
-        os.makedirs(update.paths.HOME)
-        write(update.paths.HOME, "board.json", json.dumps({"updates": "auto"}))
+    def tearDown(self):
+        update.apply, update.status = self.original, self.status
+        super().tearDown()
+
+    def mode(self, value):
+        os.makedirs(update.paths.HOME, exist_ok=True)
+        write(update.paths.HOME, "board.json", json.dumps({"updates": value}))
+
+    def test_tell_me_only_checks(self):
+        update.tick(lambda: True, now=10 ** 6, fetch=lambda: {"tag": "v9.0.0"})
+        self.assertEqual(update.read_cache()["latest"]["tag"], "v9.0.0")
+        self.assertEqual(self.installed, [])
+
+    def test_install_them_installs_while_idle(self):
+        self.mode("auto")
+        update.tick(lambda: False, now=10 ** 6, fetch=lambda: {"tag": "v9.0.0"})
+        self.assertEqual(self.installed, [])
+        update.tick(lambda: True, now=10 ** 6 + update.LOOK_EVERY, fetch=lambda: {"tag": "v9.0.0"})
+        self.assertEqual(self.installed, ["v9.0.0"])
+        # A failed try is not repeated at once.
+        update.tick(lambda: True, now=10 ** 6 + 2 * update.LOOK_EVERY, fetch=lambda: {"tag": "v9.0.0"})
+        self.assertEqual(self.installed, ["v9.0.0"])
+
+    def test_unknown_mode_is_tell_me(self):
+        self.mode("sometimes")
         self.assertEqual(update.mode(), "notify")
 
     def test_notice_names_only_a_newer_release(self):

@@ -9,8 +9,8 @@ with `git reset --keep`), and refuses when that could lose anything: changes not
 on GitHub, or a branch other than main. Then it rewrites the installed skills and rebuilds the menu bar icon, and
 the board starts again on the new code by itself (state.restart_on_new_code).
 
-board.json "updates": "notify" (the default) shows a new release on the board and in the menu bar, "off" never asks
-GitHub. A release is installed only when the person asks: nothing installs one by itself.
+board.json "updates": "notify" (the default) shows a new release on the board and in the menu bar, "auto" also
+installs it while the board is idle, "off" never asks GitHub.
 """
 import json
 import os
@@ -27,7 +27,7 @@ REPOSITORY = "astritzeqiri/tickets-board"
 LATEST = "https://api.github.com/repos/%s/releases/latest" % REPOSITORY
 CHECK_EVERY = 24 * 3600     # seconds between checks with GitHub
 RETRY_AFTER = 3600          # after a failed check
-MODES = ("notify", "off")
+MODES = ("notify", "auto", "off")
 VERSION_LINE = re.compile(r'^VERSION = "([^"]*)"', re.M)
 
 
@@ -217,16 +217,27 @@ def finish(repo):
 
 LOOKED = [0.0]
 LOOK_EVERY = 600            # seconds between looks from the board's loop
+TRIED = {}                  # release -> when the board last tried to install it by itself
+TRY_AGAIN = 6 * 3600        # after an automatic update that failed
 
 
-def tick(now=None, fetch=fetch_latest):
-    """Called from the board's loop: keeps the daily check going while the board runs, so the page and the menu bar
-    know of a new release. It never installs one."""
+def tick(idle=lambda: False, now=None, fetch=fetch_latest):
+    """Called from the board's loop: keeps the daily check going, so the page and the menu bar know of a new release.
+    In auto mode it also installs that release, while idle() says nothing runs."""
     now = time.time() if now is None else now
     if now - LOOKED[0] < LOOK_EVERY or mode() == "off":
-        return
+        return None
     LOOKED[0] = now
     latest(now=now, fetch=fetch)
+    if mode() != "auto":
+        return None
+    found = status(fetch=fetch)
+    if not found["available"] or found.get("blocked"):
+        return None
+    if now - TRIED.get(found["latest"], 0) < TRY_AGAIN or not idle():
+        return None
+    TRIED[found["latest"]] = now
+    return apply(found["latest"], fetch=fetch)
 
 
 def notice(repo=paths.REPO):

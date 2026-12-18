@@ -2,7 +2,7 @@
 """Make a release: write the version, commit it, tag it, push both and publish a GitHub release.
 
   dev/release.py patch|minor|major      the next version after the one in tickets/version.py
-  dev/release.py 1.4.0                  that version
+  dev/release.py 1.4.0                  that version; the one in tickets/version.py tags it as it is (the first release)
   dev/release.py patch --dry-run        say what it would do, and do nothing
 
 It runs from a clean main that has everything origin/main has, asks before it pushes, and needs `gh` signed in to
@@ -43,9 +43,9 @@ def next_version(current, wanted):
     given = update.parse(wanted)
     if given is None or wanted.startswith("v"):
         raise SystemExit("give patch, minor, major or a version such as 1.4.0")
-    if given <= parts:
-        raise SystemExit("%s is not after %s" % (wanted, current))
-    return wanted
+    if given < parts:
+        raise SystemExit("%s is before %s" % (wanted, current))
+    return wanted       # the same version too: the first release, or one whose tag is still missing
 
 
 def main():
@@ -70,18 +70,21 @@ def main():
     if subprocess.run(["gh", "auth", "status"], capture_output=True).returncode != 0:
         raise SystemExit("gh is not signed in: run gh auth login")
 
-    print("%s -> %s: commit tickets/version.py, tag %s, push main and the tag, publish the release" % (current, version, tag))
+    same = version == current
+    print("%s: %stag %s, push main and the tag, publish the release" % (
+        tag, "" if same else "write %s -> %s in tickets/version.py and commit it, " % (current, version), tag))
     if args.dry_run:
         return 0
     if not args.yes and input("Push and publish %s? [y/N] " % tag).strip().lower() != "y":
         print("Nothing done.")
         return 1
 
-    with open(VERSION_FILE, encoding="utf-8") as handle:
-        text = handle.read()
-    with open(VERSION_FILE, "w", encoding="utf-8") as handle:
-        handle.write(re.sub(r'VERSION = "[^"]*"', 'VERSION = "%s"' % version, text))
-    git("commit", "--quiet", "-m", "Version %s" % version, "--", "tickets/version.py")
+    if not same:
+        with open(VERSION_FILE, encoding="utf-8") as handle:
+            text = handle.read()
+        with open(VERSION_FILE, "w", encoding="utf-8") as handle:
+            handle.write(re.sub(r'VERSION = "[^"]*"', 'VERSION = "%s"' % version, text))
+        git("commit", "--quiet", "-m", "Version %s" % version, "--", "tickets/version.py")
     git("tag", "-a", tag, "-m", "Version %s" % version)
     git("push", "--quiet", "--atomic", "origin", "main", "refs/tags/" + tag)
     done = subprocess.run(["gh", "release", "create", tag, "--repo", update.REPOSITORY, "--verify-tag",

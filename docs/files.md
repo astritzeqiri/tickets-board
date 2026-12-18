@@ -53,6 +53,7 @@ tickets/autostart.py macOS: start the board at login
 tickets/update.py    the version check with GitHub, and moving this clone to a release
 tickets/version.py   the version, written by dev/release.py
 dev/release.py       makes a release: version, commit, tag, push, GitHub release
+.claude/skills/      the release skill, for working on this repository (not installed)
 integrations/claude/ optional Claude desktop app extras
 integrations/macos/  the menu bar icon (Swift, built by `tickets autostart on`)
 examples/            starting settings files

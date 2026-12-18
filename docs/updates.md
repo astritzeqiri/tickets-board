@@ -6,8 +6,8 @@ on a release says how far it is from one, such as `0.3.0 (v0.3.0-4-gabc1234-dirt
 
 ## Getting a new version
 
-The board asks GitHub for the newest release at most once a day. Nothing installs one by itself:
-it is installed only when you say so, in one of these places.
+The board asks GitHub for the newest release at most once a day, and shows a new one here,
+each with a way to install it:
 
 - **The board**, in the bottom left corner of every page. It shows the version you have, and
   when a release is out, that release, a link to what is new and **Update**.
@@ -42,22 +42,32 @@ committed, commits on `main` that are not on GitHub, or a branch other than `mai
 does not track are left alone. It also waits while a refresh, a check, Take action or a
 question runs.
 
-## Not checking
+## Installing by itself
 
-`board.json` `"updates": "off"`, also under Settings for all projects, stops the board asking
-GitHub; the default, `"notify"`, shows a new release as above.
+`board.json` `"updates"`, also under Settings for all projects:
+
+| Value | Does |
+| --- | --- |
+| `"notify"` | The default: the board and the menu bar say when a release is out |
+| `"auto"` | Also installs it while nothing runs on the board, the same way as Update |
+| `"off"` | Never asks GitHub |
 
 What the last check saw is kept in `~/.cache/tickets-board/update.json`.
 
 ## Making a release
 
-From a clean `main` that has everything `origin/main` has, with `gh` signed in:
+An agent working in this repository asks after a change whether to release it, and follows
+[the release skill](../.claude/skills/release/SKILL.md) (`/release` in Claude Code): it checks,
+shows what the release holds, proposes the version and publishes only after you confirm.
+
+By hand, from a clean `main` that has everything `origin/main` has, with `gh` signed in:
 
 ```bash
 dev/release.py patch
 ```
 
 `minor`, `major` or a version such as `1.4.0` work too, and `--dry-run` only says what it
-would do. It writes the version, commits it, tags it, asks before it pushes `main` and the
+would do. The first release tags the version already in `tickets/version.py`:
+`dev/release.py 0.1.0`. It writes the version, commits it, tags it, asks before it pushes `main` and the
 tag together, and publishes the release with GitHub's list of what changed. Boards see it
 within a day, or at once with Check now.

@@ -83,7 +83,8 @@ the tickets skill"). The first run asks about the project, refreshes, and opens 
 ## Updating and removing
 
 The board's bottom left corner and the menu bar icon show the version and say when a new release
-is out. Nothing updates by itself: **Update** there, or `tickets update`, installs it:
+is out. **Update** there, or `tickets update`, installs it (or the board does by itself, if you
+pick Install them in Settings):
 it moves this folder to the release with git, writes the skills again, rebuilds the menu bar
 icon and starts the board on the new code, never during a refresh. It never discards a change
 of yours. See [Versions and updates](docs/updates.md).

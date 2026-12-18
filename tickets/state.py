@@ -653,7 +653,7 @@ def settings(project):
         },
         "project": project_settings(project, known) if project else None,
         "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2)},
-        "updates": "off" if config.get("updates") == "off" else "notify",
+        "updates": config.get("updates") if config.get("updates") in ("notify", "auto", "off") else "notify",
         "version": RUNNING_VERSION,
         "trackers": [{"id": key, "label": label} for key, label in TRACKERS.items()],
         "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [], "tracker": tracker(one), "jira_site": (one.get("jira") or {}).get("site") or "", "own": project_overrides(name),
@@ -2383,7 +2383,7 @@ def watch_loop():
             pass
         try:
             import update
-            update.tick()
+            update.tick(idle)
         except Exception:
             pass
         try:
