@@ -42,7 +42,7 @@ filled in. The app asks before it uses the folder and never
 sends the prompt by itself.
 
 **Open session** needs no setting: the board finds the app's sessions itself (see "Sessions about a
-ticket" in the main README). If you start the app with its own data folder, list that
+ticket" in [docs/board.md](../../docs/board.md)). If you start the app with its own data folder, list that
 folder under `claude_app_dirs` in `board.json`. With two copies of the app installed, the
 link opens in whichever one the system hands `claude://` links to.
 

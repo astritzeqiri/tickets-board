@@ -181,7 +181,7 @@ person asked for:
   help output; do not invent flags. If it has no non-interactive mode, leave the default
   and say in the report that an agent refresh will not work, while everything else does.
 
-The README's table explains every key. Leave a key out to get its default.
+The table in [docs/refresh.md](docs/refresh.md) explains every key. Leave a key out to get its default.
 
 If the person starts the Claude desktop app with its own data folder (a `--user-data-dir`
 option in their shortcut or alias), add that folder as `"claude_app_dirs": ["<folder>"]`
