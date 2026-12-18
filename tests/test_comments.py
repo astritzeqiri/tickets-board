@@ -217,6 +217,47 @@ class AnAnswerOnYourOwnTicket(unittest.TestCase):
         self.assertTrue(card["last"].startswith("Dana Lee asked on the ticket"))
 
 
+class AThankYouThatClosesYourPart(unittest.TestCase):
+    """Someone else's ticket you were asked to look at: their thanks, with the rest left to someone else, needs nothing from you."""
+
+    HANDED = "Thanks for checking @sam.park. So it was fixed elsewhere, and someone would need to fix the other clip too @kim.roe"
+
+    def ticket(self, reply_text, mention=True):
+        asked = said("@Dana Lee can you check this?", by="Dana Lee")
+        mine = said("@dana.lee checked both sides. Do we know who edited the clip?")
+        reply = said(reply_text, by="Dana Lee")
+        more = dict(by_mention=True, mention={"where": "comment", "by": "Dana Lee", "at": reply["at"], "text": reply["text"], "url": "c"}) if mention else {}
+        return issue([asked, mine, reply], owner="Dana Lee", state_name="Triage", state_type="triage", by_chat=True, **more)
+
+    def card(self, reply_text):
+        one = self.ticket(reply_text, mention=False)
+        return watch.judge(one, [], [], True, None, ME, watch.people_from({"ABC-1": one}, [], ME))[0]
+
+    def test_thanks_that_passes_the_rest_on_waits_on_them(self):
+        card = self.card(self.HANDED)
+        self.assertEqual((card["move"], card.get("reason"), card.get("waiting_on")), ("theirs", "other", "kim.roe"))
+        self.assertFalse(card.get("answered"))
+        self.assertTrue(card["last"].startswith("Dana Lee thanked you on the ticket and passed the rest to kim.roe"))
+
+    def test_a_plain_thanks_leaves_it_with_its_owner(self):
+        card = self.card("Thanks @sam.park!")
+        self.assertEqual((card["move"], card.get("reason"), card.get("waiting_on")), ("theirs", "owner", "Dana Lee"))
+
+    def test_thanks_with_a_question_still_asks_you(self):
+        card = self.card("Thanks @sam.park. Could you also check the other clip?")
+        self.assertEqual(card["move"], "mine")
+
+    def test_an_answer_without_thanks_is_still_an_answer(self):
+        card = self.card("@sam.park it was edited in the other tool, the other clip is untouched.")
+        self.assertEqual(card.get("answered"), "Dana Lee")
+
+    def test_the_mention_no_longer_waits_for_you(self):
+        issues = watch.drop_answered({"ABC-1": self.ticket(self.HANDED)})
+        self.assertNotIn("by_mention", issues["ABC-1"])
+        kept = watch.drop_answered({"ABC-1": self.ticket("@sam.park it was edited in the other tool.")})
+        self.assertIn("by_mention", kept["ABC-1"])
+
+
 class AgentFacts(unittest.TestCase):
     def test_a_cut_comment_keeps_the_sentence_that_asks(self):
         long = "**Plan**\n\n" + "A point about the plan. " * 40 + "\n\n@Dana Lee could you review?"

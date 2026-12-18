@@ -120,21 +120,33 @@ def names(people, limit=3):
     return ", ".join(people[:-1]) + (" and " if len(people) > 1 else "") + (people[-1] if people else "")
 
 
-def call(url, headers=None, body=None, timeout=20):
+def call(url, headers=None, body=None, timeout=20, tries=1):
+    """`tries`: how many times to ask when the service could not be reached, is busy (429) or failed on its side (5xx).
+    A refused sign-in or a wrong address is never asked twice."""
     request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None,
                                      headers=dict({"Content-Type": "application/json", "User-Agent": "tickets-board"},
                                                   **(headers or {})))
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        detail = error.read(300).decode("utf-8", "replace").strip().replace("\n", " ")
-        raise Unreadable("answered %d %s" % (error.code, detail[:160]))
-    except ValueError:
-        # Azure DevOps answers a refused or expired token with a sign-in page, not an error.
-        raise Unreadable("answered with a page instead of data: the sign-in was most likely refused or has expired")
-    except (urllib.error.URLError, OSError) as error:
-        raise Unreadable("could not be reached (%s)" % getattr(error, "reason", error))
+    for left in range(tries - 1, -1, -1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if left and (error.code == 429 or error.code >= 500):
+                time.sleep(RETRY_PAUSE)
+                continue
+            detail = error.read(300).decode("utf-8", "replace").strip().replace("\n", " ")
+            raise Unreadable("answered %d %s" % (error.code, detail[:160]))
+        except ValueError:
+            # Azure DevOps answers a refused or expired token with a sign-in page, not an error.
+            raise Unreadable("answered with a page instead of data: the sign-in was most likely refused or has expired")
+        except (urllib.error.URLError, OSError) as error:
+            if left:
+                time.sleep(RETRY_PAUSE)
+                continue
+            raise Unreadable("could not be reached (%s)" % getattr(error, "reason", error))
+
+
+RETRY_PAUSE = 1     # seconds before a request is asked again
 
 
 def run(command, timeout=30, env=None):
@@ -682,7 +694,16 @@ def gone(issue, mention):
     ticket answers it."""
     if mention.get("where") == "slack":
         return bool(issue["owner"]) and (mention.get("replied") or answered(issue, mention))
-    return answered(issue, mention)
+    return answered(issue, mention) or thanked(issue, mention)
+
+
+def thanked(issue, mention):
+    """True when the mention is a thank-you to what you wrote on the ticket that asks nothing back and leaves the rest
+    to someone else, or says no more (`done_with_me`): nothing waits for you."""
+    mine = [comment for comment in issue["comments"] if comment["me"] and not after(comment["at"], mention["at"])]
+    if not mine:
+        return False
+    return done_with_me({"text": mention.get("text") or "", "me": False, "by": mention.get("by")}, mine[-1]["by"], {}) is not None
 
 
 def drop_answered(issues):
@@ -1294,13 +1315,13 @@ def read_azure(project):
         base = "https://dev.azure.com/%s" % urllib.parse.quote(organization)
         signed_in = (organization, auth["Authorization"])
         if signed_in not in AZURE_ME:
-            AZURE_ME[signed_in] = call(base + "/_apis/connectionData?api-version=7.1-preview", auth).get("authenticatedUser", {}).get("id")
+            AZURE_ME[signed_in] = call(base + "/_apis/connectionData?api-version=7.1-preview", auth, tries=2).get("authenticatedUser", {}).get("id")
         me = AZURE_ME[signed_in]
         repo = "%s/%s/_apis/git/repositories/%s" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]))
 
         def fetch(url):
             try:
-                return call(url, auth)
+                return call(url, auth, tries=2)   # one request that fails once must not cost the whole refresh
             except Unreadable as error:
                 return error
         # Every request of a stage goes out at once: both lists, then each open pull request's threads.
@@ -1949,6 +1970,8 @@ def main_row(rows):
 # ---- reading comments without a model ----
 
 MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9])")
+# Thanks that close your part of a ticket ("Thanks for checking @sam"), when nothing is asked back.
+THANKS = re.compile(r"\b(thanks|thank you|thx|many thanks|much appreciated|appreciate it|cheers)\b", re.IGNORECASE)
 APPROVES = re.compile(r"\b(lgtm|looks good|looks great|approved?|go ahead|ship it|sounds good|good to go)\b|^\s*(👍|✅)\s*$", re.IGNORECASE)
 # "I'll deploy this in the morning": a promise to deploy or release, by the person who wrote it.
 PROMISES_DEPLOY = re.compile(r"\b(i|we)(['’]ll| will| can| have to| need to| am going to|['’]m going to| are going to|['’]re going to| plan to)\b"
@@ -2175,6 +2198,22 @@ def answers_me(mention, comments, me, people):
     by = mention.get("by")
     return any(comment["me"] and (not mention.get("at") or not comment.get("at") or after(mention["at"], comment["at"]))
                and any(same_person(name, by) for name in asked(comment, people, me)) for comment in comments or [])
+
+
+def done_with_me(comment, me, people):
+    """Someone else's comment that thanks the person and asks nothing back, and either says no more ("Thanks @sam!")
+    or names someone else for what is left ("someone would need to fix the other clip too @kim"): nothing on the
+    ticket waits for the person any more. Returns whom it passes the rest to ([] for a plain thanks), or None."""
+    if not comment or comment["me"]:
+        return None
+    text = plain(comment["text"])
+    if asks(text) or not THANKS.search(text):
+        return None
+    others = [name for name in asked(comment, people, me) if not same_person(name, comment["by"])]
+    if others:
+        return others
+    rest = re.sub(r"[^\w\s]", " ", THANKS.sub(" ", MENTION.sub(" ", text)))
+    return [] if len(rest.split()) <= 6 else None
 
 
 def approves(comment):
@@ -2432,7 +2471,23 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
 
     if comment and not comment["me"] and not done and stage in ("not_started", "building", "waiting") and not pr and not held and not read:
         reply = {"where": "comment", "by": comment["by"], "at": comment.get("at"), "text": comment["text"]}
-        if answers_me(reply, issue["comments"], me, people):
+        handed = done_with_me(comment, me, people) if any(one["me"] for one in issue["comments"]) else None
+        if handed:
+            # A thank-you that leaves what is left to someone else: it waits on them, not on you.
+            move, rank, waiting_on, since, reason = "theirs", 6, names(handed), comment.get("at"), "other"
+            # Quote the sentence that hands it on, not the thanks.
+            passing = next((one for one in re.split(r"(?<=[.!])\s", plain(comment["text"]))
+                            if mentioned({"text": one}, people, me) and not THANKS.search(one)), None)
+            quoted = excerpt({"text": passing}, people) if passing else quote
+            last = "%s thanked you on the ticket and passed the rest to %s%s" % (comment["by"], names(handed), (": " + quoted) if quoted else "")
+            step = "Nothing for you; %s takes it from here" % names(handed)
+        elif handed is not None and issue.get("by_chat") and not rows:
+            # A plain thanks on someone else's ticket that a chat of yours was about: your part is done.
+            owner = issue["owner"] or comment["by"]
+            move, rank, waiting_on, since, reason = "theirs", 6, owner, comment.get("at"), "owner"
+            last = "%s thanked you on the ticket%s" % (comment["by"], said)
+            step = "Nothing for you; %s has it" % owner
+        elif answers_me(reply, issue["comments"], me, people):
             # A reply to what you asked, with nothing asked back: an answer, not a question for you.
             move, rank, waiting_on, since, reason, answered = "mine", min(rank, 3), None, None, "answer", comment["by"]
             answered_at = comment.get("at")

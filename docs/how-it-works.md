@@ -152,6 +152,10 @@ on half the facts. Git is required: without it the refresh stops. Slack and Wisp
 exception: they are not needed to judge a ticket, so the refresh goes on without them, names them
 under "Could not check", and each ticket keeps what they said at the last refresh.
 
+A request to Azure DevOps that cannot be reached, or that Azure fails on its side, is asked once
+more before the source counts as unread. The next refresh writes over this one's status, so what
+an unread source said is also kept, one line per new reason, in `unread.jsonl` in the cache folder.
+
 Each refresh's status, in `watch-<project>.json` in the cache folder, records how long each
 source took, under `timings`. On a project with 7 repositories, 5 worktrees and 27 tickets:
 Linear about 5 seconds, git about 7 including the fetch, GitHub about 6, Azure about 1.5,
@@ -186,6 +190,8 @@ all at once: about 8 seconds in all.
    | F | Nothing at all | Not started |
    | O7 | Someone else's ticket that mentions you, with no comment of yours since | Your move: answer them, with a "Mentioned you" pill |
    | | A mention or ask you dismissed on the board (saved as `mention:ABC-1:<when it was said>`) | Leaves the board; a session or branch of yours keeps the ticket without the mention. A newer mention or ask brings it back, and so does Bring back in the board's Dismissed list |
+   | | A ticket you dismissed on the board (saved under its id, with `until: new`) | Leaves the board until a refresh changes its card after the dismissal and the move is yours; then the dismissal is lifted and a notice says it is back. Bring back in the Dismissed list returns it at once |
+   | | A thank-you on the ticket that asks nothing back and either says no more or leaves the rest to someone else (`@kim.roe would need to fix the other clip`) | Waiting on whom it names, else on the ticket's owner when only a session of yours keeps it on the board; the mention no longer waits for you |
    | O7 | A ticket someone asked you about in Slack (a DM to you, or a message naming you with @, whose first ticket id is this one), not assigned to you: while nobody is assigned, or, on someone else's, until you reply in that DM or thread or comment on the ticket | Your move: answer them, with an "Asked in Slack" pill |
 
    **Reading comments without a model.** A comment asks you something when it

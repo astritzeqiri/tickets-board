@@ -358,11 +358,13 @@ ticket shows under Your move with an **Asked in Slack** pill and the message quo
 on the board, so the ask changes nothing there. One assigned to nobody stays until someone is
 assigned, whatever you replied, since a "sure" does not take it; assign it to yourself and it is
 yours. One assigned to someone else leaves once you reply in that DM, or in the message's
-thread, or comment on the ticket. Snooze it to put it away for a while, or **Dismiss** it in
-its details when there is nothing more to do: it leaves the board until someone mentions you on
-it or asks you about it again. Dismiss works the same on a ticket that is there for a Linear or
-Jira mention, and so does `x` on its row. Dismissed by mistake? **Undo** right after, or **Dismissed**, beside Done recently, lists the last 30 days'
-dismissals; **Bring back** runs a refresh, and the ticket returns if the mention still waits for you. These searches, a few per
+thread, or comment on the ticket. Snooze it to put it away for a while, or **Dismiss** it from
+its menu (or `x` on its row) when there is nothing for you to do on it for now. Any card can be
+dismissed: it leaves the board until a refresh finds something new on it that is your move, such
+as a new question, a mention or a review, and then it comes back with a notice. Something new
+that leaves the move with someone else, or the ticket closing, keeps it away. Dismissed by
+mistake? **Undo** right after, or **Dismissed**, beside Done recently, lists your dismissals;
+**Bring back** puts the ticket back at once. These searches, a few per
 prefix and one per unanswered ask, run at most every 10 minutes.
 
 - **Wispr Flow: Connect** under Accounts in Settings opens Wispr Flow in your browser to approve

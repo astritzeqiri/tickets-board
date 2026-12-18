@@ -1945,7 +1945,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   const prLinks = (ticket.links || []).filter(isPr);
   const otherLinks = (ticket.links || []).filter((link) => !isPr(link) && !shownAbove.has(link.url));
   const factWords = [...trackerFacts, compact && ticket.repo].filter(Boolean);
-  // Refresh, snooze and dismissing a mention change only this board, so they share one menu behind the actions
+  // Refresh, snooze and dismissing change only this board, so they share one menu behind the actions
   // that change the ticket for everyone.
   const rechecking = !!checking && checking.ticket === id;
   // While a refresh runs, Refresh stays in the menu, off, and says why.
@@ -1957,8 +1957,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
       { group: "Snooze", label: "1 day", icon: "moon", how: "back tomorrow", title: "Takes the ticket off the board until tomorrow. It can be woken sooner from the Snoozed list.", onPick: () => decide("snooze", id, daysOn(1)) },
       { group: "Snooze", label: "1 week", icon: "week", how: "back " + dayName(daysOn(7)), title: "Takes the ticket off the board for a week. It can be woken sooner from the Snoozed list.", onPick: () => decide("snooze", id, daysOn(7)) },
       { group: "Snooze", label: "Until a date…", icon: "date", title: "Pick the day the ticket comes back to the board.", onPick: () => decide("snooze", id, null) }] : []),
-    ...(decide && !sub && ticket.by_mention && ticket.mention_key ? [{ group: "", label: "Dismiss mention", icon: "mute", how: "x",
-      title: "Nothing more to do on it: it leaves the board until someone mentions you or asks you about it again.", onPick: () => decide("dismiss", ticket.mention_key, undefined, ticket.title) }] : []),
+    ...(decide && !sub && ticket.move !== "done" ? [{ group: "", label: "Dismiss", icon: "mute", how: "x",
+      title: "Nothing to do on it for now: it leaves the board, and comes back when a refresh finds something new that is your move.",
+      onPick: () => decide("dismiss", id, "new", ticket.title) }] : []),
   ];
   // The buttons of a card's details. With the box, the More menu is three dots beside the card's chevron, there
   // whether the card is open or not: refreshing again and snoozing are about the card, not about what is being
@@ -1988,9 +1989,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   const footActs = html`${onDirect && html`<${CommentButton} id=${id} ticket=${ticket} now=${now} run=${actRun} onDirect=${onDirect} ready=${actReady} />`}
           ${ticket.mine !== false && ticket.move !== "done" && (chats.length > 0 || !action) && html`<${NewChat} id=${id} ticket=${ticket} starters=${starters} places=${places} first=${first} secondary=${action && chats.length > 0} />`}${!moreUp && moreMenu}`;
   // The row is not a Tab stop of its own (its chevron button is the control), but j and k move focus to it.
-  // Its id and what keys can do to it (snooze, dismiss a mention) are on the row, for the board's keys.
+  // Its id and what keys can do to it (snooze, dismiss) are on the row, for the board's keys.
   return html`<div class=${classes} tabIndex="-1" data-id=${id} data-snooze=${decide && !sub ? "yes" : null} data-title=${ticket.title}
-    data-mention=${decide && !sub && ticket.by_mention && ticket.mention_key ? ticket.mention_key : null}
+    data-dismiss=${decide && !sub && ticket.move !== "done" ? "yes" : null}
     onClick=${() => { notice.now(); toggle(); }} onContextMenu=${cardMenu} onKeyDown=${keys} onFocus=${notice.enter} onBlur=${notice.leave} onMouseEnter=${notice.enter} onMouseLeave=${notice.leave}>
     ${chatBar && html`<${ChatBar} chat=${chatBar} now=${now} />`}
     ${alert && html`<div class=${"waits tone-" + (alert.tone || "plain")} title=${alert.meaning + (alert.text ? "\n" + alert.text : "")}>
@@ -2161,7 +2162,8 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   // A mention or Slack ask you dismissed: the ticket leaves at once, unless a session or work of yours keeps it.
   const dismissedMention = (id) => tickets[id].by_mention && tickets[id].mention_key && (state.decisions.dismissed || {})[tickets[id].mention_key]
     && !tickets[id].by_chat && !tickets[id].branch && !(tickets[id].links || []).length;
-  // A ticket you asked Take action to ignore is dismissed by its id: it leaves the board until you bring it back.
+  // A ticket dismissed whole is dismissed by its id: it leaves the board until a refresh finds something new that is
+  // yours (Dismiss), or until you bring it back (ignored with Take action).
   const ignored = (id) => !!(state.decisions.dismissed || {})[id];
   const asleep = new Set([...snoozed.map(([id]) => id), ...Object.keys(tickets).filter(dismissedMention), ...Object.keys(tickets).filter(ignored)]);
   // The sessions about a ticket that count for where it sits. A session that only shares the ticket's branch may be about
@@ -2432,7 +2434,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
             ${showDismissed && html`<div class="done-rows">${dismissedMentions.map(([key, one, id]) => html`<div class="done-row" key=${key}>
               <${Link} url=${urlOf(id)} cls="id">${id}<//><span class="grow">${(tickets[id] && tickets[id].title) || one.note || ""}</span>
               <span class="dim" title=${"Dismissed " + when(one.at)}>${shortAgo(one.at, state.now)}</span>
-              <button class="small plain" title="Back on the board after the next refresh, if the mention or ask still waits for you" onClick=${() => bringBack(key)}>Bring back</button>
+              <button class="small plain" title=${key === id ? "Back on the board now" : "Back on the board after the next refresh, if the mention or ask still waits for you"} onClick=${() => bringBack(key)}>Bring back</button>
             </div>`)}</div>`}
           </section>`}
         </div>`}
@@ -2458,8 +2460,9 @@ function historyLine(row) {
     : (m = /^now waiting on (.+)$/.exec(change)) ? "Now waiting on " + m[1]
     : (m = /^snooze until (\S+)$/.exec(change)) ? "Snoozed until " + dayName(m[1], true)
     : change === "wake" ? "Woken from its snooze"
-    : change === "dismiss" ? (kind === "mention" ? "Mention dismissed" : "Mismatch hidden")
-    : change === "restore" ? (kind === "mention" ? "Mention brought back" : "Mismatch brought back")
+    : change === "dismiss until new" ? "Dismissed until something new is yours"
+    : change === "dismiss" ? (kind === "mention" ? "Mention dismissed" : kind === "ticket" ? "Ignored" : "Mismatch hidden")
+    : change === "restore" ? (kind === "mention" ? "Mention brought back" : kind === "ticket" ? "Brought back" : "Mismatch brought back")
     : change;
   return { id: id || (kind === "ticket" ? key : ""), words, move: m && /^move: /.test(change) ? /→ (\S+)$/.exec(change)[1] : null };
 }
@@ -3581,7 +3584,7 @@ function App() {
         }, 0);
       }
       if (row && event.key === "s" && row.dataset.snooze && decideRef.current) decideRef.current("snooze", row.dataset.id, daysOn(1));
-      if (row && event.key === "x" && row.dataset.mention && decideRef.current) decideRef.current("dismiss", row.dataset.mention, undefined, row.dataset.title);
+      if (row && event.key === "x" && row.dataset.dismiss && decideRef.current) decideRef.current("dismiss", row.dataset.id, "new", row.dataset.title);
       if (event.key === "j" || event.key === "k") {
         const items = [...document.querySelectorAll(".item")];
         const at = items.indexOf(document.activeElement && document.activeElement.closest(".item"));
@@ -3722,13 +3725,14 @@ function App() {
   const UNDO = { dismiss: "restore", snooze: "wake" };
   const said = (action, keys, until) => (action === "snooze" ? "Snoozed " + keys[0] + " until " + dayName(until)
     : /^mention:([^:]+):/.test(keys[0]) ? "Dismissed the mention on " + /^mention:([^:]+):/.exec(keys[0])[1]
+    : action === "dismiss" && until === "new" ? "Dismissed " + keys[0] + " until something new is yours"
     : keys.length === 1 ? "Hid a mismatch" : "Hid " + keys.length + " mismatches");
   const many = async (action, keys, until, note) => {
     setError("");
     try {
       for (const key of keys) {
         const body = { project, action, key };
-        if (action === "snooze") body.until = until;
+        if (action === "snooze" || (action === "dismiss" && until === "new")) body.until = until;
         if (note) body.note = note;
         await api("/api/decide", body);
       }
@@ -3822,7 +3826,7 @@ function App() {
         <span><kbd>c</kbd></span><span>Open the ticket's session, or start a new one</span>
         <span><kbd>a</kbd></span><span>Ask the agent about the ticket, or tell it what to do</span>
         <span><kbd>s</kbd></span><span>Snooze the ticket for a day</span>
-        <span><kbd>x</kbd></span><span>Dismiss the ticket's mention</span>
+        <span><kbd>x</kbd></span><span>Dismiss the ticket until something new is yours</span>
         <span><kbd>r</kbd></span><span>Refresh the board</span>
         <span class="still"><kbd>Esc</kbd></span><span class="still">Clear the search, close a menu or dialog</span>
         <span><kbd>?</kbd></span><span>This list</span>

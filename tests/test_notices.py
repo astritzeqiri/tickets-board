@@ -69,3 +69,53 @@ class Notices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DismissedUntilSomethingNew(unittest.TestCase):
+    """A ticket dismissed from its card stays off the board until a refresh finds something new on it that is your move."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.kept = paths.HOME, paths.CACHE, state.now
+        paths.HOME = os.path.join(self.folder, "home")
+        paths.CACHE = os.path.join(self.folder, "cache")
+        self.clock = iter("2026-01-05T10:%02d:00Z" % minute for minute in range(60))
+        state.now = lambda: next(self.clock)
+        state.save("acme", {"tickets": {"ABC-1": ticket("theirs", waiting_on="Kim Roe", changed_at="2026-01-05T09:00:00Z")}})
+        state.decide("acme", "dismiss", "ABC-1", until="new")
+
+    def tearDown(self):
+        paths.HOME, paths.CACHE, state.now = self.kept
+        shutil.rmtree(self.folder)
+
+    def dismissed(self):
+        return state.load("acme")["decisions"]["dismissed"]
+
+    def test_it_is_saved_until_something_new(self):
+        self.assertEqual(self.dismissed()["ABC-1"]["until"], "new")
+
+    def test_the_same_card_again_keeps_it_away(self):
+        state.save("acme", {"tickets": {"ABC-1": ticket("theirs", waiting_on="Kim Roe", changed_at="2026-01-05T09:00:00Z")}})
+        self.assertIn("ABC-1", self.dismissed())
+
+    def test_something_new_that_is_not_yours_keeps_it_away(self):
+        state.save("acme", {"tickets": {"ABC-1": ticket("theirs", waiting_on="Lou Voss", changed_at="2026-01-05T10:30:00Z")}})
+        self.assertIn("ABC-1", self.dismissed())
+        self.assertEqual(state.latest_notices(), [])
+
+    def test_something_new_that_is_yours_brings_it_back_and_says_so(self):
+        state.save("acme", {"tickets": {"ABC-1": ticket("mine", next="Answer Kim Roe", changed_at="2026-01-05T10:30:00Z")}})
+        self.assertNotIn("ABC-1", self.dismissed())
+        told = state.latest_notices()
+        self.assertEqual([one["title"] for one in told], ["ABC-1 is back with you"])
+        self.assertIn("You had dismissed it", told[0]["text"])
+
+    def test_a_card_that_was_already_yours_comes_back_only_when_it_changes(self):
+        state.save("acme", {"tickets": {"ABC-1": ticket("mine", changed_at="2026-01-05T09:00:00Z")}})
+        self.assertIn("ABC-1", self.dismissed())
+        self.assertEqual(state.latest_notices(), [])
+
+    def test_ignored_with_take_action_stays_until_brought_back(self):
+        state.decide("acme", "dismiss", "ABC-1", note="ignored with Take action")
+        state.save("acme", {"tickets": {"ABC-1": ticket("mine", changed_at="2026-01-05T10:30:00Z")}})
+        self.assertIn("ABC-1", self.dismissed())

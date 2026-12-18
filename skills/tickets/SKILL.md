@@ -102,13 +102,13 @@ tickets board
 
 That starts it if it is not running and prints its address. Give the user `http://localhost:4777/<project>` for their browser. When this agent has a browser pane of its own (the Claude desktop app's `preview_start`), open the address there too.
 
-The user's decisions also work from the chat: `tickets state dismiss --project <p> <KEY> [--note "why"]`, `restore`, `snooze <TICKET> --until YYYY-MM-DD` (the day it comes back), `wake`. Use them when the user says to stop raising something or to set a ticket aside.
+The user's decisions also work from the chat: `tickets state dismiss --project <p> <KEY> [--note "why"] [--until new]` (a ticket id with `--until new` stays off the board until something new on it is the user's move), `restore`, `snooze <TICKET> --until YYYY-MM-DD` (the day it comes back), `wake`. Use them when the user says to stop raising something or to set a ticket aside.
 
 ## The report
 
 The board carries the detail, so the chat report is short: **Focus today** and **New since last run** in full, then one line each for how many tickets are the user's move, waiting on others and not started, then the new mismatches, then the board's address. Give the full tables below only when the board could not be started, or the user asks for them.
 
-Honour the user's decisions everywhere: a dismissed mismatch is not reported, and a snoozed ticket is left out of Focus today and the counts until its date.
+Honour the user's decisions everywhere: a dismissed mismatch is not reported, a snoozed ticket is left out of Focus today and the counts until its date, and a ticket dismissed by its id is left out until a refresh brings it back.
 
 Plain prose and short tables, no preamble. In this order, leaving out any section with nothing in it:
 

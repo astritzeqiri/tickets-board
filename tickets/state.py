@@ -7,7 +7,7 @@ with a history file next to it (history-<project>.jsonl, one line per change).
   tickets state show    --project acme            what the last run saw, for the next run
   tickets state show    --project acme --full     the whole saved run, as a report reads it; --ticket ABC-1 for one
   tickets state save    --project acme < run.json store a run, keeping the user's decisions
-  tickets state dismiss --project acme KEY [--note "why"]
+  tickets state dismiss --project acme KEY [--note "why"] [--until new]   (--until new: back once something new is yours)
   tickets state restore --project acme KEY
   tickets state snooze  --project acme ABC-1 --until 2027-01-05
   tickets state wake    --project acme ABC-1
@@ -188,11 +188,14 @@ def save(project, run):
             item["key"] = "%s:%s" % (item.get("ticket") or "none", digest)
         state["mismatches"].append(item)
 
+    back = lift_dismissals(state)
+    changes += [(ticket_id, "Back on the board: something new is yours to act on") for ticket_id in back]
+
     for ticket_id, change in changes:
         log(project, at, ticket_id, change)
     write(project, state)
     if not first_run:
-        notify(project, back_with_you(old, state))
+        notify(project, back_with_you(old, state, back))
     return {"saved": state_path(project), "at": at, "previous_at": state["previous_at"],
             "tickets": len(state["tickets"]), "changes": ["%s: %s" % pair for pair in changes],
             "board": "%s/%s" % (URL, project)}
@@ -206,17 +209,40 @@ def notices_path():
     return os.path.join(paths.CACHE, "notices.jsonl")
 
 
-def back_with_you(old, state):
-    """The tickets this save put back in your hands: someone else had the move and now you do, or a ticket
-    of yours appeared that is yours to act on. A snoozed ticket stays quiet."""
+def lift_dismissals(state):
+    """A ticket dismissed until something new (`dismiss --until new`) comes back when a refresh changed its card after
+    the dismissal and the move is yours: a new comment that asks you, a review, a mention. One that only changes
+    while someone else has the move, or closes, stays away. Returns the tickets brought back."""
+    dismissed = state["decisions"]["dismissed"]
+    back = []
+    for key, one in list(dismissed.items()):
+        ticket = state["tickets"].get(key)
+        if not isinstance(one, dict) or one.get("until") != "new" or not ticket:
+            continue
+        if ticket.get("move") == "mine" and (ticket.get("changed_at") or "") > (one.get("at") or ""):
+            del dismissed[key]
+            back.append(key)
+    return back
+
+
+def back_with_you(old, state, back=()):
+    """The tickets this save put back in your hands: someone else had the move and now you do, a ticket
+    of yours appeared that is yours to act on, or a dismissed ticket came back (`back`). A snoozed or
+    dismissed ticket stays quiet."""
     today = now()[:10]
     snoozed = (state.get("decisions") or {}).get("snoozed") or {}
+    dismissed = (state.get("decisions") or {}).get("dismissed") or {}
     found = []
     for ticket_id, ticket in sorted(state["tickets"].items()):
-        if ticket.get("move") != "mine" or ticket.get("mine") is False or snoozed.get(ticket_id, "") > today:
+        if (ticket.get("move") != "mine" or ticket.get("mine") is False or snoozed.get(ticket_id, "") > today
+                or ticket_id in dismissed):
             continue
         before = old["tickets"].get(ticket_id)
-        if before and before.get("move") == "theirs":
+        if ticket_id in back:
+            found.append({"ticket": ticket_id, "title": "%s is back with you" % ticket_id,
+                          "text": (ticket.get("title") or "") + "\nYou had dismissed it; something new needs you.",
+                          "next": ticket.get("next") or ticket.get("last") or ""})
+        elif before and before.get("move") == "theirs":
             was = before.get("waiting_on")
             found.append({"ticket": ticket_id, "title": "%s is back with you" % ticket_id,
                           "text": (ticket.get("title") or "") + ("\nIt was waiting on %s." % was if was else ""),
@@ -319,6 +345,9 @@ def decide(project, action, key, until=None, note=None):
     decisions = state["decisions"]
     if action == "dismiss":
         decisions["dismissed"][key] = {"at": now(), "note": note or ""}
+        if until == "new":
+            # A ticket dismissed for now: a refresh brings it back once its card changes and the move is yours again.
+            decisions["dismissed"][key]["until"] = "new"
     elif action == "restore":
         decisions["dismissed"].pop(key, None)
     elif action == "snooze":
@@ -438,6 +467,7 @@ def overview():
         state = load(name)
         tickets = state.get("tickets") or {}
         asleep = set(key for key, until in state["decisions"]["snoozed"].items() if until > today and key in tickets)
+        asleep |= set(key for key in state["decisions"]["dismissed"] if key in tickets)     # a ticket dismissed whole
         counts = {"mine": 0, "theirs": 0, "not_started": 0, "done": 0}
         # A family stays in its column while a chat works on it, and goes to "Your move" while a chat asks you
         # something, as on the board. The chats at work are counted too, for the tile's note. They are read the way
@@ -1781,6 +1811,33 @@ def about(project, ticket, run, ready):
     return told
 
 
+def unread_file():
+    return os.path.join(paths.CACHE, "unread.jsonl")
+
+
+def unread_reasons(status):
+    """Why a refresh did not finish: what each source it could not read said, and the error that stopped it."""
+    import watch
+    reasons = {name: how for name, how in (status.get("sources") or {}).items()
+               if how != "read" and not how.startswith("not used") and name not in watch.TALKERS}
+    if status.get("error"):
+        reasons["refresh"] = status["error"]
+    return reasons if status.get("waiting") or status.get("error") else {}
+
+
+def keep_unread(project, result, before):
+    """The next refresh writes over this one's record, so the reason a source could not be read is kept here: one
+    line in unread.jsonl in the cache folder. A source that stays unread for the same reason is written once."""
+    reasons = unread_reasons(result)
+    if not reasons or reasons == unread_reasons(before):
+        return
+    try:
+        with open(unread_file(), "a") as handle:
+            handle.write(json.dumps({"at": result["checked_at"], "project": project, "reasons": reasons}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def auto_check(project, dry_run=False, ticket=None, agent=False):
     """One check: read everything in code, and judge every ticket by rule. With `ticket`, that ticket is judged again
     even when code saw no change in it: by rule, or by the agent with `agent`. The answer then carries that ticket
@@ -1795,6 +1852,7 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
         result["seconds"] = round(time.time() - started, 1)
         if not dry_run:
             os.makedirs(paths.CACHE, exist_ok=True)
+            keep_unread(project, result, watch.last_status(project))
             with open(watch.status_file(project), "w") as handle:
                 json.dump({key: value for key, value in result.items() if key != "about"}, handle, indent=1)
         return result
