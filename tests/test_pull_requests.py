@@ -138,3 +138,58 @@ class GitHubChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class OpenThreads(unittest.TestCase):
+    """Azure keeps a review thread active until someone resolves it: one the author answered last waits on the reviewer."""
+    AUTHOR = {"id": "A1", "uniqueName": "sam.park@acme.test", "displayName": "Sam Park"}
+    REVIEWER = {"id": "B2", "uniqueName": "dana.lee@acme.test", "displayName": "Dana Lee"}
+
+    def thread(self, *authors, status="active"):
+        return {"status": status, "comments": [{"author": who, "content": "words", "commentType": "text",
+                                                "publishedDate": "2026-01-05T1%d:00:00Z" % at} for at, who in enumerate(authors)]}
+
+    def test_reviewers_last_word_waits_on_the_author(self):
+        found = watch.open_threads([self.thread(self.REVIEWER)], self.AUTHOR)
+        self.assertEqual(found[0]["by"], "Dana Lee")
+        self.assertNotIn("answered", found[0])
+
+    def test_the_authors_reply_keeps_it_listed_as_answered_by_the_reviewer(self):
+        found = watch.open_threads([self.thread(self.REVIEWER, self.AUTHOR)], self.AUTHOR)
+        self.assertEqual((found[0]["by"], found[0]["answered"], found[0]["at"]), ("Dana Lee", True, "2026-01-05T11:00:00Z"))
+
+    def test_matched_by_sign_in_name_when_there_is_no_id(self):
+        replied = {"uniqueName": "Sam.Park@acme.test", "displayName": "Sam Park"}
+        found = watch.open_threads([self.thread(self.REVIEWER, replied)], {"uniqueName": "sam.park@acme.test"})
+        self.assertTrue(found[0].get("answered"))
+
+    def test_a_reviewer_writing_after_the_reply_opens_it_again(self):
+        found = watch.open_threads([self.thread(self.REVIEWER, self.AUTHOR, self.REVIEWER)], self.AUTHOR)
+        self.assertNotIn("answered", found[0])
+
+    def test_without_an_author_no_thread_is_answered(self):
+        self.assertNotIn("answered", watch.open_threads([self.thread(self.REVIEWER, self.AUTHOR)])[0])
+
+    def test_resolved_threads_never_count(self):
+        self.assertEqual(watch.open_threads([self.thread(self.REVIEWER, status="fixed")], self.AUTHOR), [])
+
+
+class RepliedComments(unittest.TestCase):
+    """A review comment you answered, still unresolved, waits on its reviewer: the card says so and asks you nothing."""
+
+    def card(self, threads, open_count):
+        pr = dict(pull_request(votes=("none",)), open_threads=open_count, threads=threads)
+        return watch.judge(ticket([]), [row("2026-01-05T09:00:00Z")], [pr], True, None, ME, {})[0]
+
+    def test_answered_comment_waits_on_the_reviewer(self):
+        card = self.card([{"by": "Dana Lee", "file": None, "text": "thanks", "answered": True, "at": "2026-01-05T11:00:00Z"}], 0)
+        self.assertEqual((card["move"], card["reason"], card["waiting_on"]), ("theirs", "replied", "Dana Lee"))
+        self.assertEqual(card["last"], "You replied to Dana Lee on PR 7; the comment is still unresolved")
+        self.assertIn("Wait for Dana Lee to resolve it", card["next"])
+
+    def test_an_unanswered_comment_still_comes_first(self):
+        card = self.card([{"by": "Dana Lee", "file": None, "text": "why?"},
+                          {"by": "Dana Lee", "file": None, "text": "thanks", "answered": True}], 1)
+        self.assertEqual((card["move"], card["reason"]), ("mine", "feedback"))
+        self.assertEqual(card["last"], "PR 7 has 1 unresolved comment")

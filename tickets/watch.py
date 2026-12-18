@@ -72,7 +72,7 @@ AZURE_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"  # Azure DevOps, the sam
 VOLATILE = ("first_seen", "waiting_since")
 # Why the move is where it is, in one word the board shows as a chip: what the person has to do, or what they wait for.
 MINE_REASONS = ("feedback", "checks", "conflicts", "push", "open_pr", "reviewer", "draft", "merge", "answer", "build", "plan", "release", "close")
-THEIRS_REASONS = ("review", "reply", "blocked", "deploy", "subissues", "owner", "other")
+THEIRS_REASONS = ("review", "replied", "reply", "blocked", "deploy", "subissues", "owner", "other")
 
 
 class Unreadable(Exception):
@@ -1190,8 +1190,18 @@ def number_or_name(value, names):
     return names.get(value, str(value or "").lower()) if not isinstance(value, str) else value.lower()
 
 
-def open_threads(listed):
-    """The review threads still open on a pull request: who wrote, and how each one starts."""
+def same_identity(one, other):
+    """Whether two Azure DevOps identities are the same person: by id, else by sign-in name."""
+    one, other = one or {}, other or {}
+    if one.get("id") and other.get("id"):
+        return one["id"].lower() == other["id"].lower()
+    return bool(one.get("uniqueName")) and (one.get("uniqueName") or "").lower() == (other.get("uniqueName") or "").lower()
+
+
+def open_threads(listed, author=None):
+    """The review threads still open on a pull request: who wrote, and how each one starts. Azure keeps a thread
+    active until someone resolves it, so one whose last word is the author's reply is `answered`: still unresolved,
+    but it waits on the reviewer, who is `by`, not on the author."""
     found = []
     for thread in listed:
         comments = [comment for comment in thread.get("comments") or []
@@ -1199,9 +1209,13 @@ def open_threads(listed):
         if (number_or_name(thread.get("status"), {1: "active", 6: "pending"}) in ("active", "pending")
                 and not thread.get("isDeleted") and comments):
             last = comments[-1]
-            found.append({"by": ((last.get("author") or {}).get("displayName") or "someone"),
+            answered = bool(author) and same_identity(last.get("author"), author)
+            theirs = [comment for comment in comments if not (author and same_identity(comment.get("author"), author))]
+            by = (theirs[-1] if answered and theirs else last).get("author") or {}
+            found.append({"by": by.get("displayName") or "someone",
                           "file": ((thread.get("threadContext") or {}).get("filePath") or "").lstrip("/") or None,
-                          "text": " ".join((last.get("content") or "").split())[:300]})
+                          "text": " ".join((last.get("content") or "").split())[:300],
+                          **({"answered": True, "at": last.get("publishedDate")} if answered else {})})
     return found
 
 
@@ -1273,6 +1287,7 @@ def read_azure_mcp(server, organization, entry):
         if isinstance(one, Exception):
             raise one
     active = [one["pullRequestId"] for one in lists[0] or []]
+    authors = {one["pullRequestId"]: one.get("createdBy") for one in lists[0] or []}
     more = server.call_many([call for number in active for call in (
         ("repo_pull_request", dict(where, action="get", pullRequestId=number)),
         ("repo_pull_request_thread", dict(where, action="list", pullRequestId=number, fullResponse=True)),
@@ -1291,7 +1306,7 @@ def read_azure_mcp(server, organization, entry):
         else:
             reviewers = got.get("reviewers") or []
             conflicts = number_or_name(got.get("mergeStatus"), {2: "conflicts"}) == "conflicts"
-        said = seen["said"] if isinstance(listed, Exception) else open_threads(listed or [])
+        said = seen["said"] if isinstance(listed, Exception) else open_threads(listed or [], authors.get(number) or (got.get("createdBy") if isinstance(got, dict) else None))
         details[number] = AZURE_SEEN[(organization, number)] = {"reviewers": reviewers, "conflicts": conflicts, "said": said,
                                                                 "checks": checks, "build_url": build_url}
     for status, found in zip(("Active", "Completed"), lists):
@@ -1301,7 +1316,7 @@ def read_azure_mcp(server, organization, entry):
             if status == "Active":
                 reviewers, conflicts, said = details[number]["reviewers"], details[number]["conflicts"], details[number]["said"]
                 checks, build_url = details[number]["checks"], details[number]["build_url"]
-                threads = len(said)
+                threads = sum(1 for thread in said if not thread.get("answered"))
             prs.append({
                 "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                 "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""), "url": base + str(number),
@@ -1357,6 +1372,7 @@ def read_azure(project):
                 if isinstance(one, Exception):
                     raise one
             active = [one["pullRequestId"] for one in lists[0].get("value") or []]
+            authors = {one["pullRequestId"]: one.get("createdBy") for one in lists[0].get("value") or []}
             listed_threads = dict(zip(active, pool.map(fetch, ["%s/pullRequests/%d/threads?api-version=7.1" % (repo, number) for number in active])))
             builds_url = "%s/%s/_apis/build/builds?%%s&api-version=7.1" % (base, urllib.parse.quote(entry["project"]))
             listed_builds = dict(zip(active, pool.map(fetch, [builds_url % urllib.parse.urlencode(
@@ -1378,9 +1394,9 @@ def read_azure(project):
                             raise listed
                         said = seen["said"]      # one pull request's threads failed: what was last read stands in
                     else:
-                        said = open_threads(listed.get("value") or [])
+                        said = open_threads(listed.get("value") or [], authors.get(number) or {"id": me})
                         AZURE_SEEN[(organization, number)] = {"said": said, "reviewers": None, "conflicts": None}
-                    threads = len(said)
+                    threads = sum(1 for thread in said if not thread.get("answered"))
                 prs.append({
                     "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                     "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""),
@@ -2364,6 +2380,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
         pending = [one["name"] for one in reviewers if one["vote"] == "none"]
         label = "PR %s" % pr["id"]
         wrong = pr_troubles(pr, row)
+        replied = [thread for thread in pr.get("threads") or [] if thread.get("answered")]
         if pr["draft"]:
             move, last, step, rank, reason = "mine", "%s is a draft" % label, "Mark it ready for review", 4, "draft"
         elif against:
@@ -2396,6 +2413,16 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
             move, waiting_on, since, reason = "theirs", comment["by"], comment["at"], "deploy"
             last = "%s said on the ticket%s" % (comment["by"], said)
             step = "Wait for %s to deploy, then follow %s" % (comment["by"], label)
+        elif replied:
+            # You answered every open review comment and none is resolved yet: the reviewer has the next move.
+            who = names(list(dict.fromkeys(thread["by"] for thread in replied)))
+            count = len(replied)
+            move, waiting_on, reason = "theirs", who, "replied"
+            since = max((thread.get("at") for thread in replied if thread.get("at")), default=None) or pr["created"]
+            last = "You replied to %s on %s; %s still unresolved" % (
+                who, label, "the comment is" if count == 1 else "the %d comments are" % count)
+            step = "Wait for %s to resolve %s, or resolve %s yourself if your reply settles it" % (
+                who, "it" if count == 1 else "them", "it" if count == 1 else "them")
         elif "no-reviewer" in wrong:
             move, last, step, rank, reason = "mine", "%s has no reviewer" % label, "Add a reviewer", 3, "reviewer"
         elif blockers:
@@ -2656,7 +2683,11 @@ def fingerprint(issue, rows, prs, prs_known):
         "git": digest(sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
                               bool(row.get("uncommitted_files")), row.get("merged"), bool(row.get("plan_file"))] for row in rows)),
         "prs": digest(sorted([one["host"], one["id"], one["open"], one["draft"], one["conflicts"], one["checks"], one["open_threads"],
-                              sorted((person["name"] or "", person["vote"]) for person in one["reviewers"])] for one in prs))
+                              sorted((person["name"] or "", person["vote"]) for person in one["reviewers"])]
+                             # Added later: left out when none, so the prints saved before it stand.
+                             + ([["answered", sum(1 for thread in one.get("threads") or [] if thread.get("answered"))]]
+                                if any(thread.get("answered") for thread in one.get("threads") or []) else [])
+                             for one in prs))
         if prs_known else None,
     }
 
@@ -3147,7 +3178,8 @@ def told(ticket_id, one, before):
                 kept[key] = pr[key]
         if pr.get("closed"):
             kept["closed"] = pr["closed"][:16]     # to the minute: what was said before the merge is settled by it
-        if pr.get("open_threads"):
+        if pr.get("open_threads") or pr.get("threads"):
+            # Each thread says whether you already answered it (`answered`): those wait on the reviewer to resolve them.
             kept["unresolved"] = pr.get("threads") or pr["open_threads"]
         prs.append(kept)
     if prs:

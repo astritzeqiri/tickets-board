@@ -22,10 +22,10 @@ A ticket with `by_mention: true` is not assigned to the person either: it is lis
 
 ## Whose move
 
-- `mine`: a reviewer left unresolved comments or voted waiting or rejected; checks fail; the branch conflicts or is far behind main; a plan was approved and nothing is built; someone asked the person something; local work is not pushed; a pull request has no reviewer; merged work still has to be followed to production and the ticket closed.
+- `mine`: a reviewer left unresolved comments the person has not answered, or voted waiting or rejected; checks fail; the branch conflicts or is far behind main; a plan was approved and nothing is built; someone asked the person something; local work is not pushed; a pull request has no reviewer; merged work still has to be followed to production and the ticket closed.
 - What the person answered in Slack is answered. A Slack message from someone else carries `you_replied` (when, and the words) once the person wrote back in that DM or thread. Then that message, and a comment on the ticket older than the reply by the same person, do not wait for the person's answer. Read the reply for what was agreed: "you take it over" or "go ahead and merge it" makes the move `theirs`, waiting on that person, and `last` says what the person told them.
 - A merge settles what was asked before it. When the ticket's pull request has merged (`closed` on it says when), a comment or Slack message older than that, asking the person to check, review or answer something about the work, is not theirs to answer any more: they merged knowing it. The move is then what `rule` says, such as `release`, and `last` says where the work is. Only a comment or message newer than the merge can make it `answer`.
-- `theirs`: the plan or pull request is posted and nobody answered; the person asked last; another ticket blocks it; it belongs to someone else (`mine: false`). Give `waiting_on`: only who or what, in a few words, with no date and no reason (the board shows since when).
+- `theirs`: the plan or pull request is posted and nobody answered; the person asked last; the person replied to every unresolved review thread (each says `answered: true`) and the reviewer has not resolved them, so `last` says they replied and the comment is still unresolved; another ticket blocks it; it belongs to someone else (`mine: false`). Give `waiting_on`: only who or what, in a few words, with no date and no reason (the board shows since when).
 - `not_started`: nothing has begun and nothing is asked.
 - `done`: closed.
 
@@ -34,7 +34,7 @@ A ticket with `by_mention: true` is not assigned to the person either: it is lis
 `reason`: one word from the lists below, for `mine` and `theirs` only. The board shows it as a chip, so pick the one the person would act or wait on. `rule` often has one already; keep it when it still fits.
 
 - For `mine`: `feedback` (review comments or changes asked), `checks` (checks fail), `conflicts` (conflicts with main, or far behind it), `push` (local commits or files not pushed), `open_pr` (pushed with no pull request), `reviewer` (no reviewer), `draft` (a draft pull request), `merge` (approved, ready to merge), `answer` (someone asked the person something), `build` (work to build), `plan` (a plan to write or post), `release` (merged work to follow to production), `close` (in production, check it and close the ticket).
-- For `theirs`: `review` (a review), `reply` (an answer on the ticket or plan), `blocked` (another ticket), `deploy` (a deploy or release), `subissues` (its sub-issues), `owner` (it is someone else's), `other`.
+- For `theirs`: `review` (a review), `replied` (review comments the person answered, not resolved yet), `reply` (an answer on the ticket or plan), `blocked` (another ticket), `deploy` (a deploy or release), `subissues` (its sub-issues), `owner` (it is someone else's), `other`.
 
 ## Wording
 
