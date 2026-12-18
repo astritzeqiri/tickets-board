@@ -37,7 +37,9 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import paths  # noqa: E402
 
-PROTOCOL = "2025-03-26"
+# The MCP version the board asks for. A server that speaks another one answers with it, and a web server is then
+# spoken to in the version it answered. Linear, Slack, Wispr Flow and Azure DevOps all accept this one.
+PROTOCOL = "2025-06-18"
 CLIENT = {"name": "tickets-board", "version": "1"}
 LINEAR_URL = "https://mcp.linear.app/mcp"
 WISPR_URL = "https://api.wisprflow.ai/connect/mcp"
@@ -328,7 +330,12 @@ class Web:
     def __init__(self, url, token):
         self.url, self.token, self.session, self.count = url, token, None, 0
         self.lock = threading.Lock()
-        self.ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": CLIENT})
+        # The version goes in the body of initialize only. Every request after it carries, in the MCP-Protocol-Version
+        # header, the version the server answered: Wispr Flow refuses an initialize whose header names a version
+        # it does not speak, and Linear one whose header and body disagree.
+        self.version = None
+        agreed = self.ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": CLIENT})
+        self.version = agreed.get("protocolVersion") or PROTOCOL
         self.ask("notifications/initialized", None, wait=False)
 
     def ask(self, method, params, wait=True, timeout=40):
@@ -339,7 +346,9 @@ class Web:
             with self.lock:
                 self.count += 1
                 message["id"] = self.count
-        headers = {"Authorization": "Bearer " + self.token, "MCP-Protocol-Version": PROTOCOL}
+        headers = {"Authorization": "Bearer " + self.token}
+        if self.version:
+            headers["MCP-Protocol-Version"] = self.version
         if self.session:
             headers["Mcp-Session-Id"] = self.session
         try:
