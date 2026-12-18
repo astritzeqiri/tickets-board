@@ -139,7 +139,7 @@ That is all the installer's skills do, so this works with any agent.
   kept in the browser. In **Your move** the tickets you can act on come next, in focus order,
   and last the ones that only wait to reach production (**Follow to production**, **On
   production**).
-- Click a repository label to show only that repository. `/` searches by id, title, person,
+- Click a repository label to show only that repository. `f` or `/` searches by id, title, person,
   repository, reason, status or priority (every word must match, in any order), and `?` lists the
   keys: `j` and `k` move between tickets, `c` opens a ticket's session, `s` snoozes it for a day.
   The single-letter keys can be turned off in that list; the choice is kept in the browser.
@@ -158,7 +158,7 @@ That is all the installer's skills do, so this works with any agent.
   Azure DevOps repositories and GitHub owners) and can change any of those defaults for that
   project alone; a setting it leaves alone follows the one for every project. Everything else
   in `board.json` is shown there and changed in the file.
-- Keys: `j` `k` move, `Enter` opens, `/` searches, `r` refreshes, `Esc` clears.
+- Keys: `j` `k` move, `Enter` opens, `f` or `/` searches, `r` refreshes, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
 `127.0.0.1` only and refuses requests from other sites.
