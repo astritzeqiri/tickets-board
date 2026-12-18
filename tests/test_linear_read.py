@@ -113,8 +113,12 @@ class TheLinearRead(unittest.TestCase):
         server = Linear([ticket("ABC-1"), ticket("ABC-5", status="completed", who=DANA), ticket("ABC-6", who=DANA)],
                         relations={"ABC-1": {"blockedBy": [{"id": "ABC-5"}, {"id": "ABC-6"}], "blocks": [{"id": "ABC-5"}, {"id": "ABC-6"}]}})
         one = self.read(server)["ABC-1"]
-        self.assertEqual(one["blocked_by"], [{"id": "ABC-5", "done": True}, {"id": "ABC-6", "done": False}])
+        self.assertEqual(one["blocked_by"], [
+            {"id": "ABC-5", "done": True, "title": "Ticket ABC-5", "status": "Completed", "url": "https://linear.app/acme/issue/ABC-5"},
+            {"id": "ABC-6", "done": False, "title": "Ticket ABC-6", "status": "Started", "url": "https://linear.app/acme/issue/ABC-6"}])
         self.assertEqual(one["blocks"], ["ABC-6"])
+        self.assertEqual(one["blocking"], [{"id": "ABC-6", "done": False, "title": "Ticket ABC-6", "status": "Started",
+                                            "url": "https://linear.app/acme/issue/ABC-6"}])
         self.read(server)
         self.assertEqual(server.asked_about("ABC-5"), 1)      # its answer is kept for a while
 

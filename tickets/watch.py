@@ -246,8 +246,8 @@ NODE_FIELDS = """%(fields)s
    children(first: 25) { nodes { %(fields)s } }
    first: comments(first: 6) { nodes { createdAt body url user { isMe displayName } } }
    last: comments(last: 6) { nodes { createdAt body url user { isMe displayName } } }
-   inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
-   relations(first: 10) { nodes { type relatedIssue { identifier state { type } } } }"""
+   inverseRelations(first: 10) { nodes { type issue { identifier title url state { type name } } } }
+   relations(first: 10) { nodes { type relatedIssue { identifier title url state { type name } } } }"""
 LINEAR_QUERY = """query($after: String) {
  viewer { displayName name }
  issues(first: 25, after: $after, filter: {assignee: {isMe: {eq: true}}, or: [
@@ -316,6 +316,13 @@ def linear_mentions(key):
     return found
 
 
+def blocker(ticket_id, done, title=None, status=None, url=None):
+    """A ticket this one is blocked by: whether it is closed, and its title, status and link where the tracker gave them."""
+    one = {"id": ticket_id, "done": done}
+    one.update((key, value) for key, value in (("title", title), ("status", status), ("url", url)) if value)
+    return one
+
+
 def linear_issue(node, mine=True):
     state = node.get("state") or {}
     comments = {}
@@ -325,13 +332,19 @@ def linear_issue(node, mine=True):
             comments[one.get("createdAt")] = {"at": one.get("createdAt"), "me": bool(user.get("isMe")),
                                               "by": user.get("displayName") or "someone", "text": one.get("body") or "",
                                               "url": one.get("url")}
-    blocked_by = [{"id": (one.get("issue") or {}).get("identifier"),
-                   "done": ((one.get("issue") or {}).get("state") or {}).get("type") in ("completed", "canceled")}
+    blocked_by = [blocker((one.get("issue") or {}).get("identifier"),
+                          ((one.get("issue") or {}).get("state") or {}).get("type") in ("completed", "canceled"),
+                          (one.get("issue") or {}).get("title"), ((one.get("issue") or {}).get("state") or {}).get("name"),
+                          (one.get("issue") or {}).get("url"))
                   for one in ((node.get("inverseRelations") or {}).get("nodes") or []) if one.get("type") == "blocks"]
     blocks = [(one.get("relatedIssue") or {}).get("identifier")
               for one in ((node.get("relations") or {}).get("nodes") or [])
               if one.get("type") == "blocks"
               and ((one.get("relatedIssue") or {}).get("state") or {}).get("type") not in ("completed", "canceled")]
+    blocking = [blocker(other.get("identifier"), False, other.get("title"), (other.get("state") or {}).get("name"), other.get("url"))
+                for other in ((one.get("relatedIssue") or {}) for one in ((node.get("relations") or {}).get("nodes") or [])
+                              if one.get("type") == "blocks")
+                if other.get("identifier") and (other.get("state") or {}).get("type") not in ("completed", "canceled")]
     return {"id": node["identifier"], "title": node.get("title") or node["identifier"], "url": node.get("url"),
             "priority": node.get("priorityLabel") if node.get("priorityLabel") in PRIORITY else None,
             "created": node.get("createdAt"), "updated": node.get("updatedAt"),
@@ -339,7 +352,7 @@ def linear_issue(node, mine=True):
             "parent": (node.get("parent") or {}).get("identifier"), "cycle": bool(node.get("cycle")),
             "mine": mine, "owner": (node.get("assignee") or {}).get("displayName"),
             "comments": [comments[key] for key in sorted(key for key in comments if key)],
-            "blocked_by": blocked_by, "blocks": [one for one in blocks if one],
+            "blocked_by": blocked_by, "blocks": [one for one in blocks if one], "blocking": blocking,
             "labels": label_names((node.get("labels") or {}).get("nodes"))}
 
 
@@ -549,24 +562,31 @@ def read_linear_mcp(prefixes, name, extra=(), notes=None, asks=None):
         for ticket_id in open_ids:
             for other in fresh[ticket_id]["blocked_by"] + fresh[ticket_id]["blocks"]:
                 known = statuses.get(other)
-                if other not in raw and other not in others and (not known or time.time() - known["at"] > STATUS_FOR):
+                if other not in raw and other not in others and (not known or "title" not in known or time.time() - known["at"] > STATUS_FOR):
                     others.append(other)
-        for other, got in zip(others, ask([("get_issue", {"id": other, "fields": ["statusType"]}) for other in others])):
+        for other, got in zip(others, ask([("get_issue", {"id": other, "fields": ["title", "url", "status", "statusType"]}) for other in others])):
             if isinstance(got, mcp.Failed):
                 raise got
-            statuses[other] = {"type": got.get("statusType"), "at": time.time()}
+            statuses[other] = {"type": got.get("statusType"), "title": got.get("title"), "status": got.get("status"),
+                               "url": got.get("url"), "at": time.time()}
 
         def closed(ticket_id):
             if ticket_id in raw:
                 return raw[ticket_id].get("statusType") in ("completed", "canceled")
             return statuses[ticket_id]["type"] in ("completed", "canceled")
 
+        def about(ticket_id):
+            """Another ticket's title, status and link, as the tracker last gave them."""
+            one = raw.get(ticket_id) or statuses.get(ticket_id) or {}
+            return one.get("title"), one.get("status"), one.get("url")
+
         for ticket_id in open_ids:
             kept = fresh[ticket_id]
             issue = issues[ticket_id]
             issue["comments"] = sorted(kept["comments"], key=lambda comment: comment["at"] or "")
-            issue["blocked_by"] = [{"id": other, "done": closed(other)} for other in kept["blocked_by"]]
+            issue["blocked_by"] = [blocker(other, closed(other), *about(other)) for other in kept["blocked_by"]]
             issue["blocks"] = [other for other in kept["blocks"] if not closed(other)]
+            issue["blocking"] = [blocker(other, False, *about(other)) for other in issue["blocks"]]
             if issue.get("by_mention") and not issue.get("by_chat"):
                 continue        # someone else's ticket, here for a mention: its sub-issues are not yours to follow
             for child in kept["children"]:
@@ -925,16 +945,23 @@ def jira_issue(site, raw, me_id, mine=True, comments=None):
                      "by": author.get("displayName") or "someone", "text": adf_text(one.get("body")).strip(),
                      "url": "https://%s/browse/%s?focusedCommentId=%s" % (site, raw["key"], one["id"]) if one.get("id") else None})
     said.sort(key=lambda one: one["at"] or "")
-    blocked_by, blocks = [], []
+    blocked_by, blocks, blocking = [], [], []
     for link in fields.get("issuelinks") or []:
         kind = link.get("type") or {}
         if (kind.get("name") or "").lower() != "blocks":
             continue
         if link.get("inwardIssue"):         # this issue "is blocked by" the inward one
             other = link["inwardIssue"]
-            blocked_by.append({"id": other.get("key"), "done": jira_done(other.get("fields"))})
+            blocked_by.append(blocker(other.get("key"), jira_done(other.get("fields")), (other.get("fields") or {}).get("summary"),
+                                      ((other.get("fields") or {}).get("status") or {}).get("name"),
+                                      "https://%s/browse/%s" % (site, other["key"]) if other.get("key") else None))
         elif link.get("outwardIssue") and not jira_done(link["outwardIssue"].get("fields")):
-            blocks.append(link["outwardIssue"].get("key"))
+            other = link["outwardIssue"]
+            blocks.append(other.get("key"))
+            if other.get("key"):
+                blocking.append(blocker(other["key"], False, (other.get("fields") or {}).get("summary"),
+                                        ((other.get("fields") or {}).get("status") or {}).get("name"),
+                                        "https://%s/browse/%s" % (site, other["key"])))
     priority = (fields.get("priority") or {}).get("name")
     assignee = fields.get("assignee") or {}
     return {"id": raw["key"], "title": fields.get("summary") or raw["key"], "url": "https://%s/browse/%s" % (site, raw["key"]),
@@ -943,7 +970,7 @@ def jira_issue(site, raw, me_id, mine=True, comments=None):
             "parent": (fields.get("parent") or {}).get("key"), "cycle": False,
             "mine": mine, "owner": assignee.get("displayName"),
             "comments": said[:6] + said[6:][-6:] if len(said) > 12 else said,
-            "blocked_by": [one for one in blocked_by if one["id"]], "blocks": [one for one in blocks if one]}
+            "blocked_by": [one for one in blocked_by if one["id"]], "blocks": [one for one in blocks if one], "blocking": blocking}
 
 
 def jira_search(base, auth, jql, fields, limit=500):
@@ -3069,6 +3096,14 @@ def build(project, facts, problems, old, detail=None, recheck=None):
         ticket.pop("blocks", None)
         if issue.get("blocks"):
             ticket["blocks"] = list(issue["blocks"])
+        # The tickets it is blocked by, open or closed, for its details. A tracker that could not be read keeps the ones it had.
+        # The tickets it is blocked by, open or closed, and the open ones it blocks, for its details. A tracker that could
+        # not be read keeps the ones it had.
+        for field in ("blocked_by", "blocking"):
+            if issue.get(field):
+                ticket[field] = [dict(one) for one in issue[field]]
+            elif issue.get("known", True):
+                ticket.pop(field, None)
         # The ticket's newest comments, for the board's comment box: what a comment written there answers. A tracker
         # that could not be read keeps the ones it had.
         if issue.get("comments"):

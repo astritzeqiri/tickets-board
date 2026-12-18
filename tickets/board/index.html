@@ -2285,7 +2285,12 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   const waitRow = (sub || (compact && !wait)) && waiting;
   const nextRow = ticket.next && (!action || focus) && ticket.next !== next && !(alert && alert.text === ticket.next);
   const kidsRow = compact && otherKids.length > 0;
-  const hasRows = (focus && whyOf(focus.why)) || (live && live.state === "reply" && live.wants) || waitRow || reaction || nextRow || kidsRow;
+  // The tickets it is blocked by, the open ones first and the closed ones struck through, as its sub-issues are listed,
+  // and the open tickets it blocks.
+  const blockers = [...(ticket.blocked_by || [])].sort((one, other) => one.done - other.done);
+  const blocking = ticket.blocking || [];
+  const hasRows = (focus && whyOf(focus.why)) || (live && live.state === "reply" && live.wants) || waitRow || reaction || nextRow || kidsRow
+    || blockers.length > 0 || blocking.length > 0;
   const shownAbove = new Set((wait ? wait.links : []).map((link) => link.url));
   // A pull request with its build beside it, so the build plainly belongs to it. It always has its row, with or
   // without a build and even when the wait line links to it too, so the row is in the same place on every card.
@@ -2416,6 +2421,12 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
             <${Link} url=${kidTicket.url} cls="id">${kid}<//><span class="grow">${kidTicket.title}</span><span class="dim">${kidStatus(kidTicket)}</span><${Flag} flags=${kidFlags} />
           </div>`)}
         </div><//>`}
+        ${[["Blocked by", blockers], ["Blocks", blocking]].map(([label, others]) => others.length > 0 && html`<${Row} key=${label} label=${label}><div class="kids">
+          ${others.map((other) => html`<div class=${"kid" + (other.done ? " closed" : "")} key=${other.id}>
+            <${Link} url=${other.url || (urlOf && urlOf(other.id))} cls="id">${other.id}<//><span class="grow">${other.title || ""}</span>
+            <span class="dim">${other.status || (other.done ? "Closed" : "Open")}</span>
+          </div>`)}
+        </div><//>`)}
         ${quick && html`<${QuickMenus} id=${id} ticket=${ticket} run=${actRun} loadOptions=${loadOptions} onDirect=${onDirect} onRefused=${setMenusOff} />`}
         ${factWords.length > 0 && html`<${Row} label=${tracker}><span class="trackerfacts" title=${ticket.seen && ticket.seen.linear_updated_at ? "Updated in " + tracker + " " + when(ticket.seen.linear_updated_at) : null}>${factWords.join(" · ")}</span><//>`}
         ${ticket.branch && html`<${Row} label="Branch"><span class="branch" title=${ticket.branch}>${ticket.branch}</span><//>`}
