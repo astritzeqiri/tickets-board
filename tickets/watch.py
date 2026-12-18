@@ -2401,6 +2401,25 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
               and not in_slack):
             # Asked on the ticket after the pull request was opened: the review waits less than the question does.
             move, last, step, rank, reason = "mine", "%s asked on the ticket%s" % (comment["by"], said), "Answer %s" % comment["by"], 1, "answer"
+        elif blockers:
+            # Another ticket has to land first. It outranks every other wait on someone else: a reply, a deploy or
+            # a review alone does not free the ticket, so the card says the blocker and the review together.
+            held_by = names(blockers)
+            move, since, reason = "theirs", pr["created"], "blocked"
+            if approved and not pending:
+                waiting_on = held_by
+                last = "Blocked by %s; %s approved %s" % (held_by, names(approved), label)
+                step = "Wait for %s, then merge %s" % (held_by, label)
+            else:
+                waiting_on = "%s and a review of %s" % (held_by, label)
+                last = "Blocked by %s; %s is waiting for a review" % (held_by, label)
+                step = "Wait for %s and the review" % held_by
+            if replied:
+                count = len(replied)
+                last += "; you replied to %s and %s still unresolved" % (
+                    names(list(dict.fromkeys(thread["by"] for thread in replied))), "the comment is" if count == 1 else "%d comments are" % count)
+            elif comment and not comment["me"] and after(comment["at"], pr["created"]):
+                last = "%s commented on the ticket%s; blocked by %s" % (comment["by"], said, held_by)
         elif (ask and after(ask["at"], pr["created"]) and asks(plain(ask["text"]))
               and not all(any(same_person(name, one.split(" - ")[0]) for one in pending) for name in asked_whom)):
             # Asking only those whose review is awaited is the same wait: their review is their answer.
@@ -2425,13 +2444,6 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
                 who, "it" if count == 1 else "them", "it" if count == 1 else "them")
         elif "no-reviewer" in wrong:
             move, last, step, rank, reason = "mine", "%s has no reviewer" % label, "Add a reviewer", 3, "reviewer"
-        elif blockers:
-            # Another ticket has to land first: the review alone does not free it.
-            move, waiting_on, since, reason = "theirs", "%s and a review of %s" % (names(blockers), label), pr["created"], "blocked"
-            last = "Blocked by %s; %s is waiting for a review" % (names(blockers), label)
-            step = "Wait for %s and the review" % names(blockers)
-            if comment and not comment["me"] and after(comment["at"], pr["created"]):
-                last = "%s commented on the ticket%s; blocked by %s" % (comment["by"], said, names(blockers))
         elif approved and not pending and pr["checks"] == "running":
             move, last, step, rank, reason = "mine", "%s approved %s; its build is running" % (names(approved), label), "Merge it once the build passes", 3, "merge"
         elif approved and not pending:

@@ -193,3 +193,33 @@ class RepliedComments(unittest.TestCase):
                           {"by": "Dana Lee", "file": None, "text": "thanks", "answered": True}], 1)
         self.assertEqual((card["move"], card["reason"]), ("mine", "feedback"))
         self.assertEqual(card["last"], "PR 7 has 1 unresolved comment")
+
+
+def blocked(votes=("none",), threads=(), done=False):
+    issue = ticket([])
+    issue["blocked_by"] = [{"id": "ABC-9", "done": done}]
+    pr = pull_request(votes=votes)
+    pr["threads"] = list(threads)
+    return watch.judge(issue, [row("2026-01-05T09:30:00Z")], [pr], True, None, ME, {"sam.park": ME})[0]
+
+
+class BlockedWhileInReview(unittest.TestCase):
+    """A ticket blocked by another open ticket waits on that ticket and on the review together."""
+
+    def test_it_waits_on_the_blocker_and_the_review(self):
+        got = blocked()
+        self.assertEqual((got["move"], got["reason"], got["waiting_on"]), ("theirs", "blocked", "ABC-9 and a review of PR 7"))
+        self.assertEqual(got["last"], "Blocked by ABC-9; PR 7 is waiting for a review")
+
+    def test_the_blocker_outranks_a_reply_still_unresolved(self):
+        got = blocked(threads=[{"by": "Dana Lee", "answered": True, "at": "2026-01-05T11:00:00Z"}])
+        self.assertEqual((got["reason"], got["waiting_on"]), ("blocked", "ABC-9 and a review of PR 7"))
+        self.assertIn("you replied to Dana Lee and the comment is still unresolved", got["last"])
+
+    def test_approved_it_waits_on_the_blocker_alone(self):
+        got = blocked(votes=("approved",))
+        self.assertEqual((got["reason"], got["waiting_on"]), ("blocked", "ABC-9"))
+        self.assertEqual(got["next"], "Wait for ABC-9, then merge PR 7")
+
+    def test_a_closed_blocker_blocks_nothing(self):
+        self.assertEqual(blocked(votes=("approved",), done=True)["reason"], "merge")
