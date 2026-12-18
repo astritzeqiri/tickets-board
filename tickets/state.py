@@ -46,7 +46,7 @@ PORT = int(os.environ.get("TICKETS_BOARD_PORT", "4777"))
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 URL = "http://localhost:%d" % PORT
 # The board's own addresses: /settings for all projects, and /<project>, /<project>/history, /<project>/settings.
-PAGE_PATH = re.compile(r"^/(?!api/)(settings|[a-z0-9][a-z0-9_-]{0,40}(/(history|settings))?)/?$")
+PAGE_PATH = re.compile(r"^/(?!api/)(settings|[a-z0-9][a-z0-9_-]{0,40}(/(history|settings|[A-Za-z][A-Za-z0-9]*-\d+(/chat)?))?)/?$")
 
 
 def now():
@@ -457,7 +457,7 @@ def overview():
             configured = json.load(handle).get("projects") or {}
     except (OSError, ValueError, AttributeError):
         configured = {}
-    names = sorted(set(name for name in configured if isinstance(name, str) and NAME.match(name)) | set(projects()))
+    names = ordered(set(name for name in configured if isinstance(name, str) and NAME.match(name)) | set(projects()))
     today = now()[:10]
     with JOBS_LOCK:
         refreshing = set(name for name, job in JOBS.items() if job["status"] == "running")
@@ -839,6 +839,131 @@ def save_project(body):
         handle.write("\n")
     os.replace(tmp, paths.projects_file())
     return True
+
+
+def write_settings(given):
+    os.makedirs(paths.HOME, exist_ok=True)
+    tmp = settings_file() + ".tmp"
+    with open(tmp, "w") as handle:
+        json.dump(given, handle, indent=1, ensure_ascii=False)
+        handle.write("\n")
+    os.replace(tmp, settings_file())
+
+
+def save_order(order):
+    """The order the main page lists the projects in, kept in board.json. A project left out goes after these,
+    by name, as before."""
+    if not isinstance(order, list) or len(order) > 500 or not all(isinstance(name, str) and NAME.match(name) for name in order):
+        raise ValueError("order is a list of project names")
+    given = read_settings()
+    given["project_order"] = list(dict.fromkeys(order))
+    write_settings(given)
+    return True
+
+
+def ordered(names):
+    """The project names in the order saved for the main page, the rest after them by name."""
+    saved = read_settings().get("project_order")
+    saved = [name for name in saved if isinstance(name, str)] if isinstance(saved, list) else []
+    place = {name: at for at, name in enumerate(saved)}
+    return sorted(names, key=lambda name: (place.get(name, len(place)), name))
+
+
+# The cache files a project's refresh leaves, by prefix: "<prefix><project>.json". Spelled out, not matched by a
+# pattern, so a project whose name ends in another's never takes the other's files with it.
+CACHE_PREFIXES = ("git-", "job-", "run-", "linear-", "watch-", "slack-", "slack-asks-", "wispr-")
+
+
+def project_files(project):
+    """Every file on this machine that belongs to one project, saved runs first, then the cache."""
+    found = [state_path(project), history_path(project), asks_path(project)]
+    try:
+        found += sorted(os.path.join(paths.HOME, name) for name in os.listdir(paths.HOME)
+                        if name.startswith("act-%s-" % project) and re.match(r"^act-%s-[A-Z][A-Z0-9]*-\d+\.json$" % re.escape(project), name))
+    except OSError:
+        pass
+    found += [os.path.join(paths.CACHE, "%s%s.json" % (prefix, project)) for prefix in CACHE_PREFIXES]
+    return [path for path in found if os.path.isfile(path)]
+
+
+OWN_SIGN_INS = {"linear": "Linear", "azure": "Azure DevOps", "slack": "Slack", "github": "GitHub", "jira": "Jira", "wispr": "Wispr Flow"}
+
+
+def own_saved(watch, source, project):
+    try:
+        return watch.own_saved(source, project)
+    except Exception:
+        return False
+
+
+def removal(project):
+    """What deleting a project takes away, for the page to show before it asks: its entry in the projects file,
+    its saved run (tickets, snoozes, dismissals and notes), its history, its own sign-ins and the files they live in.
+    The repositories and the tickets in the tracker are not touched."""
+    check_name(project)
+    import watch
+    entry = project_entry(project)
+    state = load(project)
+    try:
+        with open(history_path(project)) as handle:
+            changes = sum(1 for _ in handle)
+    except OSError:
+        changes = 0
+    decisions = state.get("decisions") or {}
+    with JOBS_LOCK:
+        busy = (JOBS.get(project) or {}).get("status") == "running"
+    return {
+        "project": project,
+        "configured": bool(entry),
+        "root": entry.get("root"),
+        "at": state.get("at"),
+        "tickets": len(state.get("tickets") or {}),
+        "changes": changes,
+        "snoozed": len(decisions.get("snoozed") or {}),
+        "dismissed": len(decisions.get("dismissed") or {}),
+        "own_settings": sorted((entry.get("settings") or {}).keys()) if isinstance(entry.get("settings"), dict) else [],
+        "own_sign_ins": [OWN_SIGN_INS.get(source, source) for source in watch.OWN_NAMES if own_saved(watch, source, project)],
+        "files": project_files(project),
+        "busy": busy or project in WATCHING,
+    }
+
+
+def remove_project(project, confirm):
+    """Delete one project from this machine: its entry in the projects file, its saved runs and history, its cache
+    and its own sign-ins. `confirm` must be the project's name, typed. Its repositories and tickets are not touched."""
+    check_name(project)
+    if confirm != project:
+        raise ValueError("type the project's name, %s, to delete it" % project)
+    import mcp
+    import watch
+    found = removal(project)
+    if found["busy"]:
+        raise ValueError("%s is refreshing now; wait for it to finish, or cancel it, then delete it" % project)
+    document = read_projects()
+    if project in (document.get("projects") or {}):
+        del document["projects"][project]
+        tmp = paths.projects_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(tmp, paths.projects_file())
+    for source in watch.OWN_NAMES:
+        try:
+            mcp.forget(watch.own_name(source, project))
+        except Exception:
+            pass
+    for path in found["files"]:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    given = read_settings()
+    if isinstance(given.get("project_order"), list) and project in given["project_order"]:
+        given["project_order"] = [name for name in given["project_order"] if name != project]
+        write_settings(given)
+    CHATS.pop(project, None)
+    JOBS.pop(project, None)
+    return {"removed": project}
 
 
 # What the board's New session menu can start a ticket's chat with. An app is opened by its own link,
@@ -1616,10 +1741,119 @@ def split_action(answer):
     return text, (" ".join(found[-1].split())[:1000] or None) if found else None
 
 
+BOARD_LINE = re.compile(r"^[ \t>*`]*BOARD:[ \t]*(.+?)[ \t`*]*$", re.MULTILINE)
+
+
+def board_ops(text, ticket, state):
+    """The board's own actions a BOARD line asks for, each checked: ("dismiss",), ("ignore",), ("snooze", day), ("wake",),
+    ("restore",), ("refresh",), ("refresh", "agent") or ("hide", mismatch key). One that is not understood, or a mismatch
+    that is not this ticket's, is left out."""
+    found = []
+    keys = {one.get("key") for one in state.get("mismatches") or [] if one.get("ticket") == ticket and one.get("key")}
+    for part in re.split(r"[;,]", text or ""):
+        words = part.strip().split()
+        if not words:
+            continue
+        kind = words[0].lower()
+        if kind in ("dismiss", "ignore", "wake", "restore") and len(words) == 1:
+            found.append((kind,))
+        elif kind == "snooze" and len(words) == 2 and re.match(r"^\d{4}-\d{2}-\d{2}$", words[1]):
+            found.append(("snooze", words[1]))
+        elif kind == "refresh" and (len(words) == 1 or (len(words) == 2 and words[1].lower() == "agent")):
+            found.append(("refresh", "agent") if len(words) == 2 else ("refresh",))
+        elif kind == "hide" and len(words) == 2 and words[1] in keys:
+            found.append(("hide", words[1]))
+    unique = []
+    for one in found:
+        if one not in unique:
+            unique.append(one)
+    return unique
+
+
+def split_board(answer, ticket, state):
+    """(what the person reads, the board's own actions asked for): the agent ends its answer with a line `BOARD: …`
+    when the last message asks the board to dismiss, snooze, refresh or the like."""
+    found = BOARD_LINE.findall(answer or "")
+    text = BOARD_LINE.sub("", answer or "").strip()
+    return text, board_ops(found[-1], ticket, state) if found else []
+
+
+CHOICE_LINE = re.compile(r"^[ \t>*`-]*CHOICE:[ \t]*(.+?)[ \t`*]*$", re.MULTILINE)
+CHOICES_MAX = 4
+
+
+def split_choices(answer, ticket, state):
+    """(what the person reads, the choices offered): when the agent is not sure which change is meant, it ends with
+    one line per choice, `CHOICE: <button label> | ACTION: … | BOARD: …`, and the person picks one with a button. A
+    choice with nothing the board can do is left out."""
+    choices = []
+    for line in CHOICE_LINE.findall(answer or ""):
+        parts = [part.strip() for part in line.split("|")]
+        label, choice = parts[0][:60], {}
+        for part in parts[1:]:
+            kind, _, value = part.partition(":")
+            if kind.strip().upper() == "ACTION" and value.strip():
+                choice["action"] = " ".join(value.split())[:1000]
+            elif kind.strip().upper() == "BOARD":
+                ops = board_ops(value, ticket, state)
+                if ops:
+                    choice["board"], choice["board_said"] = ops, [board_said(op, state) for op in ops]
+        if label and (choice.get("action") or choice.get("board")) and len(choices) < CHOICES_MAX:
+            choices.append(dict(choice, label=label))
+    return CHOICE_LINE.sub("", answer or "").strip(), choices
+
+
+def board_said(op, state=None):
+    """One board action in words, for the Do it button and for what the chat says it did."""
+    kind = op[0]
+    if kind == "hide":
+        text = next((one.get("text") for one in (state or {}).get("mismatches") or [] if one.get("key") == op[1]), None)
+        return "hide the warning" + (": " + short_text(text)[:120] if text else "")
+    return {"dismiss": "dismiss it for now", "ignore": "ignore it for good", "wake": "wake it", "restore": "bring it back",
+            "refresh": "check it again with the agent" if op[1:] == ("agent",) else "check it again"}.get(kind) or ("snooze it until %s" % op[1])
+
+
+def do_board(project, ticket, ops):
+    """Do the board's own actions, as its buttons do. What each did, in words."""
+    state = load(project)
+    title = (state["tickets"].get(ticket) or {}).get("title") or ""
+    done = []
+    for op in ops:
+        kind = op[0]
+        if kind == "dismiss":
+            decide(project, "dismiss", ticket, "new", title)        # as the card's Dismiss: back once it is your move again
+            done.append("dismissed for now")
+        elif kind == "ignore":
+            decide(project, "dismiss", ticket, note=title or "ignored from the chat")
+            done.append("ignored for good (Bring back under Dismissed returns it)")
+        elif kind == "snooze":
+            decide(project, "snooze", ticket, op[1])
+            done.append("snoozed until %s" % op[1])
+        elif kind == "wake":
+            decide(project, "wake", ticket)
+            done.append("woken")
+        elif kind == "restore":
+            decide(project, "restore", ticket)
+            done.append("brought back")
+        elif kind == "hide":
+            decide(project, "dismiss", op[1])
+            done.append("warning hidden")
+        elif kind == "refresh":
+            started = check_now(project, ticket, op[1:] == ("agent",)).get("started")
+            done.append(("agent recheck started" if op[1:] == ("agent",) else "recheck started") if started
+                        else "not rechecked: a check is already running, so the board will read it then")
+    return done
+
+
 def pending_action(talk):
-    """The change the agent last asked to confirm, when nothing was said since."""
+    """The change the agent last asked to confirm, when nothing was said since: the words for Take action, else, when
+    only the board's own actions were asked for, their words."""
     last = talk[-1] if talk else {}
-    return last.get("action") if last.get("role") == "agent" and not last.get("confirmed") else None
+    if last.get("role") != "agent" or last.get("confirmed") or last.get("cancelled"):
+        return None
+    if last.get("choices"):
+        return " or ".join(one["label"] for one in last["choices"])
+    return last.get("action") or ("; ".join(last["board_said"]) if last.get("board") else None)
 
 
 def follow_act(project, ticket, job, act):
@@ -1642,29 +1876,62 @@ def follow_act(project, ticket, job, act):
             ASKS.pop((project, ticket), None)
 
 
-def confirm_ask(project, ticket):
-    """The person said yes to the change the agent asked about: Take action carries it out, and the conversation says what it did."""
+def confirm_ask(project, ticket, choice=None):
+    """The person said yes to the change the agent asked about, or picked one of the choices it offered: Take action
+    carries it out, the board does its own part, and the conversation says what was done."""
     check_name(project)
     ticket = str(ticket or "").upper()
     with ASKS_LOCK:
         job = ASKS.get((project, ticket))
         if job and job["status"] == "running":
             raise ValueError("the last message about %s is still being answered" % ticket)
-        action = pending_action(load_asks(project).get(ticket) or [])
-    if not action:
+        talk = load_asks(project).get(ticket) or []
+    if not pending_action(talk):
         raise ValueError("nothing is waiting for a yes")
-    start_act(project, ticket, action)           # refuses here when Take action cannot run, and nothing is marked
-    with ACTS_LOCK:
-        act = ACTS.get((project, ticket)) or {}
+    asked = talk[-1]
+    if asked.get("choices"):
+        if not isinstance(choice, int) or isinstance(choice, bool) or not 0 <= choice < len(asked["choices"]):
+            raise ValueError("pick one of the choices")
+        asked = asked["choices"][choice]
+    action = asked.get("action")
+    ops = [tuple(op) for op in asked.get("board") or []]
+    ops = [op for op in ops if op in board_ops("; ".join(" ".join(one) for one in ops), ticket, load(project))]   # still this ticket's
+    if action:
+        start_act(project, ticket, action)       # refuses here when Take action cannot run, and nothing is marked
+    done = do_board(project, ticket, ops) if ops else []
     with ASKS_LOCK:
         talks = load_asks(project)
         if talks.get(ticket):
             talks[ticket][-1]["confirmed"] = now()
+            if talk[-1].get("choices"):
+                talks[ticket][-1]["chose"] = asked["label"]
+            if asked.get("board"):
+                talks[ticket].append({"role": "agent", "text": "Done on the board: %s" % "; ".join(done) if done
+                                      else "Nothing changed on the board: the warning is not there any more",
+                                      "at": now(), "result": "done" if done else "unchanged"})
             write_asks(project, talks)
+    if not action:
+        return ask_view(project, ticket)
+    with ACTS_LOCK:
+        act = ACTS.get((project, ticket)) or {}
+    with ASKS_LOCK:
         job = {"project": project, "ticket": ticket, "status": "running", "started": now(), "finished": None,
                "steps": ["Doing it"], "partial": "", "agent": act.get("agent")}
         ASKS[(project, ticket)] = job
     threading.Thread(target=follow_act, args=(project, ticket, job, act), daemon=True).start()
+    return ask_view(project, ticket)
+
+
+def cancel_ask(project, ticket):
+    """The person said no to the change the agent asked about: it is marked cancelled, and nothing is said or done."""
+    check_name(project)
+    ticket = str(ticket or "").upper()
+    with ASKS_LOCK:
+        talks = load_asks(project)
+        if not pending_action(talks.get(ticket) or []):
+            raise ValueError("nothing is waiting for a yes")
+        talks[ticket][-1]["cancelled"] = now()
+        write_asks(project, talks)
     return ask_view(project, ticket)
 
 
@@ -1679,7 +1946,7 @@ def ask_view(project, ticket):
         job = ASKS.get((project, ticket))
     view = {"ticket": ticket, "messages": messages, "running": bool(job and job["status"] == "running")}
     if view["running"]:
-        view.update(partial=split_action(job.get("partial") or "")[0], step=job["steps"][-1] if job["steps"] else "", agent=job.get("agent"))
+        view.update(partial=CHOICE_LINE.sub("", BOARD_LINE.sub("", split_action(job.get("partial") or "")[0])).strip(), step=job["steps"][-1] if job["steps"] else "", agent=job.get("agent"))
     return view
 
 
@@ -1724,7 +1991,16 @@ def run_ask(project, ticket, job, config):
             if answer and not job.get("error"):
                 job.update(status="done", finished=now())
                 answer, action = split_action(answer)
-                ask_said(project, ticket, "agent", answer or "Shall I do that?", agent=config["label"], **({"action": action} if action else {}))
+                answer, choices = split_choices(answer, ticket, state)
+                answer, ops = split_board(answer, ticket, state)
+                if len(choices) == 1 and not action and not ops:      # one choice is a plain yes or no
+                    action, ops = choices[0].get("action"), [tuple(op) for op in choices[0].get("board") or []]
+                    choices = []
+                more = dict({"action": action} if action else {},
+                            **({"board": ops, "board_said": [board_said(op, state) for op in ops]} if ops else {}))
+                if choices:
+                    more = {"choices": choices}       # choices stand for any single change the answer also named
+                ask_said(project, ticket, "agent", answer or "Shall I do that?", agent=config["label"], **more)
             else:
                 job.update(status="failed", finished=now(), error=job.get("error") or "%s stopped with code %s and no answer."
                            % (config["label"], ended[0] if ended else "?"))
@@ -1757,7 +2033,7 @@ def start_ask(project, ticket, text):
         raise ValueError("%s is not on the board for %s" % (ticket, project))
     with ASKS_LOCK:
         waiting = pending_action(load_asks(project).get(ticket) or [])
-    if waiting and YES.match(text) and not ((project, ticket) in ASKS and ASKS[(project, ticket)]["status"] == "running"):
+    if waiting and YES.match(text) and not (load_asks(project).get(ticket) or [{}])[-1].get("choices") and not ((project, ticket) in ASKS and ASKS[(project, ticket)]["status"] == "running"):
         # A typed yes to the change the agent asked about is the same as pressing Do it.
         view = confirm_ask(project, ticket)
         with ASKS_LOCK:
@@ -2256,6 +2532,8 @@ class Board(BaseHTTPRequestHandler):
                 return self.send(200, projects())
             if url.path == "/api/overview":
                 return self.send(200, overview())
+            if url.path == "/api/project/delete":
+                return self.send(200, removal(query.get("project", [""])[0]))
             if url.path == "/api/state":
                 project = query.get("project", [""])[0]
                 state = load(project)
@@ -2322,7 +2600,8 @@ class Board(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get("Origin") is None:
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act", "/api/ask"):
+        if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/project/order",
+                        "/api/project/delete", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act", "/api/ask"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -2341,6 +2620,13 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 save_project(body)
                 return self.send(200, settings(body["project"]))
+            if path == "/api/project/order":
+                save_order(body.get("order") if isinstance(body, dict) else None)
+                return self.send(200, overview())
+            if path == "/api/project/delete":
+                if not isinstance(body, dict):
+                    raise ValueError("send an object")
+                return self.send(200, remove_project(body.get("project"), body.get("confirm")))
             if path in ("/api/connect", "/api/disconnect"):
                 import mcp
                 try:
@@ -2366,8 +2652,10 @@ class Board(BaseHTTPRequestHandler):
                     raise ValueError("send an object")
                 if body.get("clear"):
                     return self.send(200, clear_ask(body.get("project"), body.get("ticket")))
+                if body.get("cancel"):
+                    return self.send(200, cancel_ask(body.get("project"), body.get("ticket")))
                 if body.get("confirm"):
-                    return self.send(200, confirm_ask(body.get("project"), body.get("ticket")))
+                    return self.send(200, confirm_ask(body.get("project"), body.get("ticket"), body.get("choice")))
                 return self.send(200, start_ask(body.get("project"), body.get("ticket"), body.get("text")))
             if path == "/api/watch/run":
                 return self.send(200, check_now(body.get("project"), body.get("ticket"), body.get("agent") is True))

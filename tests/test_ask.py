@@ -153,3 +153,106 @@ class Saved(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BoardActions(unittest.TestCase):
+    """What the chat may do on the board itself: done by the board when the person says yes, with no agent."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.kept = paths.HOME, paths.CACHE, state.check_now
+        paths.HOME = os.path.join(self.folder, "home")
+        paths.CACHE = os.path.join(self.folder, "cache")
+        saved = state.load("acme")
+        saved.update(tickets={key: dict(value) for key, value in SAVED["tickets"].items()}, mismatches=SAVED["mismatches"])
+        state.write("acme", saved)
+        self.checked = []
+        state.check_now = lambda project, ticket=None, agent=False: self.checked.append((ticket, agent)) or {"started": True}
+
+    def tearDown(self):
+        paths.HOME, paths.CACHE, state.check_now = self.kept
+        shutil.rmtree(self.folder)
+
+    def test_the_board_line_is_read_and_not_shown(self):
+        text, ops = state.split_board("Hide the warning and snooze it until Monday?\nBOARD: hide ABC-1:approved-unmerged; snooze 2026-12-21",
+                                      "ABC-1", SAVED)
+        self.assertEqual(text, "Hide the warning and snooze it until Monday?")
+        self.assertEqual(ops, [("hide", "ABC-1:approved-unmerged"), ("snooze", "2026-12-21")])
+
+    def test_what_is_not_understood_or_not_this_tickets_is_left_out(self):
+        self.assertEqual(state.board_ops("hide ABC-3:other; delete; snooze tomorrow; refresh agent; dismiss", "ABC-1", SAVED),
+                         [("refresh", "agent"), ("dismiss",)])
+
+    def test_yes_dismisses_and_rechecks_without_an_agent(self):
+        state.ask_said("acme", "ABC-1", "you", "dismiss it and check it again")
+        ops = [("dismiss",), ("refresh",)]
+        state.ask_said("acme", "ABC-1", "agent", "Dismiss ABC-1 for now and check it again?", board=ops,
+                       board_said=[state.board_said(op) for op in ops])
+        self.assertEqual(state.pending_action(state.load_asks("acme")["ABC-1"]), "dismiss it for now; check it again")
+        view = state.confirm_ask("acme", "ABC-1")
+        self.assertEqual(view["messages"][-1]["text"], "Done on the board: dismissed for now; recheck started")
+        self.assertTrue(view["messages"][-2]["confirmed"])
+        self.assertEqual(state.load("acme")["decisions"]["dismissed"]["ABC-1"]["until"], "new")
+        self.assertEqual(self.checked, [("ABC-1", False)])
+        self.assertIsNone(state.pending_action(state.load_asks("acme")["ABC-1"]))
+
+    def test_hiding_a_warning_hides_only_that_one(self):
+        state.ask_said("acme", "ABC-1", "you", "hide that warning")
+        state.ask_said("acme", "ABC-1", "agent", "Hide the warning?", board=[("hide", "ABC-1:approved-unmerged")], board_said=["hide the warning"])
+        state.confirm_ask("acme", "ABC-1")
+        self.assertEqual(list(state.load("acme")["decisions"]["dismissed"]), ["ABC-1:approved-unmerged"])
+
+    def test_the_card_says_when_the_ticket_is_dismissed(self):
+        saved = dict(SAVED, decisions={"snoozed": {}, "dismissed": {"ABC-1": {"until": "new"}, "ABC-1:approved-unmerged": {}}})
+        text = watch.ask_brief("acme", "Kim Roe", "ABC-1", None, saved, [], [{"role": "you", "text": "hi"}], today=TODAY)
+        self.assertIn('"dismissed":"for now', text)
+        self.assertIn('"hidden":true', text)
+
+    def test_cancel_drops_the_change_and_says_nothing(self):
+        state.ask_said("acme", "ABC-1", "you", "dismiss it")
+        state.ask_said("acme", "ABC-1", "agent", "Dismiss ABC-1 for now?", board=[("dismiss",)], board_said=["dismiss it for now"])
+        view = state.cancel_ask("acme", "ABC-1")
+        self.assertEqual(len(view["messages"]), 2)
+        self.assertTrue(view["messages"][-1]["cancelled"])
+        self.assertIsNone(state.pending_action(state.load_asks("acme")["ABC-1"]))
+        self.assertEqual(state.load("acme")["decisions"]["dismissed"], {})
+        with self.assertRaises(ValueError):
+            state.confirm_ask("acme", "ABC-1")
+
+    def test_choices_are_read_and_not_shown(self):
+        text, choices = state.split_choices("Snooze it, or dismiss it with no date?\n"
+                                            "CHOICE: Snooze until 1 January | BOARD: snooze 2027-01-01\n"
+                                            "CHOICE: Dismiss for now | BOARD: dismiss\n"
+                                            "CHOICE: Do something odd | BOARD: delete\n"
+                                            "CHOICE: Move to Done | ACTION: set the status to Done", "ABC-1", SAVED)
+        self.assertEqual(text, "Snooze it, or dismiss it with no date?")
+        self.assertEqual([one["label"] for one in choices], ["Snooze until 1 January", "Dismiss for now", "Move to Done"])
+        self.assertEqual(choices[0]["board"], [("snooze", "2027-01-01")])
+        self.assertEqual(choices[2]["action"], "set the status to Done")
+
+    def test_a_picked_choice_is_done_and_named(self):
+        state.ask_said("acme", "ABC-1", "you", "dismiss until 1st")
+        _, choices = state.split_choices("CHOICE: Snooze until 1 January | BOARD: snooze 2027-01-01\nCHOICE: Dismiss for now | BOARD: dismiss",
+                                         "ABC-1", SAVED)
+        state.ask_said("acme", "ABC-1", "agent", "Snooze it, or dismiss it with no date?", choices=choices)
+        self.assertEqual(state.pending_action(state.load_asks("acme")["ABC-1"]), "Snooze until 1 January or Dismiss for now")
+        with self.assertRaises(ValueError):
+            state.confirm_ask("acme", "ABC-1")             # a choice must be picked
+        view = state.confirm_ask("acme", "ABC-1", 0)
+        self.assertEqual(view["messages"][-2]["chose"], "Snooze until 1 January")
+        self.assertEqual(view["messages"][-1]["text"], "Done on the board: snoozed until 2027-01-01")
+        self.assertEqual(state.load("acme")["decisions"]["snoozed"], {"ABC-1": "2027-01-01"})
+        self.assertEqual(state.load("acme")["decisions"]["dismissed"], {})
+
+    def test_a_typed_yes_does_not_pick_among_choices(self):
+        state.ask_said("acme", "ABC-1", "you", "dismiss until 1st")
+        state.ask_said("acme", "ABC-1", "agent", "Which?", choices=[{"label": "Dismiss for now", "board": [("dismiss",)], "board_said": ["x"]},
+                                                               {"label": "Ignore", "board": [("ignore",)], "board_said": ["y"]}])
+        kept = state.judge_command
+        state.judge_command = lambda *a, **k: (_ for _ in ()).throw(ValueError("no agent here"))
+        try:
+            with self.assertRaises(ValueError):
+                state.start_ask("acme", "ABC-1", "yes")
+        finally:
+            state.judge_command = kept
+        self.assertEqual(state.load("acme")["decisions"]["dismissed"], {})

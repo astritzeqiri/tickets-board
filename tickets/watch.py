@@ -3271,6 +3271,10 @@ def ask_brief(project, me, ticket_id, facts, state, could_not_check, talk, today
     until = ((state.get("decisions") or {}).get("snoozed") or {}).get(ticket_id)
     if until:
         card["snoozed_until"] = until
+    dismissed = ((state.get("decisions") or {}).get("dismissed") or {}).get(ticket_id)
+    if dismissed:
+        card["dismissed"] = "for now, back once it is your move again" if dismissed.get("until") == "new" else "for good"
+    hidden = set(((state.get("decisions") or {}).get("dismissed") or {}))
     if not facts:
         # Not read now (closed, or a source is down): what the last check kept of it.
         facts = {key: saved[key] for key in ("title", "linear_status", "comments", "facts", "slack", "meetings") if saved.get(key)}
@@ -3285,7 +3289,8 @@ def ask_brief(project, me, ticket_id, facts, state, could_not_check, talk, today
              "", "FACTS", "", "ticket: " + dump(facts), "card: " + dump(card)]
     if kids:
         parts.append("sub_issues: " + dump(kids))
-    parts += ["mismatches: " + dump([{"key": one.get("key"), "text": one.get("text")} for one in state.get("mismatches") or [] if one.get("ticket") == ticket_id]),
+    parts += ["mismatches: " + dump([{"key": one.get("key"), "text": one.get("text"), **({"hidden": True} if one.get("key") in hidden else {})}
+                                     for one in state.get("mismatches") or [] if one.get("ticket") == ticket_id]),
               "history: " + dump(state.get("history_rows") or []), "could_not_check: " + dump(could_not_check or []), "", "CONVERSATION", ""]
     for said in talk:
         parts += ["%s: %s" % ("Person" if said["role"] == "you" else "You", said["text"]), ""]

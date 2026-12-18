@@ -13,15 +13,35 @@ For anything else, the agent does it:
 open a card's details (or press `a` on its row), type what to do in the **Ask** box, and
 press **Ask**:
 "mark it done", "assign it to Marko", "high priority and tell them it blocks the release",
-"ignore it", "snooze it until Monday". The chat about the ticket opens, and the agent says
+"ignore it", "snooze it until Monday", "reply to Dana's review comment on the PR",
+"squash-merge the PR", "dismiss it", "hide that warning and check it again". The chat about the ticket opens, and the agent says
 what it understood as a question: "Move ABC-1 to Done and tell Marko it shipped?" Nothing
-changes until you press **Do it** there, or answer yes. Then the board's agent does it in
+changes until you press **Do it** there, or answer yes. **Cancel** drops it: nothing is sent,
+and a faint "Cancelled" stays under the question. When the agent is not sure which change you
+mean, such as "dismiss until the 1st", it offers the likely ones as buttons, its best guess
+first, and you press the one you meant. Then the board's agent does it in
 the background with the `ticket-take-action` skill, and the chat and the card say what
 changed, or why nothing did.
 
-It can set the status, the assignee and the priority, comment, and, on the board only,
-ignore the ticket (it moves under **Dismissed**, where **Bring back** returns it) or snooze it.
-It does nothing else: no descriptions, labels, links, deletions, pull requests or git.
+On the ticket it can set the status, the assignee, the priority, the title, the estimate
+(Linear only) and the due date, add or remove a label, comment, link it to another ticket as
+related, blocking or blocked by, and, on the board only, ignore the ticket (it moves under
+**Dismissed**, where **Bring back** returns it) or snooze it.
+
+On the board itself it can dismiss the ticket for now (as the card's **Dismiss**), ignore it for
+good, snooze it, wake it, bring it back, check it again now (by rule, or with the agent), and
+hide one of its warnings. These are done by the board as soon as you press **Do it**, with no
+agent run, and the board reloads so the card moves at once.
+
+On the ticket's own pull requests, the ones its card links to, it can comment, reply to a
+review thread or resolve it, ask someone to review, approve, mark it as a draft or ready for
+review, merge it and close it. Before a merge or a close the agent says it is hard to undo and
+what stands against it, such as failing checks or open threads, and the **Do it** button is
+red. GitHub is changed with `gh`, as the check reads it. Azure DevOps needs a personal access
+token in Settings: the sign-in the refresh reads with is not used to write.
+
+It does nothing else: no descriptions, deletions, other pull requests, and nothing in git
+(no push, commit or branch).
 
 **What the run may do.** With Claude Code the agent may read the skill and run
 `tickets act` on that one ticket, and nothing more: no MCP servers, no other commands,

@@ -1,6 +1,10 @@
 # The board
 
 - Click a card for what happened last, the next step and the pull request links.
+- Every ticket has its own address: an open card puts it in the address bar as `/acme/ABC-1`,
+  and the chat about it as `/acme/ABC-1/chat`. Opening one of these opens the card, scrolls to
+  it and lights it until your next click; the `/chat` one opens the chat too. Opening and
+  closing cards changes the address in place, so Back still goes to the page before.
 - **New session** is a button in two parts. The left part starts the session in the project's
   default agent (the first one found on the machine, the Claude app where it is installed,
   unless the project's Settings tab names another); the chevron on its right is a menu of
@@ -30,6 +34,8 @@
   repository, reason, status or priority (every word must match, in any order), and `?` lists the
   keys: `j` and `k` move between tickets, `c` opens a ticket's session, `s` snoozes it for a day.
   The single-letter keys can be turned off in that list; the choice is kept in the browser.
+- The switch in the bottom right corner picks a light or dark theme, or follows the system's
+  (the default). The choice is kept in the browser.
 - **Hide** puts a mismatch away on later runs too; **Hide all** in the mismatches list does
   every one. **Snooze**, under the three dots beside a ticket's chevron, takes a ticket off the board for
   a day, a week, or until a date you pick. Each acts at once and offers **Undo** for a few seconds; a snoozed ticket can also be
@@ -45,6 +51,16 @@
   Azure DevOps repositories and GitHub owners) and can change any of those defaults for that
   project alone; a setting it leaves alone follows the one for every project. Everything else
   in `board.json` is shown there and changed in the file.
+- The logo at the top left of every page leads back to the main page.
+- **Arrange** on the main page lets you put the projects in the order you want: drag a
+  project, or use the arrows at its foot. Each move is saved at once, in `board.json` as
+  `project_order`; a project not in it goes after the others, by name.
+- **Delete this project**, at the foot of a project's Settings tab, takes the project off the
+  board for good. A first dialog lists what goes with it: its setup in the projects file, its
+  last refresh, its history, its snoozes and dismissals, the settings and sign-ins it keeps for
+  itself. Then you type the project's name to delete it. Its folder and repositories, the
+  tickets, the pull requests and the chat sessions are not touched, and a project that is
+  refreshing cannot be deleted until the refresh ends.
 - Keys: `j` `k` move, `Enter` opens, `f` or `/` searches, `r` refreshes, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
