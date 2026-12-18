@@ -1602,7 +1602,7 @@ def run_act(project, ticket, job, config, prompt):
         record_usage(project, dict(job, mode="act"))
         log(project, now(), ticket, "take action: %s (%s)" % (job["text"][:120], job["status"]))
         try:
-            check_now(project, ticket)     # so the card shows what changed without waiting for the next check
+            check_now(project, ticket, changed=True)     # so the card shows what changed without waiting for the next check
         except ValueError:
             pass
 
@@ -1682,7 +1682,7 @@ def act_direct(project, ticket, status=None, comment=None, assignee=None, label=
     log(project, now(), ticket, "%s (%s)" % (text[:120], job["status"]))
     if job["status"] == "done":
         try:
-            check_now(project, ticket)
+            check_now(project, ticket, changed=True)
         except ValueError:
             pass
     return acts(project)
@@ -2106,6 +2106,8 @@ def clear_ask(project, ticket):
 
 WATCHING = {}            # project -> the ticket being rechecked, or None for a whole check
 WATCH_LOCK = threading.Lock()
+AGAIN = set()           # projects changed on the board while a check ran: that check may have read the tracker before
+                        # the change, so one more runs right after it
 TICKET = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
 
 
@@ -2238,6 +2240,12 @@ def run_check(project, ticket=None, agent=False):
         settle_local(project)
         with WATCH_LOCK:
             WATCHING.pop(project, None)
+            again = project in AGAIN
+            AGAIN.discard(project)
+        # A change made on the board during that check: read the tracker once more, so the card moves now and not
+        # at the next timed check. Several changes in a row share this one check.
+        if again and claim_check(project):
+            threading.Thread(target=run_check, args=(project,), daemon=True).start()
 
 
 def watch_once(project):
@@ -2249,14 +2257,20 @@ def watch_once(project):
     return True
 
 
-def check_now(project, ticket=None, agent=False):
+def check_now(project, ticket=None, agent=False, changed=False):
     """The board's Check now and Check again buttons: start the check in the background, on or off.
-    With a ticket, that ticket is judged again even if nothing about it changed: by rule, or by the agent with `agent`."""
+    With a ticket, that ticket is judged again even if nothing about it changed: by rule, or by the agent with `agent`.
+    `changed`: the board has just changed the ticket in its tracker. When a check is already running it may have read
+    the tracker before the change, so another one is queued to run after it."""
     check_name(project)
     if ticket is not None and (not isinstance(ticket, str) or not TICKET.match(ticket)):
         raise ValueError("a ticket looks like ABC-1")
     ticket = ticket.upper() if ticket else None
     started = claim_check(project, ticket)
+    if not started and changed:
+        with WATCH_LOCK:
+            if project in WATCHING:
+                AGAIN.add(project)
     if started:
         threading.Thread(target=run_check, args=(project, ticket, bool(agent) and ticket is not None), daemon=True).start()
     answer = watch_summary(project)
