@@ -4252,6 +4252,8 @@ function App() {
       const acts = await api("/api/act", { project, ticket, ...body });
       setState((now) => (now ? { ...now, acts } : now));
       if (again && (acts[ticket] || {}).status === "done") setUndo({ text: again.said, ticket, back: again.back });
+      // A status that closes the ticket, or Undo of one, is already written into its card: show it now.
+      if ((acts[ticket] || {}).status === "done") refresh();
       return true;
     } catch (problem) { failed(ticket, problem); return false; }
   };

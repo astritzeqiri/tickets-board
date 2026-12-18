@@ -1,13 +1,17 @@
-"""A change made on the board while a check runs gets one more check after it, so the card moves at once.
+"""A change made on the board shows at once: a status that closes a ticket is written into its card, and any other
+change made while a check runs gets one more check after it.
 
 Run from the repository: python3 -m unittest discover tests
 """
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tickets"))
+import paths  # noqa: E402
 import state  # noqa: E402
 
 
@@ -47,6 +51,50 @@ class CheckAgain(unittest.TestCase):
         state.check_now("acme")
         self.assertNotIn("acme", state.AGAIN)
         self.release.set()
+
+
+class MoveToDone(unittest.TestCase):
+    """A status the board sets is written into the saved card, so the card moves without waiting for a check."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.kept = paths.HOME
+        paths.HOME = self.folder
+        saved = state.empty("acme")
+        saved["at"] = "2026-01-01T09:00:00"
+        saved["tickets"]["ABC-1"] = {"title": "Fix the login", "stage": "production", "move": "mine",
+                                     "linear_status": "In Staging", "last": "Out on production", "next": "Move it to Done"}
+        saved["mismatches"] = [{"ticket": "ABC-1", "key": "ABC-1:x", "text": "The label says In Staging."}]
+        state.write("acme", saved)
+
+    def tearDown(self):
+        paths.HOME = self.kept
+        shutil.rmtree(self.folder)
+        state.WATCHING.clear()
+        state.AGAIN.clear()
+
+    def test_done_moves_the_card_and_undo_puts_it_back(self):
+        self.assertTrue(state.set_status("acme", "ABC-1", "Done"))
+        card = state.load("acme")["tickets"]["ABC-1"]
+        self.assertEqual((card["move"], card["stage"], card["linear_status"]), ("done", "production", "Done"))
+        self.assertEqual(state.load("acme")["mismatches"], [])
+        self.assertTrue(state.set_status("acme", "ABC-1", "In Staging"))
+        back = state.load("acme")
+        self.assertEqual(back["tickets"]["ABC-1"]["move"], "mine")
+        self.assertEqual(back["tickets"]["ABC-1"]["next"], "Move it to Done")
+        self.assertNotIn("closed_here", back["tickets"]["ABC-1"])
+        self.assertEqual(len(back["mismatches"]), 1)
+
+    def test_a_status_that_does_not_close_is_left_to_a_check(self):
+        self.assertFalse(state.set_status("acme", "ABC-1", "In Review"))
+        self.assertEqual(state.load("acme")["tickets"]["ABC-1"]["move"], "mine")
+
+    def test_a_check_that_read_before_the_change_does_not_save_over_it(self):
+        old = state.load("acme")
+        state.WATCHING["acme"] = None
+        state.set_status("acme", "ABC-1", "Done")
+        self.assertFalse(state.unchanged(state.load("acme"), old))
+        self.assertIn("acme", state.AGAIN)
 
 
 if __name__ == "__main__":

@@ -1680,12 +1680,56 @@ def act_direct(project, ticket, status=None, comment=None, assignee=None, label=
     except (OSError, ValueError, KeyError) as error:
         job.update(status="failed", error="could not read the settings: %s" % error, finished=now())
     log(project, now(), ticket, "%s (%s)" % (text[:120], job["status"]))
-    if job["status"] == "done":
+    if job["status"] == "done" and not (status and not comment and not assignee and not label
+                                        and set_status(project, ticket, status)):
         try:
             check_now(project, ticket, changed=True)
         except ValueError:
             pass
     return acts(project)
+
+
+CLOSING = re.compile(r"\b(done|completed?|closed|resolved|released|cancell?ed|duplicate)\b", re.I)
+UNCLOSED = ("stage", "move", "last", "next", "waiting_on", "waiting_since", "reason", "answered", "answered_at", "linear_status")
+
+
+def set_status(project, ticket, status):
+    """A status the board just set in the tracker, written into the saved card at once, so the card moves without a
+    check: closing it moves it to Done recently, and setting back the status it was closed from (Undo) puts back the
+    card as it was. True when the card is settled so; False when only a check can say where it goes now.
+    The save is stamped (`edited`), so a check that read the tracker before the change does not save over it."""
+    state = load(project)
+    card = (state.get("tickets") or {}).get(ticket)
+    if not card:
+        return False
+    import watch
+    was = card.get("closed_here")
+    if CLOSING.match(status) and card.get("move") != "done":
+        stage = card.get("stage")
+        card["closed_here"] = dict({key: card[key] for key in UNCLOSED if key in card},
+                                   mismatches=[one for one in state["mismatches"] if one.get("ticket") == ticket])
+        for key in UNCLOSED:
+            card.pop(key, None)
+        # A closed ticket keeps showing how far its work got, as a check shows it.
+        card.update(linear_status=status, move="done", stage=stage if stage in watch.LANDED else "done",
+                    last="%s: moved on the board" % status, next="")
+        state["mismatches"] = [one for one in state["mismatches"] if one.get("ticket") != ticket]
+    elif was and card.get("move") == "done" and status == was.get("linear_status"):
+        state["mismatches"] += was.pop("mismatches", [])
+        for key in UNCLOSED:
+            card.pop(key, None)
+        card.update(was)
+        card.pop("closed_here", None)
+    else:
+        return False
+    card["changed_at"] = now()
+    state["edited"] = now()
+    write(project, state)
+    log(project, now(), ticket, "status set to %s on the board" % status)
+    with WATCH_LOCK:
+        if project in WATCHING:
+            AGAIN.add(project)     # the running check read the tracker before this, so it will not save: one more runs
+    return True
 
 
 def close_act(project, ticket):
@@ -2189,7 +2233,7 @@ def auto_check(project, dry_run=False, ticket=None, agent=False):
     if not by_agent:
         if dry_run:
             result["would"] = "nothing: the rules see no change" if watch.same(run, old) else "save what the rules found"
-        elif not watch.same(run, old) and load(project).get("at") == old.get("at"):
+        elif not watch.same(run, old) and unchanged(load(project), old):
             save(project, run)
             result["saved"] = True
         if ticket and not dry_run:
@@ -2231,6 +2275,11 @@ def claim_check(project, ticket=None):
             return False
         WATCHING[project] = ticket
     return True
+
+
+def unchanged(now_saved, old):
+    """Nothing saved since `old` was read: no check, and no change made on the board (`set_status`)."""
+    return (now_saved.get("at"), now_saved.get("edited")) == (old.get("at"), old.get("edited"))
 
 
 def run_check(project, ticket=None, agent=False):
