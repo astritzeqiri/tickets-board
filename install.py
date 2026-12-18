@@ -5,6 +5,7 @@
   ./install.py --agent codex       only for the agents named (repeatable)
   ./install.py --skills-dir PATH   also into any other folder an agent reads skills from
   ./install.py --uninstall         remove what this installed; settings and saved runs are kept
+  ./install.py --refresh           write again only the skills already installed from here (after an update)
 
 It writes four skills (tickets, tickets-setup, ticket-check, ticket-take-action) into each agent's skills folder, links the
 `tickets` command into ~/.local/bin, and creates the settings folder with a starter
@@ -70,6 +71,35 @@ def install_skills(root, force):
     return done
 
 
+def installed_here(root):
+    """True when this folder holds a skill this clone installed."""
+    for name in SKILLS:
+        try:
+            with open(os.path.join(root, name, "SKILL.md"), encoding="utf-8") as handle:
+                if STAMP in handle.read():
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def remembered_dirs(add=()):
+    """The other skills folders named with --skills-dir, kept in the settings folder so --refresh finds them again."""
+    path = os.path.join(paths.HOME, "install.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            known = json.load(handle).get("skills_dirs") or []
+    except (OSError, ValueError, AttributeError):
+        known = []
+    wanted = list(dict.fromkeys(known + list(add)))
+    if wanted != known:
+        os.makedirs(paths.HOME, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"skills_dirs": wanted}, handle, indent=1)
+            handle.write("\n")
+    return wanted
+
+
 def remove_skills(root):
     for name in SKILLS:
         folder = os.path.join(root, name)
@@ -119,11 +149,21 @@ def main():
     parser.add_argument("--skills-dir", action="append", default=[], help="another skills folder to install into")
     parser.add_argument("--force", action="store_true", help="replace a tickets skill this installer did not write")
     parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--refresh", action="store_true", help="write again the skills already installed from this folder")
     args = parser.parse_args()
+
+    if args.refresh:
+        folders = [os.path.expanduser(where) for where, _ in AGENTS.values()] + remembered_dirs()
+        for root in dict.fromkeys(folders):
+            if installed_here(root):
+                print("skills    %s  (%s)" % (root, ", ".join(install_skills(root, False))))
+        return 0
 
     names = args.agent or [name for name, (_, sign) in AGENTS.items() if os.path.isdir(os.path.expanduser(sign))]
     roots = [(name, os.path.expanduser(AGENTS[name][0])) for name in names]
     roots += [("custom", os.path.expanduser(path)) for path in args.skills_dir]
+    if args.skills_dir and not args.uninstall:
+        remembered_dirs([os.path.expanduser(path) for path in args.skills_dir])
 
     if args.uninstall:
         for _, root in roots:

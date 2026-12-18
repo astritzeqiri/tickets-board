@@ -36,6 +36,8 @@
   The single-letter keys can be turned off in that list; the choice is kept in the browser.
 - The switch in the bottom right corner picks a light or dark theme, or follows the system's
   (the default). The choice is kept in the browser.
+- The bottom left corner shows the version. When a new release is out it says so, with
+  **Update**; see [Versions and updates](updates.md).
 - **Hide** puts a mismatch away on later runs too; **Hide all** in the mismatches list does
   every one. **Snooze**, under the three dots beside a ticket's chevron, takes a ticket off the board for
   a day, a week, or until a date you pick. Each acts at once and offers **Undo** for a few seconds; a snoozed ticket can also be
@@ -126,8 +128,10 @@ quits. A ticket icon in the menu bar shows how it is doing:
 | Orange | An agent refresh is running |
 | Red | The board does not answer |
 
-The icon's menu opens the board, restarts it, or starts it when it is down. "Hide this
-icon" removes the icon until the next login; the board keeps running.
+The icon's menu opens the board, restarts it, or starts it when it is down, and shows the
+version. When a new release is out, the icon gets a small arrow and the menu offers **Update
+to vX.Y.Z…**, which asks first. "Hide this icon" removes the icon until the next login; the
+board keeps running.
 
 The icon also sends a macOS notification when a refresh puts a ticket back with you: it was
 waiting on someone else and now the move is yours, or a new ticket of yours needs you. A

@@ -23,7 +23,9 @@ Do not improvise an install from the README.
   (`tickets/act.py`, `tickets/pulls.py`, `skills/ticket-take-action`): it changes the one ticket
   a person names and the pull requests the board linked to that ticket, only in the ways they
   ask and only after they confirm, and never a repository (no push, commit or branch). Keep it
-  that narrow.
+  that narrow. Updating (`tickets/update.py`) moves only this board's own clone to a release,
+  and refuses whenever that could lose a change.
+- The version is in `tickets/version.py`; only `dev/release.py` changes it.
 - Run the tests after a change to how comments are read: `python3 -m unittest discover tests`.
   A new rule for reading comments gets a test there, with made-up names.
 - Try changes against a scratch copy, never the person's real data:

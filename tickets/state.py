@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import paths  # noqa: E402
 import chats as chat_finder  # noqa: E402
+from version import VERSION as RUNNING_VERSION  # noqa: E402  the version this board runs; the one on disk can be newer
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PORT = int(os.environ.get("TICKETS_BOARD_PORT", "4777"))
@@ -652,6 +653,8 @@ def settings(project):
         },
         "project": project_settings(project, known) if project else None,
         "watch": {"on": bool(config.get("watch")), "every_minutes": int(config.get("watch_minutes") or 2)},
+        "updates": "off" if config.get("updates") == "off" else "notify",
+        "version": RUNNING_VERSION,
         "trackers": [{"id": key, "label": label} for key, label in TRACKERS.items()],
         "projects": [{"name": name, "root": one.get("root"), "ticket_prefixes": one.get("ticket_prefixes") or [], "tracker": tracker(one), "jira_site": (one.get("jira") or {}).get("site") or "", "own": project_overrides(name),
                       "azure_devops": ["%s/%s" % (entry.get("project"), entry.get("repository")) for entry in one.get("azure_devops") or []],
@@ -737,6 +740,11 @@ def save_settings(body):
     for key in ("model", "effort", "timeout_minutes", "watch", "watch_minutes"):
         if key in body:
             given[key] = checked(key, body[key])
+    if "updates" in body:
+        import update
+        if body["updates"] not in update.MODES:
+            raise ValueError("updates is one of: %s" % ", ".join(update.MODES))
+        given["updates"] = body["updates"]
     if "new_chat" in body:
         wanted = body["new_chat"]
         ids = [one["id"] for one in STARTERS]
@@ -1455,6 +1463,29 @@ def stop_job(job, why):
         os.killpg(job["pid"], 15)
     except (OSError, KeyError):
         pass
+
+
+UPDATING = {}           # the update started from the board: running, then its answer, until the board restarts on the new code
+
+
+def start_update(to=None):
+    """Install a release in the background, so the page is not left waiting on git and a menu bar rebuild."""
+    import update
+    if to is not None and not update.parse(to if isinstance(to, str) else ""):
+        raise ValueError("a release is named vX.Y.Z")
+    if not idle():
+        raise ValueError("something is running on the board; update once it has finished")
+    UPDATING.clear()
+    UPDATING.update({"status": "running", "started": now()})
+
+    def run():
+        try:
+            answer = update.apply(to)
+        except Exception as error:
+            answer = {"error": str(error)}
+        UPDATING.update(answer, status="failed" if answer.get("error") else "done", finished=now())
+    threading.Thread(target=run, daemon=True).start()
+    return dict(UPDATING)
 
 
 def start_refresh(project):
@@ -2312,6 +2343,13 @@ CODE_SEEN = [STARTED_WITH, 0.0]  # the newest print on disk, and when it was fir
 CODE_SETTLES = 15                # seconds an update has to stay as it is before the board starts again on it
 
 
+def idle():
+    """True when nothing runs that new code would cut off: no automatic check, refresh, Take action or question."""
+    with WATCH_LOCK:
+        return not WATCHING and UPDATING.get("status") != "running" and not any(job.get("status") == "running"
+                                        for job in list(JOBS.values()) + list(ASKS.values()) + list(ACTS.values()))
+
+
 def restart_on_new_code():
     """Start the board again when its code was updated, so a fix is not left waiting behind a running board.
     Waits for the update to settle and to compile, and never cuts off a check or a refresh."""
@@ -2324,9 +2362,9 @@ def restart_on_new_code():
         return
     if time.time() - CODE_SEEN[1] < CODE_SETTLES:
         return
+    if not idle():
+        return
     with WATCH_LOCK:
-        if WATCHING or any(job["status"] == "running" for job in list(JOBS.values()) + list(ASKS.values())):
-            return
         if not code_reads():
             CODE_SEEN[1] = time.time()      # look again once it has settled anew
             return
@@ -2341,6 +2379,11 @@ def watch_loop():
     while True:
         try:
             restart_on_new_code()
+        except Exception:
+            pass
+        try:
+            import update
+            update.tick()
         except Exception:
             pass
         try:
@@ -2492,7 +2535,7 @@ def disconnect(source, site=None, project=None):
 
 
 class Board(BaseHTTPRequestHandler):
-    server_version = "TicketsBoard/1"
+    server_version = "TicketsBoard/" + RUNNING_VERSION
     hosts = ("localhost:%d" % PORT, "127.0.0.1:%d" % PORT)
 
     def log_message(self, *args):
@@ -2527,7 +2570,13 @@ class Board(BaseHTTPRequestHandler):
             if url.path == "/api/ping":
                 with JOBS_LOCK:
                     refreshing = sorted(name for name, job in JOBS.items() if job["status"] == "running")
-                return self.send(200, {"tickets_board": True, "refreshing": refreshing, "notices": latest_notices()})
+                import update
+                return self.send(200, {"tickets_board": True, "refreshing": refreshing, "busy": not idle(),
+                                       "version": RUNNING_VERSION, "update": dict(update.notice(), run=dict(UPDATING) or None),
+                                       "notices": latest_notices()})
+            if url.path == "/api/update":
+                import update
+                return self.send(200, dict(update.status(force=bool(query.get("check"))), running=RUNNING_VERSION, run=dict(UPDATING) or None))
             if url.path == "/api/projects":
                 return self.send(200, projects())
             if url.path == "/api/overview":
@@ -2601,7 +2650,7 @@ class Board(BaseHTTPRequestHandler):
             return self.send(403, {"error": "forbidden"})
         path = urlparse(self.path).path
         if path not in ("/api/decide", "/api/refresh", "/api/refresh/cancel", "/api/settings", "/api/project", "/api/project/order",
-                        "/api/project/delete", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act", "/api/ask"):
+                        "/api/project/delete", "/api/connect", "/api/disconnect", "/api/watch/run", "/api/act", "/api/ask", "/api/update"):
             return self.send(404, {"error": "not found"})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self.send(415, {"error": "send JSON"})
@@ -2638,6 +2687,8 @@ class Board(BaseHTTPRequestHandler):
                     return self.send(502, {"error": "Could not connect: %s" % error})
             if path == "/api/refresh":
                 return self.send(200, start_refresh(body.get("project")))
+            if path == "/api/update":
+                return self.send(200, start_update(body.get("to") if isinstance(body, dict) else None))
             if path == "/api/act":
                 if not isinstance(body, dict):
                     raise ValueError("send an object")

@@ -1,7 +1,9 @@
 // The menu bar icon for the ticket board: a green dot while the board answers, orange while
 // a refresh runs, red when it does not answer. It also shows the board's notices as macOS
-// notifications: a ticket that was waiting on someone else and is back with you. Built as a
-// small app (macOS shows notifications only for an app) and started by `tickets autostart on`.
+// notifications: a ticket that was waiting on someone else and is back with you. It says which
+// version runs, and when a new release is out it says so once and offers to install it; it is
+// installed only when asked. Built as a small app (macOS shows notifications only for an app)
+// and started by `tickets autostart on`.
 //
 //   TicketsBoardMenu <address to ask> <address to open> <python> <tickets command> <launchd job>
 import Cocoa
@@ -17,6 +19,10 @@ final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
     private var up: Bool? = nil
     private var refreshing: [String] = []
     private var seen: Int? = nil  // the last notice shown; nil until the first answer, so old ones are not shown again
+    private var version: String? = nil          // the version the board runs
+    private var latest: String? = nil           // a newer release, when there is one
+    private var releasePage: String? = nil      // its page on GitHub
+    private var installing = false              // an update the board is installing now
     private var center: UNUserNotificationCenter? = nil
     private let session: URLSession = {
         let settings = URLSessionConfiguration.ephemeral
@@ -50,21 +56,68 @@ final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
             var answers = false
             var busy: [String] = []
             var notices: [[String: Any]] = []
+            var update: [String: Any] = [:]
             if let data = data, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 answers = body["tickets_board"] as? Bool == true
                 busy = body["refreshing"] as? [String] ?? []
                 notices = body["notices"] as? [[String: Any]] ?? []
+                update = body["update"] as? [String: Any] ?? [:]
             }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if answers { self.tell(notices) }
-                if self.up != answers || self.refreshing != busy {
+                let changed = answers && self.follow(update)
+                if self.up != answers || self.refreshing != busy || changed {
                     self.up = answers
                     self.refreshing = busy
                     self.draw()
                 }
             }
         }.resume()
+    }
+
+    /// What the board says about versions: the one it runs, a newer release, and an update it is installing.
+    /// Says once when a release is out, when the board runs a new version, and when an update failed.
+    /// Returns true when the menu has to be drawn again.
+    private func follow(_ update: [String: Any]) -> Bool {
+        let now = update["version"] as? String
+        let newest = update["latest"] as? String
+        let run = update["run"] as? [String: Any]
+        let busy = run?["status"] as? String == "running"
+        if let was = version, let now = now, was != now {
+            say("Ticket board updated", "It now runs \(now).", open)
+        }
+        if let newest = newest, UserDefaults.standard.string(forKey: "announced") != newest {
+            UserDefaults.standard.set(newest, forKey: "announced")
+            say("Ticket board \(newest) is out", "You have \(now ?? "an older version"). Install it from the menu bar icon or the board.",
+                open + "/settings#updates")
+        }
+        if run?["status"] as? String == "failed", let ended = run?["finished"] as? String, ended != UserDefaults.standard.string(forKey: "failureShown") {
+            UserDefaults.standard.set(ended, forKey: "failureShown")  // kept, so a restarted icon does not say it again
+            explain("Ticket board was not updated", run?["error"] as? String ?? "The update did not finish.")
+        }
+        let changed = version != now || latest != newest || installing != busy
+        version = now
+        latest = newest
+        releasePage = update["url"] as? String
+        installing = busy
+        return changed
+    }
+
+    private func say(_ title: String, _ text: String, _ address: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = text
+        content.userInfo = ["url": address]
+        center?.add(UNNotificationRequest(identifier: "update-\(title)", content: content, trigger: nil))
+    }
+
+    private func explain(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     /// Show the notices numbered past the last one shown. The first answer only notes where the list stands.
@@ -109,10 +162,14 @@ final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
             image?.isTemplate = true
             button.image = image
             button.imagePosition = .imageLeading
-            button.attributedTitle = NSAttributedString(string: " ●", attributes: [
+            let title = NSMutableAttributedString(string: " ●", attributes: [
                 .foregroundColor: color, .font: NSFont.systemFont(ofSize: 9), .baselineOffset: 1,
             ])
-            button.toolTip = "Ticket board: " + state
+            if running && latest != nil {  // a release to install: a small arrow beside the dot
+                title.append(NSAttributedString(string: "↑", attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .semibold), .baselineOffset: 1]))
+            }
+            button.attributedTitle = title
+            button.toolTip = "Ticket board: " + state + (running && latest != nil ? ". \(latest!) is out" : "")
             button.setAccessibilityLabel("Ticket board: " + state)
         }
         let menu = NSMenu()
@@ -123,6 +180,21 @@ final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
         let place = NSMenuItem(title: open.replacingOccurrences(of: "http://", with: ""), action: nil, keyEquivalent: "")
         place.isEnabled = false
         menu.addItem(place)
+        if running, let version = version {
+            let shown = NSMenuItem(title: "Version " + version, action: nil, keyEquivalent: "")
+            shown.isEnabled = false
+            menu.addItem(shown)
+        }
+        if running && installing {
+            menu.addItem(.separator())
+            let busy = NSMenuItem(title: "Installing \(latest ?? "the update")…", action: nil, keyEquivalent: "")
+            busy.isEnabled = false
+            menu.addItem(busy)
+        } else if running, let newest = latest {
+            menu.addItem(.separator())
+            menu.addItem(entry("Update to \(newest)…", #selector(installUpdate), "u"))
+            if releasePage != nil { menu.addItem(entry("What is new in \(newest)", #selector(openRelease), "")) }
+        }
         menu.addItem(.separator())
         if running {
             menu.addItem(entry("Open the board", #selector(openBoard), "o"))
@@ -139,6 +211,38 @@ final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
         let one = NSMenuItem(title: title, action: action, keyEquivalent: key)
         one.target = self
         return one
+    }
+
+    @objc private func openRelease() {
+        if let page = releasePage, let url = URL(string: page) { NSWorkspace.shared.open(url) }
+    }
+
+    /// Ask first, then have the board install the release, as its own Update button does: the board waits for
+    /// nothing to run, refuses what could lose a change, and starts again on the new code.
+    @objc private func installUpdate() {
+        guard let newest = latest, let url = URL(string: ask + "/api/update") else { return }
+        let alert = NSAlert()
+        alert.messageText = "Install Ticket board \(newest)?"
+        alert.informativeText = "You have \(version ?? "an older version"). The board starts again on the new version in a moment; nothing that runs is cut off."
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(ask, forHTTPHeaderField: "Origin")  // the board takes a change only from its own address
+        request.httpBody = "{}".data(using: .utf8)
+        session.dataTask(with: request) { [weak self] data, _, failure in
+            var problem: String? = failure.map { _ in "The board did not answer." }
+            if let data = data, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                problem = body["error"] as? String
+            }
+            DispatchQueue.main.async {
+                if let problem = problem { self?.explain("Ticket board was not updated", problem) }
+                self?.check()
+            }
+        }.resume()
     }
 
     @objc private func openBoard() {

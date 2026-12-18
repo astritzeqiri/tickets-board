@@ -65,6 +65,7 @@ the tickets skill"). The first run asks about the project, refreshes, and opens 
 | `tickets autostart on` | macOS: start the board at login, with a menu bar icon |
 | `tickets watch on` / `off` | The automatic refresh |
 | `tickets connect` | Say what is connected, or sign in to a source |
+| `tickets update` | Install the newest release; `--check` only says whether there is one |
 | `/ticket-check ABC-1` | In an agent session: recheck one ticket |
 | `/ticket-take-action ABC-1 mark it done` | In an agent session: change one ticket |
 
@@ -75,18 +76,17 @@ the tickets skill"). The first run asks about the project, refreshes, and opens 
 - [The refresh](docs/refresh.md): the automatic refresh, the agent refresh and `board.json`
 - [Take action and Ask](docs/take-action.md): changing a ticket, and asking about one
 - [Where things are kept](docs/files.md): settings, the projects file, the code layout
+- [Versions and updates](docs/updates.md): updating from the GitHub releases, and making one
 - [How it works](docs/how-it-works.md) and [the rules](docs/rules.md)
 - [Claude desktop app extras](integrations/claude/README.md): titles that follow the ticket's stage
 
 ## Updating and removing
 
-```bash
-git -C ~/tickets-board pull && ~/tickets-board/install.py
-```
-
-The board picks up a new page on reload and restarts itself on updated code within about half
-a minute, never during a refresh. With autostart on, `tickets autostart on` rebuilds the menu
-bar icon when it changed.
+The board's bottom left corner and the menu bar icon show the version and say when a new release
+is out. Nothing updates by itself: **Update** there, or `tickets update`, installs it:
+it moves this folder to the release with git, writes the skills again, rebuilds the menu bar
+icon and starts the board on the new code, never during a refresh. It never discards a change
+of yours. See [Versions and updates](docs/updates.md).
 
 ```bash
 ~/tickets-board/install.py --uninstall

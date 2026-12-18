@@ -19,6 +19,9 @@
   tickets disconnect linear|azure|github|jira|slack|wispr --project NAME   forget it: back to the shared one
   tickets autostart on|off|status             macOS: start the board at login, with a menu bar icon
   tickets doctor                              check what this machine has and lacks
+  tickets version                             the version installed here
+  tickets update [--check]                    install the newest release from GitHub (--check only says whether there is one)
+  tickets update --to vX.Y.Z                  install that release, an older one too
 """
 import json
 import os
@@ -28,6 +31,16 @@ import sys
 
 CODE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "tickets")
 sys.path.insert(0, CODE)
+
+
+def update_line():
+    """The doctor's version row. GitHub is asked at most once a day, and never with updates off."""
+    import update
+    found = update.status()
+    line = found["version"] + ("" if found["describe"] in (None, "v" + found["version"]) else " (%s)" % found["describe"])
+    if found["available"]:
+        line += ", %s is out: tickets update" % found["latest"]
+    return line + ("" if found["mode"] == "notify" else ", updates %s" % found["mode"])
 
 
 def doctor():
@@ -43,6 +56,7 @@ def doctor():
         pass
     # True is fine, False is broken, None is a step still to do: only a broken row fails the command.
     rows = [
+        ("version", update_line(), True),
         ("python", sys.version.split()[0], sys.version_info >= (3, 8)),
         ("git", shutil.which("git") or "missing", bool(shutil.which("git"))),
         ("gh (GitHub pull requests, optional)", shutil.which("gh") or "not installed", True),
@@ -63,6 +77,66 @@ def doctor():
     return 1 if any(fine is False for _, _, fine in rows) else 0
 
 
+def version():
+    import update
+    described = update.describe()
+    installed = update.version_on_disk()
+    print(installed + ("" if described in (None, "v" + installed) else "  (%s)" % described))
+    return 0
+
+
+def update_command(rest):
+    import update
+    if "--check" in rest:
+        found = update.status(force=True)
+        if found["error"]:
+            print("Could not ask GitHub: %s" % found["error"])
+            return 1
+        if not found["available"]:
+            print("%s is the newest release." % found["version"] if found["latest"] == "v" + found["version"]
+                  else "%s is installed; the newest release is %s." % (found["version"], found["latest"]))
+            return 0
+        print("%s is out (installed: %s). %s" % (found["latest"], found["version"], found["url"] or ""))
+        for reason in found.get("blocked") or []:
+            print("  It cannot be installed here because %s." % reason)
+        if not found.get("blocked"):
+            print("Install it with: tickets update")
+        return 0
+    target = None
+    if "--to" in rest:
+        at = rest.index("--to")
+        if at + 1 >= len(rest):
+            sys.stderr.write("tickets update --to needs a release, such as v0.2.0\n")
+            return 2
+        target = rest[at + 1]
+    import state
+    if state.running():
+        try:
+            import urllib.request
+            with urllib.request.urlopen(state.URL + "/api/ping", timeout=2) as response:
+                busy = json.load(response).get("busy")
+        except Exception:
+            busy = False
+        if busy:
+            print("Something is running on the board (a refresh, a check, Take action or a question). Update once it has finished.")
+            return 1
+    answer = update.apply(target)
+    if answer.get("error"):
+        print("Not updated: %s" % answer["error"].replace("not updated, because ", ""))
+        return 1
+    if not answer["updated"]:
+        print("Already on %s." % answer["tag"])
+        return 0
+    print("Updated from %s to %s." % (answer["from"], answer["to"]))
+    for line in (answer.get("skills") or "").splitlines():
+        print("  " + line)
+    if answer.get("menu_bar_icon"):
+        print("  menu bar icon: %s" % answer["menu_bar_icon"])
+    if state.running():
+        print("The board starts again on the new code by itself within half a minute.")
+    return 0
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help", "help"):
@@ -71,6 +145,10 @@ def main():
     name, rest = args[0], args[1:]
     if name == "doctor":
         return doctor()
+    if name in ("version", "--version"):
+        return version()
+    if name == "update":
+        return update_command(rest)
     if name == "gather":
         script = [os.path.join(CODE, "gather.py")] + rest
     elif name == "state":

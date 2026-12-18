@@ -887,6 +887,17 @@ td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-ali
 .error.banner { display: flex; align-items: baseline; gap: 12px; }
 .error.banner button { color: var(--danger); border-color: transparent; flex: none; }
 .error.banner button:hover { border-color: currentColor; }
+/* The version, in the bottom left corner of every page, across from the theme switch. Quiet until there is
+   something to do: a new release to install, an update running, a reload after one, or an update that failed. */
+.version { position: fixed; left: 14px; bottom: 14px; z-index: 9; display: flex; align-items: center; gap: 8px; max-width: min(34em, calc(100vw - 140px));
+  padding: 4px 6px 4px 10px; min-height: 24px; font-size: 12px; color: var(--dim); background: var(--card); border: 1px solid var(--line); border-radius: 9px; opacity: .55; transition: opacity .15s; }
+.version:hover, .version:focus-within { opacity: 1; }
+.version.quiet { padding-right: 10px; }
+.version.news { opacity: 1; color: var(--text); background: var(--accent-bg); border-color: transparent; }
+.version.failed { opacity: 1; color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+.version button { font-size: 12px; padding: 2px 9px; }
+.version a { white-space: nowrap; }
+@media print { .version { display: none; } }
 .set .rowerror { grid-column: 2; color: var(--danger); font-size: 13px; }
 @media (max-width: 640px) { .set .rowerror { grid-column: 1; } }
 /* The theme switch in the bottom right corner: light, the system's, dark. */
@@ -1190,6 +1201,118 @@ window.addEventListener("beforeunload", (event) => { if (Unsaved.text) { event.p
 // An error across the top of the page, until it is closed or the next action succeeds.
 const ErrorBanner = ({ error, onClose }) => (error ? html`<div class="error banner" role="alert"><span class="grow">${error}</span>
   ${onClose && html`<button class="small" onClick=${onClose}>Close</button>`}</div>` : null);
+// Updates. The board asks GitHub at most once a day; the page asks the board. `Updates.page` is the version this page
+// was loaded with: once the board runs another one, the page says so and offers a reload, since the page is part of the code.
+const Updates = { page: null };
+const checkedAgo = (seconds) => (seconds ? since(new Date(seconds * 1000).toISOString(), new Date().toISOString()) : "never");
+function useUpdate(ms) {
+  const [info, setInfo] = useState(null);
+  const load = useCallback((check) => api("/api/update" + (check ? "?check=1" : "")).then((next) => {
+    if (Updates.page === null) Updates.page = next.running;
+    setInfo(next);
+    return next;
+  }), []);
+  useVisibleInterval(useCallback(() => { load().catch(() => {}); }, [load]), ms);
+  return [info, load, setInfo];
+}
+// Install a release after the person says yes. The board installs it in the background and starts again on it.
+async function installUpdate(tag) {
+  if (!window.confirm("Install Ticket board " + tag + "? The board starts again on it in a moment; nothing that runs is cut off.")) return false;
+  await api("/api/update", {});
+  return true;
+}
+const SEEN_FAILURE = "tickets-board:update-failure";
+function VersionCorner() {
+  const [info, load, setInfo] = useUpdate(30 * 60000);
+  const [problem, setProblem] = useState("");
+  const run = info && info.run;
+  const running = run && run.status === "running";
+  const restarting = run && run.status === "done" && run.updated;
+  // While an update runs, and until the board starts again on it, ask every few seconds.
+  useEffect(() => {
+    if (!running && !restarting) return;
+    const timer = setInterval(() => load().catch(() => {}), 4000);
+    return () => clearInterval(timer);
+  }, [running, restarting, load]);
+  if (!info) return null;
+  const install = async () => {
+    setProblem("");
+    try { if (await installUpdate(info.latest)) await load(); } catch (error) { setProblem(String(error.message || error)); }
+  };
+  let failed = problem || (run && run.status === "failed" && run.error) || "";
+  try { if (!problem && failed && localStorage.getItem(SEEN_FAILURE) === run.finished) failed = ""; } catch (error) { /* storage is off */ }
+  const closeFailure = () => {
+    setProblem("");
+    try { if (run && run.finished) localStorage.setItem(SEEN_FAILURE, run.finished); } catch (error) { /* storage is off */ }
+    setInfo({ ...info, run: null });
+  };
+  const named = info.version + (info.describe && info.describe !== "v" + info.version ? " (" + info.describe + ")" : "");
+  if (Updates.page && info.running !== Updates.page) {
+    return html`<div class="version news" role="status"><span>Now on v${info.running}. Reload for the new page.</span>
+      <button class="small primary" onClick=${() => location.reload()}>Reload</button></div>`;
+  }
+  if (running || restarting) {
+    return html`<div class="version news" role="status"><span>${running ? "Installing " + (info.latest || "the update") + "…" : "Installed v" + run.to + ". Starting again…"}</span></div>`;
+  }
+  if (failed) {
+    return html`<div class="version failed" role="alert"><span>Not updated: ${failed}</span>
+      <button class="small" onClick=${closeFailure}>Close</button></div>`;
+  }
+  if (info.available && info.mode !== "off") {
+    const blocked = info.blocked || [];
+    return html`<div class="version news" role="status">
+      <span title=${blocked.length ? "It cannot be installed here because " + blocked.join("; ") + "." : "You have " + named}>${info.latest} is out${blocked.length ? ", but cannot be installed here" : ""}</span>
+      ${info.url && html`<a href=${info.url} target="_blank" rel="noopener">What is new</a>`}
+      ${!blocked.length && html`<button class="small primary" onClick=${install}>Update</button>`}
+    </div>`;
+  }
+  return html`<a class="version quiet" href="/settings#updates" title=${"Ticket board " + named + (info.latest && !info.available ? ", the newest release" : "")}>v${info.version}</a>`;
+}
+function UpdateSettings({ mode, send, note }) {
+  const [info, load] = useUpdate(30 * 60000);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const check = async () => {
+    setChecking(true); setProblem("");
+    try { await load(true); } catch (error) { setProblem(String(error.message || error)); }
+    setChecking(false);
+  };
+  const install = async () => {
+    setProblem("");
+    try { if (await installUpdate(info.latest)) await load(); } catch (error) { setProblem(String(error.message || error)); }
+  };
+  const busy = info && info.run && info.run.status === "running";
+  // The version corner links here; the page draws this section only once the settings have loaded.
+  useEffect(() => { if (location.hash === "#updates") { const here = document.getElementById("updates"); if (here) here.scrollIntoView(); } }, []);
+  return html`<section id="updates">
+    <h2>Updates</h2>
+    <p class="lede">New versions are published as releases on GitHub. The board asks GitHub once a day and shows a new one in the bottom left corner and in the menu bar; it is installed only when you say so. An update moves this folder to the release with git, writes the skills again and starts the board on the new code. It never discards a change of yours, and waits while something runs.</p>
+    <div class="set">
+      <span class="name">Version</span>
+      <span>${info ? info.version : "…"}${info && info.describe && info.describe !== "v" + info.version ? html` <span class="dim">(${info.describe})</span>` : ""}</span>
+    </div>
+    <div class="set">
+      <span class="name">Newest</span>
+      <span>${!info ? "…" : info.latest ? html`${info.url ? html`<a href=${info.url} target="_blank" rel="noopener">${info.latest}</a>` : info.latest}${info.available ? "" : html` <span class="dim">· up to date</span>`}` : html`<span class="dim">not known yet</span>`}
+        ${info && html`<span class="dim"> · checked ${checkedAgo(info.checked_at)}${info.error ? ": " + info.error : ""}</span>`}</span>
+    </div>
+    <div class="set">
+      <span class="name"></span>
+      <span style=${{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+        <button class="small" disabled=${checking} onClick=${check}>${checking ? "Checking…" : "Check now"}</button>
+        ${info && info.available && !(info.blocked || []).length && html`<button class="small primary" disabled=${busy} onClick=${install}>${busy ? "Installing…" : "Update to " + info.latest}</button>`}
+      </span>
+      ${info && info.available && (info.blocked || []).length > 0 && html`<span class="hint">It cannot be installed here because ${info.blocked.join("; ")}.</span>`}
+      ${(problem || (info && info.run && info.run.status === "failed")) && html`<span class="rowerror">${problem || info.run.error}</span>`}
+    </div>
+    <div class="set">
+      <span class="name">New releases</span>
+      <${Switch} label="New releases" value=${mode} options=${[["notify", "Tell me"], ["off", "Don't check"]]}
+        onPick=${(value) => send({ updates: value }, value === "off" ? "Saved: the board no longer asks GitHub" : "Saved: the board says when a release is out", "updates")} />
+    </div>
+    ${note && html`<p class="dim" role="status">${note}</p>`}
+  </section>`;
+}
 // Runs `load` every `ms` while the page is in view, and once more when it comes back into view. A hidden tab asks nothing.
 function useVisibleInterval(load, ms) {
   useEffect(() => {
@@ -3083,10 +3206,7 @@ function GlobalSettings() {
     try { take(await api("/api/settings", body)); setNote({ [where]: done }); setTimeout(() => setNote({}), 2500); }
     catch (problem) { setError(String(problem.message || problem)); }
   };
-  // The project you came from, for a way back to it.
-  const last = (() => { try { return localStorage.getItem("tickets-board:last") || ""; } catch (problem) { return ""; } })();
-  const header = html`<header><${Brand} /><span class="dim">Settings for all projects</span>
-    <span class="grow"></span>${last && html`<a class="button" href=${projectPath(last)}><${Icon} name="chevron" cls="left" />Back to ${last}</a>`}</header>`;
+  const header = html`<header><${Brand} /><span class="dim">Settings for all projects</span></header>`;
   if (!data || !form) return html`${header}<main>${error ? html`<${ErrorBanner} error=${error} onClose=${() => setError("")} />` : html`<p class="dim">Loading…</p>`}</main>`;
   const run = data.refresh;
   const changed = form.model !== run.model || form.effort !== run.effort || Number(form.minutes) !== run.timeout_minutes
@@ -3162,6 +3282,8 @@ function GlobalSettings() {
           onInput=${(event) => setForm({ ...form, minutes: event.target.value })} /> minutes</span>
       </div>
     </section>
+
+    <${UpdateSettings} mode=${data.updates} send=${send} note=${note.updates} />
 
     <section>
       <h2>New session menu</h2>
@@ -4003,8 +4125,6 @@ function App() {
       .catch((problem) => setError(String(problem.message || problem)));
   }, []);
   useVisibleInterval(refresh, 30000);
-  // The project last opened, for the way back from Settings for all projects.
-  useEffect(() => { if (project) { try { localStorage.setItem("tickets-board:last", project); } catch (problem) { /* storage is off */ } } }, [project]);
   // Another tab or project leaves a settings page: unsaved changes ask first.
   const go = (key) => { if (key !== tab && leaveOk()) setTab(key); };
   // Switching project or tab is a new address, so Back goes to the one before; Back and Forward switch them in turn.
@@ -4298,7 +4418,7 @@ function App() {
 
 const PAGE = route().page;
 if (PAGE === "settings" && location.search) history.replaceState(null, "", "/settings");
-createRoot(document.getElementById("root")).render(PAGE === "project" ? html`<${App} />` : PAGE === "settings" ? html`<${GlobalSettings} />` : html`<${Home} />`);
+createRoot(document.getElementById("root")).render(html`<${React.Fragment}><${VersionCorner} />${PAGE === "project" ? html`<${App} />` : PAGE === "settings" ? html`<${GlobalSettings} />` : html`<${Home} />`}<//>`);
 </script>
 </body>
 </html>

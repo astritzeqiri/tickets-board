@@ -9,4 +9,6 @@ usage.jsonl
 board.json
 mcp.json
 projects.json
+install.json
+update.json
 !examples/*.json

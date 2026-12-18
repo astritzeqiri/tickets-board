@@ -4,7 +4,7 @@
 | --- | --- |
 | Code | this repository |
 | Settings and saved runs | `~/.config/tickets-board` (`projects.json`, `board.json`, `state-<project>.json`, `history-<project>.jsonl`, `asks-<project>.json`) |
-| Run files and agent refresh logs | `~/.cache/tickets-board` |
+| Run files, agent refresh logs, the last update check | `~/.cache/tickets-board` (`update.json`) |
 
 `TICKETS_HOME`, `TICKETS_CACHE`, `TICKET_PROJECTS_FILE` and `TICKETS_BOARD_PORT` move any
 of them. Nothing personal is stored in the repository, and its `.gitignore` refuses the
@@ -16,7 +16,9 @@ settings files in case one is copied in.
 `tickets-setup`, `ticket-check` and `ticket-take-action`) into each one's skills folder. It also
 links the `tickets` command into `~/.local/bin` and creates the settings folder
 `~/.config/tickets-board`. It changes no agent's own settings. `--agent codex` limits it to the
-agents you name, and `--skills-dir PATH` adds any other folder an agent reads skills from.
+agents you name, and `--skills-dir PATH` adds any other folder an agent reads skills from; such
+a folder is kept in `install.json` in the settings folder. `--refresh` writes again only the
+skills this folder installed before, wherever they are: an update runs it.
 
 ## The projects file
 
@@ -48,6 +50,9 @@ docs/rules.md        the rules the automatic refresh judges by, with no agent
 docs/                the guides the README links to
 tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
+tickets/update.py    the version check with GitHub, and moving this clone to a release
+tickets/version.py   the version, written by dev/release.py
+dev/release.py       makes a release: version, commit, tag, push, GitHub release
 integrations/claude/ optional Claude desktop app extras
 integrations/macos/  the menu bar icon (Swift, built by `tickets autostart on`)
 examples/            starting settings files

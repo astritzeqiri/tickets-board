@@ -157,6 +157,23 @@ def status(extra=None):
     return answer
 
 
+def refresh_menu():
+    """After an update: rebuild the menu bar icon if it is in use and its code changed, and start the new one.
+    Returns a note when it could not be rebuilt, else None."""
+    try:
+        with open(plist_path(MENU), "rb") as handle:
+            ours = plistlib.load(handle).get("ProgramArguments", [None])[0] == HELPER
+    except (OSError, ValueError, IndexError):
+        ours = False
+    if not ours or not loaded(MENU):   # no icon, or one another copy of the board runs (a scratch copy, say)
+        return None
+    built_at = os.path.getmtime(HELPER) if os.path.exists(HELPER) else None
+    note = build_helper()
+    if note is None and os.path.exists(HELPER) and os.path.getmtime(HELPER) != built_at:
+        subprocess.run(["launchctl", "kickstart", "-k", "%s/%s" % (domain(), MENU)], **QUIET)
+    return note
+
+
 def on():
     import state
     if state.running() and not loaded(BOARD):
