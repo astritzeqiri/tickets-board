@@ -2226,12 +2226,15 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   const asksYou = (id) => chatsOf(id).some((chat) => chat.state === "asking" || chat.state === "reply");
   const runs = (id) => chatsOf(id).some((chat) => chat.state === "running");
   // A ticket a session was live on in the last hours keeps its place when the session stops: the work may go on in that session.
-  // One that a session asked something stays in "Your move" for as long. Kept in this browser.
+  // One whose session asked something and then closed stays in "Your move" for as long. Kept in this browser.
   const liveNow = Object.fromEntries(Object.keys(tickets).filter((id) => tickets[id].move !== "done" && (asksYou(id) || runs(id)))
     .map((id) => [id, asksYou(id) ? "asks" : "runs"]));
   const kept = useKeptLive(project, state.now, liveNow);
   const keptOn = (id) => tickets[id].move !== "done" && !!kept[id];
-  const column = (id) => focus[id] || asksYou(id) || (keptOn(id) && kept[id].asked) ? "mine" : family(id).filter((one) => tickets[one].mine !== false)
+  // A kept question holds the ticket only while no session of its family is open: an open one that is idle or parked
+  // now says what it waits for itself, so the question was settled.
+  const keptAsks = (id) => keptOn(id) && kept[id].asked && !chatsOf(id).some((chat) => chat.state);
+  const column = (id) => focus[id] || asksYou(id) || keptAsks(id) ? "mine" : family(id).filter((one) => tickets[one].mine !== false)
     .map((one) => tickets[one].move).sort((a, b) => (RANK[a] ?? 9) - (RANK[b] ?? 9))[0] || tickets[id].move;
   const groups = Object.fromEntries(COLUMNS.map(([key]) => [key, tops.filter((id) => column(id) === key)]));
   // Each column leads with the tickets being worked on: a session that waits on you, then one at work, then one that was
@@ -3403,7 +3406,8 @@ function useKeptLive(project, now, live) {
     try { saved = JSON.parse(localStorage.getItem(key) || "null") || {}; } catch (problem) { /* storage is off: nothing kept */ }
     const at = Date.parse(now), kept = {};
     for (const [id, one] of Object.entries(saved)) if (one && at - Date.parse(one.at) < KEPT_HOURS * 3600000) kept[id] = one;
-    for (const [id, kind] of Object.entries(live)) kept[id] = { at: now, asked: kind === "asks" || !!(kept[id] && kept[id].asked) };
+    // A session at work again was answered, so it no longer holds a question of yours.
+    for (const [id, kind] of Object.entries(live)) kept[id] = { at: now, asked: kind === "asks" };
     try { localStorage.setItem(key, JSON.stringify(kept)); } catch (problem) { /* storage is off */ }
     return kept;
   }, [project, now, sign]);
