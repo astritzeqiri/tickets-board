@@ -1907,6 +1907,8 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     // The board's own stage only where it says more than the column does: not "Waiting" or "Not started".
     (sub || compact) && stage && !["waiting", "not_started"].includes(ticket.stage) && stage.toLowerCase() !== (ticket.linear_status || "").toLowerCase() ? stage : null,
     !(open && quick && !menusOff) && ticket.linear_status,
+    // Its labels in the tracker, such as Merged or On staging where a team marks the stage with one.
+    (ticket.labels || []).length > 0 && ticket.labels.join(", "),
     compact && ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
     compact && priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority",
     ticket.mine === false && !ticket.by_chat && !ticket.by_mention ? ticket.owner || "not yours" : null,
@@ -1969,7 +1971,17 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
   const [menuPoint, setMenuPoint] = useState(null);
   const menuTracker = React.useContext(Tracker);
   const asked = React.useContext(Asked);
+  // Opening the ticket and its pull requests comes first, with the mark of where each goes.
+  const openOut = (url) => () => window.open(url, "_blank", "noopener");
+  const trackerName = trackerMark === "jira" ? "Jira" : trackerMark === "linear" ? "Linear" : null;
+  const linkItems = [
+    ...(safe(ticket.url) ? [{ label: "Open in " + (trackerName || "the tracker"), mark: trackerMark, icon: "out",
+      title: "Open " + id + " in " + (trackerName || "its tracker") + ".", onPick: openOut(safe(ticket.url)) }] : []),
+    ...prLinks.filter((link) => safe(link.url)).map((link) => ({ label: prLinks.length === 1 ? "Open pull request" : "Open " + link.label,
+      mark: markOf(link.url), icon: "out", title: "Open " + link.label + ".", onPick: openOut(safe(link.url)) })),
+  ];
   const closedItems = moreUp ? [
+    ...linkItems,
     ...(openAsk ? [{ group: "", label: "Ask", icon: "ask", how: askRun ? askRun.count + (askRun.count === 1 ? " message" : " messages") : "",
       title: "Open the chat about " + id + ". The agent answers, and asks before it changes anything.", onPick: () => openAsk(id) }] : []),
     ...(onDirect ? [{ group: "", label: "Comment", mark: menuTracker.toLowerCase(), how: (COMMENTS.get(id) || "").trim() ? "draft" : "",
@@ -2195,7 +2207,7 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
     if (hay[id] === undefined) {
       const ticket = tickets[id], reason = reasonOf(ticket);
       hay[id] = [id, ticket.title, ticket.waiting_on, ticket.owner, ticket.repo, ticket.branch, reason && REASONS[reason][0], STAGES[ticket.stage],
-        ticket.linear_status, ticket.priority, ticket.next, ticket.by_mention && (ticket.asked_in === "slack" ? "Asked in Slack" : "Mentioned you")]
+        ticket.linear_status, (ticket.labels || []).join(" "), ticket.priority, ticket.next, ticket.by_mention && (ticket.asked_in === "slack" ? "Asked in Slack" : "Mentioned you")]
         .filter((part) => typeof part === "string").join(" ").toLowerCase();
     }
     return hay[id];
