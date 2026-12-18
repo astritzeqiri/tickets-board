@@ -241,7 +241,7 @@ def linear_key(project=None):
 
 ISSUE_FIELDS = """identifier title url priorityLabel createdAt updatedAt
  state { name type } cycle { id } parent { identifier }
- assignee { isMe displayName }"""
+ assignee { isMe displayName } labels(first: 20) { nodes { name } }"""
 NODE_FIELDS = """%(fields)s
    children(first: 25) { nodes { %(fields)s } }
    first: comments(first: 6) { nodes { createdAt body url user { isMe displayName } } }
@@ -339,7 +339,31 @@ def linear_issue(node, mine=True):
             "parent": (node.get("parent") or {}).get("identifier"), "cycle": bool(node.get("cycle")),
             "mine": mine, "owner": (node.get("assignee") or {}).get("displayName"),
             "comments": [comments[key] for key in sorted(key for key in comments if key)],
-            "blocked_by": blocked_by, "blocks": [one for one in blocks if one]}
+            "blocked_by": blocked_by, "blocks": [one for one in blocks if one],
+            "labels": label_names((node.get("labels") or {}).get("nodes"))}
+
+
+def label_names(labels):
+    """A ticket's label names, from Linear's nodes or its MCP server's list of names or objects."""
+    names = []
+    for one in labels or []:
+        name = one.get("name") if isinstance(one, dict) else one
+        if isinstance(name, str) and name.strip() and name.strip() not in names:
+            names.append(name.strip())
+    return names
+
+
+# A label that says how far the work got, for a team that keeps the status at In Review and marks the stage with a
+# label. Done means the work is in production.
+STAGE_LABELS = {"merged": "merged", "staging": "staging", "onstaging": "staging", "instaging": "staging",
+                "production": "production", "onproduction": "production", "inproduction": "production", "done": "production"}
+
+
+def label_stage(labels):
+    """The furthest stage a ticket's labels say its work reached, or None when no label says one."""
+    stages = [STAGE_LABELS.get(re.sub(r"[^a-z]", "", name.lower())) for name in labels or []]
+    stages = [one for one in stages if one]
+    return max(stages, key=LANDED.index) if stages else None
 
 
 def comment_link(issue_url, comment_id):
@@ -350,7 +374,7 @@ def comment_link(issue_url, comment_id):
 
 
 MCP_FIELDS = ["title", "url", "priority", "createdAt", "updatedAt", "status", "statusType", "assignee", "assigneeId",
-              "parentId", "cycleId"]
+              "parentId", "cycleId", "labels"]
 DETAIL_FOR = 6 * 3600       # what one ticket's comments and relations were, kept this long while it does not change
 STATUS_FOR = 30 * 60        # how long another ticket's open-or-closed answer is trusted
 
@@ -362,7 +386,8 @@ def mcp_issue(one, mine=True, parent=None):
             "created": one.get("createdAt"), "updated": one.get("updatedAt"),
             "state_name": one.get("status"), "state_type": one.get("statusType"),
             "parent": parent or one.get("parentId"), "cycle": bool(one.get("cycleId")),
-            "mine": mine, "owner": one.get("assignee"), "comments": [], "blocked_by": [], "blocks": []}
+            "mine": mine, "owner": one.get("assignee"), "comments": [], "blocked_by": [], "blocks": [],
+            "labels": label_names(one.get("labels"))}
 
 
 MCP_MENTION = re.compile(r"^(.*?) mentioned you(?::\s*(.*))?$", re.DOTALL)
@@ -1958,7 +1983,7 @@ def from_before(ticket_id, before):
             "state_name": before.get("linear_status"), "state_type": None, "parent": before.get("parent"),
             "cycle": False, "mine": before.get("mine") is not False, "owner": None, "comments": [],
             "blocked_by": [], "blocks": [], "known": False, "by_chat": bool(before.get("by_chat")),
-            "by_mention": bool(before.get("by_mention"))}
+            "by_mention": bool(before.get("by_mention")), "labels": list(before.get("labels") or [])}
 
 
 def main_row(rows):
@@ -2309,7 +2334,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
     open_children = [one for one in issue.get("children") or [] if not one["done"]]
     read = False         # the latest comment already decided the ticket, so nothing below says it again
     ticket = {"title": clean_title(issue["title"]), "url": issue["url"], "priority": issue["priority"],
-              "linear_status": issue["state_name"], "created": issue["created"]}
+              "linear_status": issue["state_name"], "created": issue["created"], "labels": issue.get("labels") or None}
     stage = move = None
     last = step = ""
     waiting_on = since = reason = None
@@ -2625,7 +2650,8 @@ def fingerprint(issue, rows, prs, prs_known):
                          sorted((one["id"], one["done"]) for one in issue["blocked_by"]), sorted(issue["blocks"])]
                         # Added later: left out when empty, so the tickets saved before it keep their prints.
                         + ([sorted((one["id"], one["done"]) for one in issue["children"])] if issue.get("children") else [])
-                        + ([["mention", issue["mention"]["at"]]] if issue.get("mention") else []))
+                        + ([["mention", issue["mention"]["at"]]] if issue.get("mention") else [])
+                        + ([["labels", sorted(issue["labels"])]] if issue.get("labels") else []))
         if issue.get("known", True) else None,
         "git": digest(sorted([row.get("repo"), row.get("stage"), row.get("branch"), row.get("last_commit"), row.get("pushed"),
                               bool(row.get("uncommitted_files")), row.get("merged"), bool(row.get("plan_file"))] for row in rows)),
@@ -2667,9 +2693,16 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
             add(ticket_id, "done-open-pr", "%s says %s, but PR %s is still open." % (said, status, pr["id"]))
         elif done and unmerged:
             add(ticket_id, "done-unmerged", "%s says %s, but %s in %s is not merged." % (said, status, unmerged[0].get("branch"), unmerged[0]["repo"]))
+        labelled = label_stage(issue.get("labels"))
         if known and not done and landed and not unmerged and not pr:
-            add(ticket_id, "merged-not-done", "The work is %s in %s, but %s still says %s."
-                % ({"merged": "merged", "staging": "on staging", "production": "on production"}[landed[0]["stage"]], landed[0]["repo"], said, status))
+            # A stage label that matches git says the same as a status would. One that does not is its own mismatch,
+            # under its own key, so dismissing the status one does not hide it.
+            gone = {"merged": "merged", "staging": "on staging", "production": "on production"}[landed[0]["stage"]]
+            if not labelled:
+                add(ticket_id, "merged-not-done", "The work is %s in %s, but %s still says %s." % (gone, landed[0]["repo"], said, status))
+            elif labelled != landed[0]["stage"]:
+                label = next(name for name in issue["labels"] if STAGE_LABELS.get(re.sub(r"[^a-z]", "", name.lower())) == labelled)
+                add(ticket_id, "label-stage", "The work is %s in %s, but its label in %s says %s." % (gone, landed[0]["repo"], said, label))
         if known and pr and issue["state_type"] in ("unstarted", "backlog", "triage"):
             add(ticket_id, "pr-not-started", "PR %s is open, but %s still says %s." % (pr["id"], said, status))
         if (known and issue["state_type"] == "started" and not rows and not prs
@@ -3066,6 +3099,8 @@ def told(ticket_id, one, before):
              "priority": issue["priority"], "parent": issue["parent"], "created": (issue["created"] or "")[:10], "updated": (issue["updated"] or "")[:16]}
     if before and before.get("title") and before["title"] != issue["title"]:
         entry["short_title"] = before["title"]
+    if issue.get("labels"):
+        entry["labels"] = issue["labels"]
     if not issue["mine"]:
         entry["mine"], entry["owner"] = False, issue["owner"] or "unassigned"
     if issue.get("by_chat"):
