@@ -1139,7 +1139,7 @@ function FlagLine({ flags, onDirect, run }) {
 }
 // Git shows the work merged or deployed and the ticket has no label that says so: one button adds the label for that
 // stage, one that already exists in the tracker (In Staging, say), and the refresh after it clears the mismatch.
-const LABEL_WORDS = { merged: "Merged", staging: "On staging", production: "Done" };
+const LABEL_WORDS = { merged: "Merged", staging: "On staging" };
 function LabelFix({ flag, onDirect, run }) {
   const [busy, setBusy] = useState(false);
   const tracker = React.useContext(Tracker);

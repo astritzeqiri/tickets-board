@@ -63,6 +63,18 @@ class CrossCheck(unittest.TestCase):
         self.assertNotIn("merged-not-done", found)
         self.assertEqual(found["label-stage"], "The work is on staging in acme-api, but its label in Linear says Merged.")
 
+    def test_production_has_no_label_to_add(self):
+        rows = {"ABC-1": [{"repo": "acme-api", "branch": "abc-1-thing", "stage": "production"}]}
+        for labels in (["Bug"], ["On Staging"]):
+            found = watch.cross_check({"ABC-1": issue(labels)}, rows, {}, {}, [])
+            self.assertTrue(found)
+            self.assertTrue(all("label" not in one for one in found), found)
+
+    def test_staging_still_offers_its_label(self):
+        rows = {"ABC-1": [{"repo": "acme-api", "branch": "abc-1-thing", "stage": "staging"}]}
+        found = watch.cross_check({"ABC-1": issue(["Merged"])}, rows, {}, {}, [])
+        self.assertEqual([one.get("label") for one in found], ["staging"])
+
 
 if __name__ == "__main__":
     unittest.main()

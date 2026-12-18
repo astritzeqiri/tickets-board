@@ -357,6 +357,8 @@ def label_names(labels):
 # label. Done means the work is in production.
 STAGE_LABELS = {"merged": "merged", "staging": "staging", "onstaging": "staging", "instaging": "staging",
                 "production": "production", "onproduction": "production", "inproduction": "production", "done": "production"}
+# The stages a team marks with a label the board can add. Production is marked by the Done status instead.
+ADDABLE_LABELS = ("merged", "staging")
 
 
 def label_stage(labels):
@@ -2741,14 +2743,16 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
             # A stage label that matches git says the same as a status would. One that does not is its own mismatch,
             # under its own key, so dismissing the status one does not hide it.
             gone = {"merged": "merged", "staging": "on staging", "production": "on production"}[landed[0]["stage"]]
+            # `label`: the stage git shows, for the board's button that adds that stage's label to the ticket. Only
+            # merged and staging have a label to add: production is the Done status, not a label.
+            button = {"label": landed[0]["stage"]} if landed[0]["stage"] in ADDABLE_LABELS else {}
             if not labelled:
-                # `label`: the stage git shows, for the board's button that adds that stage's label to the ticket.
                 add(ticket_id, "merged-not-done", "The work is %s in %s, but %s still says %s." % (gone, landed[0]["repo"], said, status),
-                    **({"label": landed[0]["stage"]} if issue.get("tracker", "Linear") == "Linear" else {}))
+                    **(button if issue.get("tracker", "Linear") == "Linear" else {}))
             elif labelled != landed[0]["stage"]:
                 label = next(name for name in issue["labels"] if STAGE_LABELS.get(re.sub(r"[^a-z]", "", name.lower())) == labelled)
                 add(ticket_id, "label-stage", "The work is %s in %s, but its label in %s says %s." % (gone, landed[0]["repo"], said, label),
-                    label=landed[0]["stage"])
+                    **button)
         if known and pr and issue["state_type"] in ("unstarted", "backlog", "triage"):
             add(ticket_id, "pr-not-started", "PR %s is open, but %s still says %s." % (pr["id"], said, status))
         if (known and issue["state_type"] == "started" and not rows and not prs
