@@ -27,3 +27,6 @@ Do not improvise an install from the README.
 - Try changes against a scratch copy, never the person's real data:
   `TICKETS_HOME=/tmp/th TICKETS_CACHE=/tmp/tc TICKETS_BOARD_PORT=4778 bin/tickets board`.
 - Do not restart a running board while an agent check is in progress; it kills the agent check.
+  A restart is rarely needed anyway: the board reads `tickets/board/index.html` on every page load,
+  so a change to the page shows on reload, and it restarts itself on changed Python code within
+  about half a minute, never during a refresh.

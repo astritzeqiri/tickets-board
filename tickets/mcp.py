@@ -136,11 +136,30 @@ def forget(name):
 
 # ---- answers ----
 
+def refusal_text(text):
+    """A refusal in words. Some servers refuse with a JSON error body: say its message and status, not the JSON."""
+    plain = " ".join(text.split())
+    try:
+        body = json.loads(plain)
+    except ValueError:
+        return plain[:200]
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        body = dict(body["error"], **{k: v for k, v in body.items() if k != "error"})
+    message = body.get("message") if isinstance(body, dict) else None
+    if not isinstance(message, str) or not message.strip():
+        return plain[:200]
+    message = message.strip()
+    status = body.get("status") or body.get("code")
+    if isinstance(status, int) or (isinstance(status, str) and status.isdigit()):
+        message = "%s (%s)" % (message.rstrip("."), status)
+    return message[:200]
+
+
 def unwrap(result):
     """The JSON inside a tool's answer. Servers wrap it in text written for an agent."""
     text = "\n".join(part.get("text") or "" for part in result.get("content") or [] if part.get("type") == "text")
     if result.get("isError"):
-        raise Failed("the server refused: %s" % " ".join(text.split())[:200])
+        raise Failed("the server refused: %s" % refusal_text(text))
     if isinstance(result.get("structuredContent"), (dict, list)):
         return result["structuredContent"]
     decoder = json.JSONDecoder()
