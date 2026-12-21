@@ -56,6 +56,17 @@ a:hover { text-decoration: underline; }
 select, button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
 button:hover, select:hover { border-color: var(--dim); }
 button.small { font-size: 12px; padding: 3px 8px; }
+/* Ask about the board: floating in the bottom right corner, above the theme switch. */
+/* Only its mark shows; the words slide out on hover or focus. */
+button.boardchat { position: fixed; right: 14px; bottom: 54px; z-index: 9; display: inline-flex; align-items: center; height: 40px; padding: 0 12px;
+  border-radius: 999px; font-size: 13.5px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
+button.boardchat .ico { width: 16px; height: 16px; }
+button.boardchat .label { display: inline-block; max-width: 0; margin-left: 0; overflow: hidden; opacity: 0; transition: max-width .2s ease, margin-left .2s ease, opacity .15s ease; }
+button.boardchat:hover .label, button.boardchat:focus-visible .label { max-width: 12em; margin-left: 7px; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { button.boardchat .label { transition: none; } }
+@media print { button.boardchat { display: none; } }
+/* Room under the board, so the floating button never covers the last card. */
+main:has(button.boardchat) { padding-bottom: 96px; }
 button.plain { border-color: transparent; color: var(--dim); }
 button.plain:hover { color: var(--text); border-color: var(--line); }
 .tabs { display: flex; background: var(--chip); border-radius: 8px; padding: 2px; }
@@ -1863,6 +1874,9 @@ function Prose({ text, urlOf }) {
 // The session about one ticket. The agent answers from what the board reads about it, and changes nothing. The
 // conversation is saved with the board's data, so it is here again the next time the ticket is asked about.
 const IDEAS = ["Where are we with this ticket?", "Who or what is it waiting on?", "What should I do next?"];
+// The chat about the whole board is the ticket chat under this id: it answers from the last refresh and changes nothing.
+const BOARD_CHAT = "*";
+const BOARD_IDEAS = ["What should I work on today?", "What am I waiting on, and from whom?", "What changed since yesterday?"];
 // A change that is hard to take back, such as merging or closing a pull request: its Do it button is red.
 const HARD_TO_UNDO = /\b(merge|merging|close|closing|abandon)/i;
 // What the agent asked to do, under its question: each change on a line, and Cancel and Do it. Once answered, a faint
@@ -1896,6 +1910,7 @@ function Decision({ one, open, busy, onYes, onNo }) {
   </div>`;
 }
 function AskWindow({ project, id, title, first, urlOf, onClose, onChanged }) {
+  const whole = id === BOARD_CHAT;
   const [talk, setTalk] = useState(first || null);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
@@ -1940,14 +1955,17 @@ function AskWindow({ project, id, title, first, urlOf, onClose, onChanged }) {
     try { setTalk(await api("/api/ask", { project, ticket: id, clear: true })); }
     catch (refused) { setProblem(String(refused.message || refused)); }
   };
-  return html`<${Dialog} cls="talk" label=${"Ask about " + id} onClose=${onClose}>
+  return html`<${Dialog} cls="talk" label=${whole ? "Ask about the board" : "Ask about " + id} onClose=${onClose}>
     <div class="head">
-      <span class="what"><b>Ask about ${urlOf && safe(urlOf(id)) ? html`<a href=${safe(urlOf(id))} target="_blank" rel="noreferrer">${id}</a>` : id}</b>${title}</span>
+      ${whole ? html`<span class="what"><b>Ask about the board</b>${title}</span>`
+        : html`<span class="what"><b>Ask about ${urlOf && safe(urlOf(id)) ? html`<a href=${safe(urlOf(id))} target="_blank" rel="noreferrer">${id}</a>` : id}</b>${title}</span>`}
       ${messages.length > 0 && html`<button class="small plain" disabled=${running} onClick=${clear} title="Forget this conversation and start a new one">Clear</button>`}
       <button class="small plain" onClick=${onClose}>Close</button>
     </div>
-    <div class="said" ref=${body} role="log" aria-live="polite" aria-label=${"The conversation about " + id}>
-      ${talk && !messages.length && html`<div class="empty">Ask anything about ${id}, or say what to do with it. The agent answers from what the board reads about it: the ticket and its comments, its pull requests, git and Slack. It can change the ticket and its pull requests, and asks first.
+    <div class="said" ref=${body} role="log" aria-live="polite" aria-label=${whole ? "The conversation about the board" : "The conversation about " + id}>
+      ${talk && !messages.length && whole && html`<div class="empty">Ask anything about the board: what needs you, what you wait on, what moved. The agent answers from the board's last refresh: every card, its mismatches and its history. It changes nothing; the chat in a ticket's details does that.
+        <div class="ideas">${BOARD_IDEAS.map((idea) => html`<button key=${idea} class="small" onClick=${() => ask(idea)}>${idea}</button>`)}</div></div>`}
+      ${talk && !messages.length && !whole && html`<div class="empty">Ask anything about ${id}, or say what to do with it. The agent answers from what the board reads about it: the ticket and its comments, its pull requests, git and Slack. It can change the ticket and its pull requests, and asks first.
         <div class="ideas">${IDEAS.map((idea) => html`<button key=${idea} class="small" onClick=${() => ask(idea)}>${idea}</button>`)}</div></div>`}
       ${messages.map((one, at) => (one.role === "you"
         ? html`<div key=${at} class="you" title=${when(one.at)}>${one.text}</div>`
@@ -1959,10 +1977,11 @@ function AskWindow({ project, id, title, first, urlOf, onClose, onChanged }) {
     </div>
     <form onSubmit=${send}>
       <textarea ref=${field} data-autofocus rows="1" value=${text} maxLength="2000" onInput=${(event) => setText(event.target.value)} onKeyDown=${keys}
-        placeholder=${running ? "Working…" : messages.length ? "Ask a follow-up, or say what to do…" : "Ask about " + id + ", or say what to do…"} aria-label=${"A question about " + id + ", or what to do with it"}></textarea>
+        placeholder=${running ? "Working…" : whole ? (messages.length ? "Ask a follow-up…" : "Ask about the board…") : messages.length ? "Ask a follow-up, or say what to do…" : "Ask about " + id + ", or say what to do…"}
+        aria-label=${whole ? "A question about the board" : "A question about " + id + ", or what to do with it"}></textarea>
       <button class="primary" type="submit" disabled=${running || !text.trim()}>Ask</button>
       ${problem && html`<span class="problem" role="alert">${problem}</span>`}
-      <span class="foot">The agent asks before it changes the ticket or a pull request. Each answer uses tokens.</span>
+      <span class="foot">${whole ? "Answers from the last refresh, and changes nothing. Each answer uses tokens." : "The agent asks before it changes the ticket or a pull request. Each answer uses tokens."}</span>
     </form>
   <//>`;
 }
@@ -4136,6 +4155,7 @@ function App() {
       if (event.key === "/" || event.key === "f") { event.preventDefault(); if (search.current) { search.current.focus(); search.current.select(); } }
       if (event.key === "?") { event.preventDefault(); setShowKeys(true); }
       if (event.key === "r") { const button = document.querySelector("[data-refresh]"); if (button) button.click(); }
+      if (event.key === "b") { const button = document.querySelector("[data-board-chat]"); if (button) { event.preventDefault(); button.click(); } }
       // On a ticket's row: c opens its session (or starts a new one in the default agent), s snoozes it for a day, x dismisses its mention.
       const row = document.activeElement && document.activeElement.closest && document.activeElement.closest(".item[data-id]");
       if (row && event.key === "c") {
@@ -4181,7 +4201,7 @@ function App() {
   const go = (key) => { if (key !== tab && leaveOk()) setTab(key); };
   // Switching project or tab is a new address, so Back goes to the one before; Back and Forward switch them in turn.
   // A card or a chat opening changes the address in place: Back still goes to the page before, not card by card.
-  const chatTicket = chatting && chatting.ticket;
+  const chatTicket = chatting && chatting.ticket !== BOARD_CHAT ? chatting.ticket : null;
   const lastPage = React.useRef(project + "/" + tab);
   useEffect(() => {
     if (!project) return;
@@ -4425,6 +4445,7 @@ function App() {
         <span><kbd>s</kbd></span><span>Snooze the ticket for a day</span>
         <span><kbd>x</kbd></span><span>Dismiss the ticket until something new is yours</span>
         <span><kbd>r</kbd></span><span>Refresh the board</span>
+        <span><kbd>b</kbd></span><span>Ask the agent about the whole board</span>
         <span class="still"><kbd>Esc</kbd></span><span class="still">Clear the search, close a menu or dialog</span>
         <span><kbd>?</kbd></span><span>This list</span>
       </div>
@@ -4459,8 +4480,10 @@ function App() {
       ${state && !never && tab === "board" && html`<${Board} project=${project} state=${state} decide=${decide} many=${many} showAlerts=${showAlerts} query=${query} clear=${clear} changed=${changed}
         checking=${checking || (agentBusy ? { agent: true } : null) || (state.watch && state.watch.running ? { ticket: state.watch.rechecking } : null)} checkNow=${checkNow}
         onAct=${takeAction} closeAct=${closeAct} onDirect=${quickAct} loadOptions=${loadOptions} actErrors=${actErrors} closeError=${(id) => failed(id, "")} onAsk=${askAbout} openAsk=${(ticket) => setChatting({ ticket })} />`}
+      ${state && !never && tab === "board" && html`<button class="primary boardchat" data-board-chat onClick=${() => setChatting({ ticket: BOARD_CHAT })}
+        aria-label="Ask about the board" title=${keysOn ? "Ask the agent about the whole board (b)" : null}><${Icon} name="ask" /><span class="label">Ask about the board</span></button>`}
       ${chatting && html`<${AskWindow} key=${chatting.ticket} project=${project} id=${chatting.ticket} first=${chatting.first} urlOf=${ticketUrl} onChanged=${refresh}
-        title=${state && state.tickets[chatting.ticket] ? state.tickets[chatting.ticket].title : ""} onClose=${() => { setChatting(null); refresh(); }} />`}
+        title=${chatting.ticket === BOARD_CHAT ? project : state && state.tickets[chatting.ticket] ? state.tickets[chatting.ticket].title : ""} onClose=${() => { setChatting(null); refresh(); }} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
     <//>
     <//>

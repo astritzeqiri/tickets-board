@@ -3349,6 +3349,41 @@ def ask_brief(project, me, ticket_id, facts, state, could_not_check, talk, today
     return "\n".join(parts) + "\n"
 
 
+BOARD_CARD = ("title", "linear_status", "stage", "move", "reason", "waiting_on", "waiting_since", "last", "next", "parent",
+              "priority", "repo", "branch", "links", "labels", "blocked_by", "blocks", "changed_at", "first_seen")
+
+
+def board_brief(project, state, history_rows, talk, today=None):
+    """The prompt that answers a question about the whole board, from what its last refresh saved. `state`: the saved
+    run. `history_rows`: what changed on the board, newest first. `talk`: the conversation so far, oldest first,
+    ending with the question to answer. No tools are needed to answer it, and nothing is read again."""
+    with open(os.path.join(HERE, "board-ask.md")) as handle:
+        rules = handle.read().strip()
+    decisions = state.get("decisions") or {}
+    snoozed, dismissed = decisions.get("snoozed") or {}, decisions.get("dismissed") or {}
+    cards = []
+    for ticket_id, saved in (state.get("tickets") or {}).items():
+        card = {"id": ticket_id, **{key: saved[key] for key in BOARD_CARD if saved.get(key) not in (None, "", [])}}
+        if snoozed.get(ticket_id):
+            card["snoozed_until"] = snoozed[ticket_id]
+        if dismissed.get(ticket_id):
+            card["dismissed"] = "for now, back once it is your move again" if dismissed[ticket_id].get("until") == "new" else "for good"
+        cards.append(card)
+    today = today or utc_now()
+    dump = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
+    parts = [rules, "", "Today is %s, a %s. Project: %s. The board last refreshed at %s."
+             % (today.strftime("%Y-%m-%d"), today.strftime("%A"), project, state.get("at") or "no time yet"),
+             "", "FACTS", "", "tickets:"] + [dump(card) for card in cards]
+    parts += ["focus: " + dump(state.get("focus") or []),
+              "mismatches: " + dump([{"key": one.get("key"), "ticket": one.get("ticket"), "text": one.get("text"),
+                                      **({"hidden": True} if one.get("key") in dismissed else {})} for one in state.get("mismatches") or []]),
+              "history: " + dump(history_rows or []), "could_not_check: " + dump(state.get("could_not_check") or []), "", "CONVERSATION", ""]
+    for said in talk:
+        parts += ["%s: %s" % ("Person" if said["role"] == "you" else "You", said["text"]), ""]
+    parts.append("Answer the person's last message.")
+    return "\n".join(parts) + "\n"
+
+
 def agent_brief(project, old, facts, run, detail, only=None):
     """The prompt for the agent, and how many tickets it has to judge: every ticket, or the one named in `only`.
     No tools are needed to answer it."""

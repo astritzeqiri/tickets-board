@@ -256,3 +256,45 @@ class BoardActions(unittest.TestCase):
         finally:
             state.judge_command = kept
         self.assertEqual(state.load("acme")["decisions"]["dismissed"], {})
+
+
+class BoardChat(unittest.TestCase):
+    """The chat about the whole board: told every card from the last refresh, kept apart from the tickets' chats, changes nothing."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.kept = paths.HOME, paths.CACHE
+        paths.HOME = os.path.join(self.folder, "home")
+        paths.CACHE = os.path.join(self.folder, "cache")
+
+    def tearDown(self):
+        paths.HOME, paths.CACHE = self.kept
+        shutil.rmtree(self.folder)
+
+    def test_it_is_told_every_card_the_mismatches_and_the_history(self):
+        saved = dict(SAVED, decisions={"snoozed": {"ABC-3": "2026-12-21"}, "dismissed": {"ABC-3:other": {"until": None}}})
+        text = watch.board_brief("acme", saved, [{"at": "2026-12-16T10:00:00Z", "ticket": "ABC-2", "change": "moved to building"}],
+                                 [{"role": "you", "text": "What should I work on?"}], today=TODAY)
+        for words in ("Return the flags", "Its tests", "Something else", "Approved but not merged", "moved to building",
+                      '"snoozed_until":"2026-12-21"', "Person: What should I work on?", "last refreshed at 2026-12-17T09:00:00Z"):
+            self.assertIn(words, text)
+        self.assertIn('"key":"ABC-3:other","ticket":"ABC-3","text":"Not about this one","hidden":true', text)
+        self.assertNotIn('"seen"', text)
+        self.assertTrue(text.rstrip().endswith("Answer the person's last message."))
+
+    def test_it_is_kept_apart_from_the_tickets_chats_and_can_be_cleared(self):
+        state.ask_said("acme", state.BOARD_CHAT, "you", "What is waiting on me?")
+        state.ask_said("acme", "ABC-1", "you", "Where is it?")
+        self.assertEqual(list(state.asks("acme")), ["ABC-1"])
+        self.assertEqual([one["text"] for one in state.ask_view("acme", state.BOARD_CHAT)["messages"]], ["What is waiting on me?"])
+        state.clear_ask("acme", state.BOARD_CHAT)
+        self.assertEqual(state.ask_view("acme", state.BOARD_CHAT)["messages"], [])
+        self.assertEqual(list(state.asks("acme")), ["ABC-1"])
+
+    def test_nothing_in_it_can_be_confirmed(self):
+        state.ask_said("acme", state.BOARD_CHAT, "you", "mark ABC-1 done")
+        state.ask_said("acme", state.BOARD_CHAT, "agent", "This chat only answers.")
+        with self.assertRaises(ValueError):
+            state.confirm_ask("acme", state.BOARD_CHAT)
+        with self.assertRaises(ValueError):
+            state.start_ask("acme", state.BOARD_CHAT, "  ")

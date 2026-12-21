@@ -77,3 +77,18 @@ of the box in a card's details then shows your last message: a click on it opens
 everything asked and answered so far. Before anything is asked, that line opens an empty chat. **Clear** in the chat forgets it. A long conversation
 drops its oldest messages by itself: the newest 40 are kept, and the agent is given the
 newest 12 with each question, along with all the facts.
+
+## Ask about the board
+
+**Ask about the board**, the round button floating in the bottom right corner (or `b`), opens a chat about the whole board
+rather than one ticket: "what should I work on today?", "what am I waiting on, and from whom?",
+"what changed since yesterday?". The agent answers from what the last refresh saved: every
+card, the focus order, the mismatches and the board's history. It reads nothing again, so an
+answer is quick, and it says so when a question needs something newer or something the board
+does not read. For one ticket in depth, use the chat in that ticket's details, which reads it
+again.
+
+This chat changes nothing, on the board or anywhere else: asked for a change, it points to the
+chat in the ticket's details, which asks first and then does it. The conversation is saved with
+the tickets' chats, under `*` in `asks-<project>.json`, and **Clear** forgets it. Each answer
+uses tokens.

@@ -1749,6 +1749,9 @@ ASK_SYSTEM = "You answer one person's questions about one of their software tick
 ASK_FRESH = 300          # seconds the facts read for one question serve the next ones
 ASK_KEEP = 40            # messages a saved conversation holds: older ones are dropped as new ones come
 ASK_TOLD = 12            # the newest of them the agent is given with a question; the facts are given whole each time
+# The chat about the whole board is kept with the tickets' chats under this key. It answers from the last refresh and changes nothing.
+BOARD_CHAT = "*"
+BOARD_ASK_SYSTEM = "You answer one person's questions about their ticket board as a whole, from facts you are given."
 
 
 def asks_path(project):
@@ -1798,7 +1801,7 @@ def asks(project):
         running = {ticket for (name, ticket), job in ASKS.items() if name == project and job["status"] == "running"}
     found = {}
     for ticket, messages in talks.items():
-        if messages:
+        if messages and ticket != BOARD_CHAT:
             mine = [one["text"] for one in messages if one.get("role") == "you"]
             found[ticket] = {"count": len(messages), "last": (mine[-1] if mine else "")[:200], "at": messages[-1].get("at"), "running": ticket in running}
     return found
@@ -2011,9 +2014,10 @@ def cancel_ask(project, ticket):
 
 
 def ask_view(project, ticket):
-    """One ticket's conversation as the board shows it, with the answer being written, as far as it has come."""
+    """One ticket's conversation as the board shows it, with the answer being written, as far as it has come.
+    BOARD_CHAT for the chat about the whole board."""
     check_name(project)
-    if not isinstance(ticket, str) or not TICKET.match(ticket):
+    if ticket != BOARD_CHAT and (not isinstance(ticket, str) or not TICKET.match(ticket)):
         raise ValueError("a ticket looks like ABC-1")
     ticket = ticket.upper()
     with ASKS_LOCK:
@@ -2093,9 +2097,51 @@ def run_ask(project, ticket, job, config):
             ASKS.pop((project, ticket), None)
 
 
+def run_board_ask(project, job, config):
+    """Answer a question about the whole board from what its last refresh saved: nothing is read again, and the
+    answer asks for no change (a line asking for one is dropped)."""
+    import tempfile
+    import watch
+    cwd = None
+    try:
+        state = load(project)
+        rows = [{key: row.get(key) for key in ("at", "ticket", "change")} for row in history(project, 60)]
+        with ASKS_LOCK:
+            talk = load_asks(project).get(BOARD_CHAT) or []
+        prompt = watch.board_brief(project, state, rows, newest([one for one in talk if not one.get("failed")], ASK_TOLD))
+        job["steps"].append("%s is answering" % config["label"])
+        cwd = tempfile.mkdtemp(prefix="tickets-board-")      # outside every project, so no project's instructions are loaded
+        command, changes, stdin_text = judge_command(config, prompt, cwd, {"project": project, "bin": paths.BIN}, system=BOARD_ASK_SYSTEM, partial=True)
+        ended = drive(job, dict(config, timeout_minutes=min(5, float(config.get("timeout_minutes") or 5))), command, changes, stdin_text, cwd)
+        if job["status"] == "running":
+            answer = (job.get("answer") or job.get("partial") or "").strip()
+            if answer and not job.get("error"):
+                job.update(status="done", finished=now())
+                answer = CHOICE_LINE.sub("", BOARD_LINE.sub("", split_action(answer)[0])).strip()
+                ask_said(project, BOARD_CHAT, "agent", answer or "No answer.", agent=config["label"])
+            else:
+                job.update(status="failed", finished=now(), error=job.get("error") or "%s stopped with code %s and no answer."
+                           % (config["label"], ended[0] if ended else "?"))
+    except Exception as error:      # whatever went wrong is said in the chat, not left as a turn that never ends
+        job.update(status="failed", error=str(error) or error.__class__.__name__, finished=now())
+    finally:
+        if cwd:
+            shutil.rmtree(cwd, ignore_errors=True)
+        if job["status"] == "running":
+            job.update(status="failed", error="The run stopped unexpectedly.", finished=now())
+        if job["status"] != "done":
+            ask_said(project, BOARD_CHAT, "agent", "No answer: " + short_text(job.get("error") or "the agent stopped"), failed=True)
+        record_usage(project, dict(job, mode="ask"))
+        with ASKS_LOCK:
+            ASKS.pop((project, BOARD_CHAT), None)
+
+
 def start_ask(project, ticket, text):
-    """Ask the agent something about one ticket. The answer is written in the background; `ask_view` shows it arriving."""
+    """Ask the agent something about one ticket, or with BOARD_CHAT about the whole board. The answer is written in
+    the background; `ask_view` shows it arriving."""
     check_name(project)
+    if ticket == BOARD_CHAT:
+        return start_board_ask(project, text)
     if not isinstance(ticket, str) or not TICKET.match(ticket):
         raise ValueError("a ticket looks like ABC-1")
     ticket = ticket.upper()
@@ -2129,6 +2175,27 @@ def start_ask(project, ticket, text):
     ask_said(project, ticket, "you", text)
     threading.Thread(target=run_ask, args=(project, ticket, job, config), daemon=True).start()
     return ask_view(project, ticket)
+
+
+def start_board_ask(project, text):
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise ValueError("ask something about the board")
+    if len(text) > 2000:
+        raise ValueError("keep the question under 2000 characters")
+    config = board_config(project)
+    judge_command(config, "", paths.HOME, {})       # says now, not after the run, when no agent is set up to answer
+    with ASKS_LOCK:
+        job = ASKS.get((project, BOARD_CHAT))
+        if job and job["status"] == "running":
+            raise ValueError("the last question about the board is still being answered")
+        job = {"project": project, "ticket": BOARD_CHAT, "status": "running", "started": now(), "finished": None,
+               "steps": ["Reading the board"], "calls": 0, "error": None, "summary": None, "log": [], "partial": "",
+               "agent": config["label"], "model": config.get("model") or "default", "effort": config.get("effort") or "default"}
+        ASKS[(project, BOARD_CHAT)] = job
+    ask_said(project, BOARD_CHAT, "you", text)
+    threading.Thread(target=run_board_ask, args=(project, job, config), daemon=True).start()
+    return ask_view(project, BOARD_CHAT)
 
 
 def clear_ask(project, ticket):
