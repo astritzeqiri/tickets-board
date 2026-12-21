@@ -1423,10 +1423,27 @@ function Repo({ name }) {
     onClick=${(event) => { event.stopPropagation(); setRepo(on ? "" : name); }}>${name}</button>`;
 }
 
+// Browsers give the clipboard only to https and localhost pages, and http://tickets.local is neither:
+// there the text is copied from a field, as a person would.
+async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const before = document.activeElement;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.cssText = "position: fixed; top: 0; left: 0; opacity: 0";
+  (document.querySelector("dialog[open]") || document.body).append(field);  // an open dialog keeps the focus inside it
+  field.select();
+  const copied = document.execCommand("copy");
+  field.remove();
+  if (before && before.focus) before.focus({ preventScroll: true });
+  if (!copied) throw new Error("the browser did not copy");
+}
+
 function Copy({ text, label }) {
   const [done, setDone] = useState(false);
   if (!text) return null;
-  const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); };
+  const copy = async (event) => { event.stopPropagation(); await copyText(text); setDone(true); setTimeout(() => setDone(false), 1500); };
   return html`<button class="small" title=${text} onClick=${copy}>${done ? "Copied" : label || "Copy prompt"}</button>`;
 }
 
@@ -1633,7 +1650,7 @@ function NewChat({ id, ticket, starters, places, secondary, first, mini }) {
     : "codex://threads/new?prompt=" + encodeURIComponent(prompt.slice(0, 4000)) + (folder ? "&path=" + encodeURIComponent(folder) : ""));
   const copy = async (event, key, text) => {
     event.stopPropagation();
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     setCopied(key);
     setTimeout(() => { setCopied(""); setAt(null); }, 1100);
   };
@@ -1729,7 +1746,7 @@ function ChatGo({ chat, cls, title, children }) {
   if (link) return html`<a class=${cls} href=${link} onClick=${stop} title=${title + "\nOpens the session"}>${children}</a>`;
   if (typeof chat.resume !== "string") return null;
   const command = (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume;
-  const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
+  const copy = async (event) => { event.stopPropagation(); await copyText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
   return html`<button class=${cls} onClick=${copy} title=${title + "\nCopies: " + command}>${done ? "Command copied" : children}</button>`;
 }
 // A session that asks you something takes the bar across its card's top: what it asks. The way into the session is the
@@ -1781,7 +1798,7 @@ function TellChat({ go }) {
   const [done, setDone] = useState(false);
   const click = (event) => {
     event.stopPropagation();
-    navigator.clipboard.writeText(go.paste).then(() => { setDone(true); setTimeout(() => setDone(false), 2500); }, () => {});
+    copyText(go.paste).then(() => { setDone(true); setTimeout(() => setDone(false), 2500); }, () => {});
   };
   return html`<a class="go" href=${safe(go.url)} onClick=${click} title=${"Copies, to paste in the session:\n" + go.paste + "\nand opens the session"}>
     <${Mark} kind=${go.mark} />${done ? "Copied: paste it in the session" : go.words}<${Icon} name="chevron" /></a>`;
@@ -1802,7 +1819,7 @@ function Chat({ chat, primary, compact, now }) {
   }
   if (typeof chat.resume !== "string") return null;
   const command = (chat.cwd ? "cd " + JSON.stringify(chat.cwd) + " && " : "") + chat.resume;
-  const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
+  const copy = async (event) => { event.stopPropagation(); await copyText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
   return listed(html`<button class=${(primary ? "small" : "small plain") + (compact ? " mini" : "")} onClick=${copy}
     title=${name + ": " + chat.title + "\nCopies: " + command} aria-label=${compact ? "Copy the command that resumes the session in " + name : primary ? (done ? "Resume command copied" : "Resume in " + name) : null}>
     <${Mark} kind=${mark} />${compact ? (done ? "Copied" : "") : done ? "Resume command copied" : primary ? html`<span class="label long">Resume in ${name}</span><span class="label short">Resume</span>` : chat.title}</button>`);
@@ -1832,7 +1849,7 @@ function ChatLine({ chat, id, now }) {
     <span class="right">${meta}<span class="does" aria-hidden="true">${does}${link && html`<${Icon} name="out" cls="out" />`}</span></span>`;
   const cls = "chatline" + (chat.archived ? " archived" : "") + (link ? " opens" : " copies") + (done ? " done" : "");
   if (link) return html`<a class=${cls} href=${link} onClick=${stop} title=${"Opens the session in " + name + ": " + full} aria-label=${"Open in " + name + ": " + full}>${inside}</a>`;
-  const copy = async (event) => { event.stopPropagation(); await navigator.clipboard.writeText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
+  const copy = async (event) => { event.stopPropagation(); await copyText(command); setDone(true); setTimeout(() => setDone(false), 1500); };
   return html`<button type="button" class=${cls} onClick=${copy} title=${name + " session in a terminal: " + full + "\nA click copies: " + command}
     aria-label=${(done ? "Copied. " : "Copy the command that resumes it in " + name + ": ") + full}>${inside}</button>`;
 }

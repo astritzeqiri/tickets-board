@@ -50,6 +50,7 @@ docs/rules.md        the rules the automatic refresh judges by, with no agent
 docs/                the guides the README links to
 tickets/mcp.py       calls MCP servers as plain code, and keeps the sign-ins for them
 tickets/autostart.py macOS: start the board at login
+tickets/localname.py macOS: the board's own address, http://tickets.local
 tickets/update.py    the version check with GitHub, and moving this clone to a release
 tickets/version.py   the version, written by dev/release.py
 dev/release.py       makes a release: version, commit, tag, push, GitHub release

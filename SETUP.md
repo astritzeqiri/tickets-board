@@ -227,7 +227,7 @@ Check:
 ~/tickets-board/bin/tickets board
 ```
 
-It prints the board's address (`http://localhost:4777` unless the port was changed). Give
+It prints the board's address (`http://tickets.local` on a Mac, else `http://localhost:4777` unless the port was changed). Give
 the person that address with `/<name>` added. `~/tickets-board/bin/tickets stop`
 stops the board.
 
@@ -265,6 +265,7 @@ hook needs their yes.
 | --- | --- |
 | `tickets: command not found` | `~/.local/bin` is not on the `PATH`. Use `~/tickets-board/bin/tickets`; the installed skills already carry the full path. |
 | `the board did not start; is port 4777 taken?` | Another program uses the port. Set `TICKETS_BOARD_PORT` to a free port for the `tickets board` command, and give the address it prints. |
+| `http://tickets.local` does not open | `http://localhost:4777` always does. `tickets board` prints the address that works: with port 80 taken by another program it is `http://tickets.local:4777`. |
 | `/tickets` is unknown to the agent | Restart the agent. If it has no skills folder, tell it to read `skills/tickets/SKILL.md` and follow it. |
 | The board is empty | No refresh has been saved for that project yet. Run step 8. |
 | An agent refresh fails | Open **Log** on the board; the last lines say why. Most often the board could not read a source, which it names, or the program in `board.json` is not found. |

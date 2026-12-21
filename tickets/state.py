@@ -17,7 +17,8 @@ with a history file next to it (history-<project>.jsonl, one line per change).
 The board's Check with agent button runs the check headless with the agent board.json names (Claude Code,
 Codex, or any command line). That run may only read, and write its result.
 
-The board is served on http://localhost:4777 (TICKETS_BOARD_PORT changes it). It
+The board is served on http://localhost:4777 (TICKETS_BOARD_PORT changes it), and on a Mac also
+on http://tickets.local (localname.py). It
 listens on this machine only, and it changes nothing but the decisions in a state file.
 """
 import argparse
@@ -40,12 +41,15 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import paths  # noqa: E402
 import chats as chat_finder  # noqa: E402
+import localname  # noqa: E402
 from version import VERSION as RUNNING_VERSION  # noqa: E402  the version this board runs; the one on disk can be newer
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PORT = int(os.environ.get("TICKETS_BOARD_PORT", "4777"))
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
-URL = "http://localhost:%d" % PORT
+URL = "http://localhost:%d" % PORT     # always works; what this code itself asks
+LOCAL_NAME = localname.chosen(PORT)     # tickets.local on a Mac
+NAMED = {"address": None, "pending": False}  # in the board's own process: the address with that name, once it answers
 # The board's own addresses: /settings for all projects, and /<project>, /<project>/history, /<project>/settings.
 PAGE_PATH = re.compile(r"^/(?!api/)(settings|[a-z0-9][a-z0-9_-]{0,40}(/(history|settings|[A-Za-z][A-Za-z0-9]*-\d+(/chat)?))?)/?$")
 
@@ -204,7 +208,7 @@ def save(project, run):
         notify(project, back_with_you(old, state, back))
     return {"saved": state_path(project), "at": at, "previous_at": state["previous_at"],
             "tickets": len(state["tickets"]), "changes": ["%s: %s" % pair for pair in changes],
-            "board": "%s/%s" % (URL, project)}
+            "board": "%s/%s" % (address(), project)}
 
 
 # ---- Notices: what the menu bar icon shows as a macOS notification ----
@@ -278,7 +282,7 @@ def notify(project, found):
     at = now()
     for one in found:
         last += 1
-        line = {"n": last, "at": at, "project": project, "url": "%s/%s" % (URL, project)}
+        line = {"n": last, "at": at, "project": project, "url": "%s/%s" % (address(), project)}
         line.update(one)
         if line["next"]:
             line["text"] = (line["text"] + "\n" + line["next"]).strip()
@@ -2699,7 +2703,7 @@ def disconnect(source, site=None, project=None):
 
 class Board(BaseHTTPRequestHandler):
     server_version = "TicketsBoard/" + RUNNING_VERSION
-    hosts = ("localhost:%d" % PORT, "127.0.0.1:%d" % PORT)
+    hosts = ("localhost:%d" % PORT, "127.0.0.1:%d" % PORT) + localname.hosts(LOCAL_NAME, PORT)
 
     def log_message(self, *args):
         return
@@ -2734,7 +2738,8 @@ class Board(BaseHTTPRequestHandler):
                 with JOBS_LOCK:
                     refreshing = sorted(name for name, job in JOBS.items() if job["status"] == "running")
                 import update
-                return self.send(200, {"tickets_board": True, "refreshing": refreshing, "busy": not idle(),
+                return self.send(200, {"tickets_board": True, "pid": os.getpid(), "address": NAMED["address"] or URL,
+                                       "naming": NAMED["pending"], "refreshing": refreshing, "busy": not idle(),
                                        "version": RUNNING_VERSION, "update": dict(update.notice(), run=dict(UPDATING) or None),
                                        "notices": latest_notices()})
             if url.path == "/api/update":
@@ -2898,6 +2903,28 @@ def running():
         return False
 
 
+def address(wait=0):
+    """The address to give a person: the board's own name when it works, else localhost.
+    wait: seconds to give a board that has just started to find out."""
+    if NAMED["address"]:
+        return NAMED["address"]
+    for _ in range(int(wait * 10) + 1):
+        try:
+            with urllib.request.urlopen(URL + "/api/ping", timeout=1) as response:
+                body = json.load(response)
+        except Exception:
+            return URL
+        if not body.get("naming"):
+            return body.get("address") or URL
+        if wait:
+            time.sleep(0.1)
+    return URL
+
+
+def named(found):
+    NAMED.update(address=found, pending=False)
+
+
 def pid_file():
     return os.path.join(paths.CACHE, "board-%d.pid" % PORT)
 
@@ -2946,6 +2973,9 @@ def serve(ensure):
         os.makedirs(paths.CACHE, exist_ok=True)
         with open(pid_file(), "w") as handle:
             handle.write(str(os.getpid()))
+        if LOCAL_NAME:
+            NAMED["pending"] = True
+            threading.Thread(target=localname.keep, args=(LOCAL_NAME, PORT, Board, named), daemon=True).start()
         threading.Thread(target=watch_loop, daemon=True).start()
         # `tickets board stop` ends the board with this signal. Leaving the usual way stops the servers the check keeps running.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -2961,7 +2991,7 @@ def serve(ensure):
                 break
         else:
             return {"error": "the board did not start; is port %d taken?" % PORT}
-    return {"board": URL, "running": True}
+    return {"board": address(wait=5), "running": True}
 
 
 def main():

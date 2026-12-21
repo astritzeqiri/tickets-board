@@ -12,7 +12,7 @@ import UserNotifications
 final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let ask: String
-    private let open: String
+    private var open: String  // the board says a better one when it has its own name (tickets.local)
     private let python: String
     private let tickets: String
     private let job: String
@@ -57,16 +57,20 @@ final class Menu: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
             var busy: [String] = []
             var notices: [[String: Any]] = []
             var update: [String: Any] = [:]
+            var address: String? = nil
             if let data = data, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 answers = body["tickets_board"] as? Bool == true
                 busy = body["refreshing"] as? [String] ?? []
                 notices = body["notices"] as? [[String: Any]] ?? []
                 update = body["update"] as? [String: Any] ?? [:]
+                address = body["address"] as? String
             }
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                let moved = answers && address != nil && address != self.open
+                if moved, let address = address { self.open = address }
                 if answers { self.tell(notices) }
-                let changed = answers && self.follow(update)
+                let changed = (answers && self.follow(update)) || moved
                 if self.up != answers || self.refreshing != busy || changed {
                     self.up = answers
                     self.refreshing = busy

@@ -37,7 +37,7 @@ APP_ID = "com.tickets-board.app"
 INFO = {"CFBundleIdentifier": APP_ID, "CFBundleName": "Ticket board", "CFBundleDisplayName": "Ticket board",
         "CFBundleExecutable": "TicketsBoardMenu", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0",
         "CFBundleVersion": "1", "CFBundleIconFile": "AppIcon", "LSUIElement": True, "LSMinimumSystemVersion": "11.0"}
-PASSED_ON = ("TICKETS_HOME", "TICKETS_CACHE", "TICKET_PROJECTS_FILE", "TICKETS_BOARD_PORT")
+PASSED_ON = ("TICKETS_HOME", "TICKETS_CACHE", "TICKET_PROJECTS_FILE", "TICKETS_BOARD_PORT", "TICKETS_BOARD_NAME")
 QUIET = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 
 
@@ -151,7 +151,7 @@ def status(extra=None):
     import state
     helper = "running" if alive(MENU) else "hidden (tickets autostart on shows it again)" if loaded(MENU) else "off"
     answer = {"autostart": os.path.exists(plist_path(BOARD)), "kept_running_by_macos": loaded(BOARD),
-              "board": state.URL, "board_running": state.running(), "menu_bar_icon": helper,
+              "board": state.address(wait=5), "board_running": state.running(), "menu_bar_icon": helper,
               "log": os.path.join(paths.CACHE, "board.log")}
     answer.update(extra or {})
     return answer

@@ -100,7 +100,7 @@ The board is a small local page that shows the saved run: columns by whose move 
 tickets board
 ```
 
-That starts it if it is not running and prints its address. Give the user `http://localhost:4777/<project>` for their browser. When this agent has a browser pane of its own (the Claude desktop app's `preview_start`), open the address there too.
+That starts it if it is not running and prints its address. Give the user the printed address with `/<project>` added for their browser (`http://tickets.local/<project>` on a Mac, else `http://localhost:4777/<project>`). When this agent has a browser pane of its own (the Claude desktop app's `preview_start`), open the address there too.
 
 The user's decisions also work from the chat: `tickets state dismiss --project <p> <KEY> [--note "why"] [--until new]` (a ticket id with `--until new` stays off the board until something new on it is the user's move), `restore`, `snooze <TICKET> --until YYYY-MM-DD` (the day it comes back), `wake`, and `add <TICKET> [--note "…"]` (follow a ticket that is not on the board, whoever it is assigned to, with the user's own note; adding it again changes the note) and `drop <TICKET>`. Use them when the user says to stop raising something, to set a ticket aside, or to bring a ticket onto the board.
 

@@ -78,7 +78,22 @@
 - Keys: `j` `k` move, `Enter` opens, `f` or `/` searches, `r` refreshes, `n` adds a ticket, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
-`127.0.0.1` only and refuses requests from other sites.
+`127.0.0.1` only (on a Mac also on this machine's `::1`, port 80, for the name below) and
+refuses requests from other sites.
+
+## Its own address (macOS)
+
+On a Mac the board is also at **<http://tickets.local>**, with no port. It needs no admin
+password and changes no system file: while the board runs it gives macOS the name, for this
+machine only, and opens port 80 to this machine only. Both end when the board stops. In a
+browser that searches for the name instead, type `http://` before it once.
+
+- A web server that has port 80 on `127.0.0.1` (nginx, say) keeps it. When another program has all
+  of port 80, the address is `http://tickets.local:4777`; `tickets board` prints the one that works.
+- `http://localhost:4777` always works too. The browser keeps the theme and what you have seen
+  per address, so they start afresh at the new one.
+- `TICKETS_BOARD_NAME` sets another name ending in `.local`, or none when it is empty. A board on
+  another port has a name only when this is set.
 
 ## Sessions about a ticket
 

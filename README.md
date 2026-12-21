@@ -44,7 +44,7 @@ tickets doctor
 
 Then open your agent in one of your project's repositories and ask for `/tickets` (or "run
 the tickets skill"). The first run asks about the project, refreshes, and opens the board at
-<http://localhost:4777>. An agent with no skills folder can be told to read
+<http://localhost:4777> (on a Mac also <http://tickets.local>). An agent with no skills folder can be told to read
 `~/tickets-board/skills/tickets/SKILL.md` and follow it.
 
 ## What it works with
