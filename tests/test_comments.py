@@ -122,6 +122,41 @@ class WhoIsWho(unittest.TestCase):
         self.assertEqual(watch.mentioned({"text": "@zoe.novak can you look?"}, people, ME), ["Zoë Novák"])
 
 
+class AStartedTicketWithNothingBuilt(unittest.TestCase):
+    def test_an_open_question_waits_on_whom_it_asks(self):
+        card = judged([said("@Dana Lee we cannot rotate the token from here. Can you regenerate it?")], rows=())
+        self.assertEqual((card["stage"], card["move"], card["reason"], card["waiting_on"]), ("waiting", "theirs", "reply", "Dana Lee"))
+        self.assertEqual(card["last"], "You asked Dana Lee on the ticket: “we cannot rotate the token from here. Can you regenerate it?”")
+
+    def test_a_mention_without_a_question_is_still_yours_to_build(self):
+        card = judged([said("@Dana Lee the plan is up.")], rows=())
+        self.assertEqual((card["stage"], card["move"]), ("building", "mine"))
+
+    def test_a_question_back_to_you_is_yours(self):
+        card = judged([said("@Dana Lee can you regenerate it?"), said("@Sam Park which token, the dev one?", by="Dana Lee")], rows=())
+        self.assertEqual((card["move"], card["reason"]), ("mine", "answer"))
+
+
+class WaitingButNotBlocked(unittest.TestCase):
+    def mismatches(self, comments, **more):
+        one = issue(comments, **more)
+        people = watch.people_from({"ABC-1": one}, [], ME)
+        card = watch.judge(one, [], [], True, None, ME, people)[0]
+        found = watch.cross_check({"ABC-1": one}, {}, {}, {"ABC-1": card}, [])
+        return {item["key"].split(":", 1)[1]: item["text"] for item in found}
+
+    def test_in_progress_while_waiting_on_an_answer_is_flagged(self):
+        found = self.mismatches([said("@Dana Lee can you regenerate it?")])
+        self.assertEqual(found.get("waiting-not-blocked"), "Waiting on Dana Lee, but Linear still says In Progress, not Blocked.")
+
+    def test_blocked_is_not_flagged(self):
+        found = self.mismatches([said("@Dana Lee can you regenerate it?")], state_name="Blocked")
+        self.assertNotIn("waiting-not-blocked", found)
+
+    def test_nothing_asked_is_not_flagged(self):
+        self.assertNotIn("waiting-not-blocked", self.mismatches([said("Started on it.")]))
+
+
 class ThePlanCard(unittest.TestCase):
     def test_waiting_on_whom_the_plan_asks(self):
         card = judged([said(PLAN), said("CC: @kim.roe we will probably work on this tomorrow.")])

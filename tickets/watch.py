@@ -2554,6 +2554,15 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
         else:
             move, rank, reason = "mine", 4, "plan"
             last, step = "A plan is written, with no branch yet", "Post the plan for review, or start building"
+    elif (issue["state_type"] == "started" and ask and asks(plain(ask["text"]))
+          and not (comment and not comment["me"] and asks_me(comment, me, people))):
+        # Started, with nothing built yet, and your question to someone is still open: it waits on their answer.
+        asked, read = names(asked_whom), True
+        stage, move, waiting_on, since, reason = "waiting", "theirs", asked, ask["at"], "reply"
+        last = "You asked %s on the ticket%s" % (asked, ask_said)
+        if comment and not comment["me"]:
+            last = "%s commented on the ticket%s; no answer from %s yet" % (comment["by"], said, asked)
+        step = "Wait for %s to answer" % asked
     elif issue["state_type"] == "started":
         stage, move, rank, reason = "building", "mine", 4, "build"
         last = "%s in %s, with no plan or branch on this machine" % (issue["state_name"], where_said(issue))
@@ -2782,13 +2791,19 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
                     **button)
         if known and pr and issue["state_type"] in ("unstarted", "backlog", "triage"):
             add(ticket_id, "pr-not-started", "PR %s is open, but %s still says %s." % (pr["id"], said, status))
-        if (known and issue["state_type"] == "started" and not rows and not prs
+        card = tickets.get(ticket_id) or {}
+        # Waiting on someone's answer while the ticket still says it is being worked on: the board shows it as
+        # waiting, and says the status should be Blocked.
+        waits = (known and not done and not rows and not prs and card.get("move") == "theirs" and card.get("reason") == "reply"
+                 and "block" not in status.lower())
+        if waits:
+            add(ticket_id, "waiting-not-blocked", "Waiting on %s, but %s still says %s, not Blocked." % (card.get("waiting_on") or "a reply", said, status))
+        if (known and issue["state_type"] == "started" and not rows and not prs and not waits
                 and days_since(issue["updated"]) >= QUIET_DAYS):
             add(ticket_id, "in-progress-nothing", "%s says %s, but there is no plan, branch or pull request, and nothing moved for %d days."
                 % (said, status, days_since(issue["updated"])))
         # What the card already says is not said again as a mismatch: its reason names the first of the pull request's
         # troubles, and a stale review is its next step. The others are still listed here.
-        card = tickets.get(ticket_id) or {}
         wrong = pr_troubles(pr, row) if pr else []
         told = next((kind for kind in SAID_ON_CARD.get(card.get("reason"), ()) if kind in wrong), None) if card.get("move") == "mine" else None
         for one in rows:
