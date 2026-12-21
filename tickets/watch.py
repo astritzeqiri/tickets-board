@@ -1107,6 +1107,28 @@ def read_jira(project, extra=(), notes=None, asks=None):
     return issues, me_name
 
 
+def added_by_hand(old):
+    """The tickets you added to the board by hand, id -> {"at", "note"}, as the saved run keeps them."""
+    added = (old.get("decisions") or {}).get("added") or {}
+    return {ticket_id: one if isinstance(one, dict) else {} for ticket_id, one in added.items()}
+
+
+def mark_added(issues, added, chats=()):
+    """Mark the tickets you added by hand, with your note. One someone else has, and that no chat of yours names, is
+    marked `by_hand` alone, so nothing says a session is about it."""
+    for ticket_id, one in added.items():
+        issue = issues.get(ticket_id)
+        if not issue:
+            continue
+        issue["by_hand"] = True
+        if not issue.get("mine"):
+            issue["by_chat"] = True     # judged as a ticket of someone else's that a chat of yours names
+        if one.get("note"):
+            issue["hand_note"] = one["note"]
+        if ticket_id not in chats:
+            issue["hand_only"] = True
+
+
 def chat_tickets(project):
     """The tickets your chats are about, by the ticket id in the chat's title: open chats used in the last CHAT_DAYS days."""
     since = (utc_now() - datetime.timedelta(days=CHAT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -2638,9 +2660,13 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
             step = "Tell your session that %s answered, and go on" % who
     if issue["blocks"] and move == "mine":
         rank = 0
-    if issue.get("by_chat"):
+    if issue.get("by_chat") and not issue.get("hand_only"):
         ticket["by_chat"] = True
         ticket["owner"] = issue["owner"] or "unassigned"
+    if issue.get("by_hand"):
+        ticket["by_hand"] = True
+        if not issue["mine"] or issue.get("by_chat"):      # someone else's, or nobody's
+            ticket["owner"] = issue["owner"] or "unassigned"
     if issue.get("by_mention"):
         ticket["by_mention"] = True
         ticket["owner"] = issue["owner"] or "unassigned"
@@ -2827,7 +2853,7 @@ def cross_check(issues, rows_by, prs_by, tickets, loose_rows):
         if len({one["stage"] for one in rows}) > 1 and len({one["repo"] for one in rows}) > 1:
             add(ticket_id, "two-repos", "It has work in %s at different stages: %s."
                 % (names(sorted({one["repo"] for one in rows})), ", ".join("%s is %s" % (one["repo"], one["stage"]) for one in rows)))
-        if known and issue.get("by_chat") and not done:
+        if known and issue.get("by_chat") and not issue.get("hand_only") and not done:
             add(ticket_id, "chat-not-assigned", "You have a session about it, but %s has it %s."
                 % (said, "assigned to %s" % issue["owner"] if issue["owner"] else "unassigned"))
         said = [comment for comment in issue["comments"] if comment["me"]]
@@ -2902,7 +2928,10 @@ def gather(project, old):
     clock = time.time()
     wanted_by_chat = chat_tickets(project)
     timings["chats"] = round(time.time() - clock, 1)
-    known = set(before) | set(wanted_by_chat)
+    # The tickets you added by hand are read as the ones your chats name: whoever they are assigned to.
+    added = added_by_hand(old)
+    extra = sorted(set(wanted_by_chat) | set(added))
+    known = set(before) | set(extra)
     repos = git_gather.repositories(project)
 
     def timed(name, work):
@@ -2931,8 +2960,8 @@ def gather(project, old):
                 return {}
 
         # Given `asks` to call, not its answer: the tracker starts at once and takes the asks when it reads the mentions.
-        reader = (lambda: read_jira(project, wanted_by_chat, notes, asks)) if tracker == "jira" else \
-            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], wanted_by_chat, notes, asks))
+        reader = (lambda: read_jira(project, extra, notes, asks)) if tracker == "jira" else \
+            (lambda: read_linear(project.get("ticket_prefixes"), project["name"], extra, notes, asks))
         jobs = {tracker: pool.submit(timed(tracker, reader)),
                 "git": pool.submit(timed("git", lambda: read_git(project, known))),
                 "azure": pool.submit(timed("azure", lambda: read_azure(project))) if project.get("azure_devops") else None,
@@ -2947,6 +2976,7 @@ def gather(project, old):
             issues, me = {ticket_id: from_before(ticket_id, ticket) for ticket_id, ticket in before.items()}, None
         for issue in issues.values():
             issue["tracker"] = TRACKER_NAMES[tracker]      # the name the wording uses: "In Review in Jira"
+        mark_added(issues, added, wanted_by_chat)
         talking = talk_tickets(issues, before)
         talk_jobs = {key: pool.submit(timed(key, lambda key=key: read_talk(key, project, talking)))
                      for key in TALKERS if talk_connected(key, project["name"]) and key not in talk_off(project)}
@@ -3203,8 +3233,12 @@ def told(ticket_id, one, before):
         entry["labels"] = issue["labels"]
     if not issue["mine"]:
         entry["mine"], entry["owner"] = False, issue["owner"] or "unassigned"
-    if issue.get("by_chat"):
+    if issue.get("by_chat") and not issue.get("hand_only"):
         entry["by_chat"], entry["owner"] = True, issue["owner"] or "unassigned"
+    if issue.get("by_hand"):
+        entry["added_by_hand"] = True
+        if issue.get("hand_note"):
+            entry["persons_note"] = short(issue["hand_note"], 1000)
     if issue.get("mention"):
         entry["by_mention"], entry["owner"] = True, issue["owner"] or "unassigned"
         entry["mention"] = {"at": (issue["mention"]["at"] or "")[:16], "by": issue["mention"]["by"],
@@ -3340,6 +3374,11 @@ def ask_brief(project, me, ticket_id, facts, state, could_not_check, talk, today
     dismissed = ((state.get("decisions") or {}).get("dismissed") or {}).get(ticket_id)
     if dismissed:
         card["dismissed"] = "for now, back once it is your move again" if dismissed.get("until") == "new" else "for good"
+    added = added_by_hand(state).get(ticket_id)
+    if added is not None:
+        card["added_by_hand"] = True
+        if added.get("note"):
+            card["persons_note"] = added["note"]
     hidden = set(((state.get("decisions") or {}).get("dismissed") or {}))
     if not facts:
         # Not read now (closed, or a source is down): what the last check kept of it.
@@ -3376,9 +3415,14 @@ def board_brief(project, state, history_rows, talk, today=None):
         rules = handle.read().strip()
     decisions = state.get("decisions") or {}
     snoozed, dismissed = decisions.get("snoozed") or {}, decisions.get("dismissed") or {}
+    added = added_by_hand(state)
     cards = []
     for ticket_id, saved in (state.get("tickets") or {}).items():
         card = {"id": ticket_id, **{key: saved[key] for key in BOARD_CARD if saved.get(key) not in (None, "", [])}}
+        if ticket_id in added:
+            card["added_by_hand"] = True
+            if added[ticket_id].get("note"):
+                card["persons_note"] = added[ticket_id]["note"]
         if snoozed.get(ticket_id):
             card["snoozed_until"] = snoozed[ticket_id]
         if dismissed.get(ticket_id):
@@ -3389,6 +3433,11 @@ def board_brief(project, state, history_rows, talk, today=None):
     parts = [rules, "", "Today is %s, a %s. Project: %s. The board last refreshed at %s."
              % (today.strftime("%Y-%m-%d"), today.strftime("%A"), project, state.get("at") or "no time yet"),
              "", "FACTS", "", "tickets:"] + [dump(card) for card in cards]
+    waiting = [{"id": ticket_id, **({"persons_note": one["note"]} if one.get("note") else {})}
+               for ticket_id, one in sorted(added.items()) if ticket_id not in (state.get("tickets") or {})]
+    if waiting:
+        # Added by hand, and not read yet: the next refresh reads them, or the tracker does not know them.
+        parts.append("added_by_hand_not_read_yet: " + dump(waiting))
     parts += ["focus: " + dump(state.get("focus") or []),
               "mismatches: " + dump([{"key": one.get("key"), "ticket": one.get("ticket"), "text": one.get("text"),
                                       **({"hidden": True} if one.get("key") in dismissed else {})} for one in state.get("mismatches") or []]),

@@ -787,6 +787,20 @@ select.project:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* Under the header on the board: the search, the mismatches, sources that could not be read, and the keys. */
 .boardbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: -8px 0 20px; }
 .boardbar input.search { width: 220px; }
+.boardbar .addticket { display: inline-flex; align-items: center; gap: 5px; }
+.boardbar .addticket .ico, .addfromchat .ico { width: 13px; height: 13px; }
+.boardbar .notread { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px dashed var(--line); border-radius: 999px; font-size: 12.5px; }
+.boardbar .notread button { padding: 0 6px; }
+.handnote { display: flex; align-items: baseline; gap: 8px; }
+.handnote .words { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.addfromchat { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.addfromchat button { display: inline-flex; align-items: center; gap: 5px; }
+.modal.add label { display: block; margin: 12px 0 4px; font-size: 13px; }
+.modal.add .field, .modal.add textarea { display: block; width: 100%; box-sizing: border-box; }
+.modal.add textarea { font: inherit; font-size: 14px; line-height: 1.45; color: var(--text); background: transparent; border: 1px solid var(--edge); border-radius: 9px; padding: 8px 11px; resize: vertical; caret-color: var(--accent); }
+.modal.add textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.modal.add .problem { color: var(--danger); margin: 10px 0 0; }
+.modal.add .row { margin-top: 16px; }
 .small-note { font-size: 12px; }
 /* On a phone: the search across the width, then the mismatches and Keys on one line, their words flush with the
    search's edges, and the note about what was left out under them. */
@@ -1079,7 +1093,8 @@ const ICON = { chevron: "M6 3.5 10.5 8 6 12.5", warn: "M8 2.5 14.5 13.5h-13L8 2.
   mute: "M8 3.2a4.8 4.8 0 1 0 2.6 8.8M10.4 8a2.4 2.4 0 1 0-4.8 0a2.4 2.4 0 0 0 4.8 0v.8c0 1 .6 1.6 1.4 1.6M3 13 13 3", send: "M8 12.5v-9M4.5 7 8 3.5 11.5 7",
   check: "M3.5 8.5 6.5 11.5 12.5 4.5",
   wake: "M8 5.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 1 1 0-5.6ZM8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1",
-  back: "M6 3.5 2.5 7 6 10.5M2.5 7H10a3.5 3.5 0 0 1 0 7H8", cross: "M4.5 4.5l7 7M11.5 4.5l-7 7" };
+  back: "M6 3.5 2.5 7 6 10.5M2.5 7H10a3.5 3.5 0 0 1 0 7H8", cross: "M4.5 4.5l7 7M11.5 4.5l-7 7",
+  plus: "M8 3.5v9M3.5 8h9", note: "M3.5 2.5h6l3 3v8h-9ZM9.5 2.5v3h3M5.5 8.5h5M5.5 11h3.5" };
 const Icon = ({ name, cls }) => html`<svg class=${"ico i-" + name + (cls ? " " + cls : "")} viewBox="0 0 16 16" aria-hidden="true"><path d=${ICON[name]} /></svg>`;
 const stop = (event) => event.stopPropagation();
 // The status a ticket is closed with: "Done", else the one status that says done, completed or closed.
@@ -1195,6 +1210,22 @@ const Filter = React.createContext({ repo: "", setRepo: () => {} });
 const Tracker = React.createContext("Linear");
 // The agent the board asks, for its mark where a card offers to ask it: "claude", "codex", "cursor", or "" for one with no mark.
 const Asked = React.createContext("");
+// The tickets added to the board by hand, with their notes, and the way to add, change or remove one.
+const Added = React.createContext({ added: {}, onBoard: () => false, open: () => {}, drop: () => {} });
+// A ticket id as the tracker writes it, such as ABC-1.
+const TICKET_IN_TEXT = /\b[A-Z][A-Z0-9]{0,9}-\d{1,7}\b/g;
+// What a message says about each ticket id in it: the words after the id, up to the next id. "ABC-1: needs a rebase"
+// gives ABC-1 the note "needs a rebase". For the note an Add button starts with; the person can change it.
+function notesById(text) {
+  const found = {};
+  const ids = [...(text || "").matchAll(TICKET_IN_TEXT)];
+  ids.forEach((match, at) => {
+    const end = at + 1 < ids.length ? ids[at + 1].index : text.length;
+    const words = text.slice(match.index + match[0].length, end).replace(/^[\s:,.\-–—]+/, "").trim();
+    if (!(match[0] in found) || words) found[match[0]] = words.slice(0, 2000);
+  });
+  return found;
+}
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
 async function api(path, body) {
   let response;
@@ -1909,6 +1940,20 @@ function Decision({ one, open, busy, onYes, onNo }) {
     </div>
   </div>`;
 }
+// Under the board chat's last answer: an Add button for each ticket id it or the question names that is not on the
+// board. The chat itself changes nothing; the button opens the Add dialog, with what the question said about the
+// ticket as its note.
+function AddFromChat({ said, asked }) {
+  const byHand = React.useContext(Added);
+  const notes = notesById(asked);
+  const ids = [...new Set([...(asked || "").matchAll(TICKET_IN_TEXT), ...(said || "").matchAll(TICKET_IN_TEXT)].map((match) => match[0]))]
+    .filter((key) => !byHand.onBoard(key)).slice(0, 6);
+  if (!ids.length) return null;
+  return html`<div class="addfromchat" role="group" aria-label="Add to the board">
+    ${ids.map((key) => html`<button key=${key} class="small" title=${"Add " + key + " to the board, with a note if you want one. Each refresh then reads it."}
+      onClick=${() => byHand.open({ id: key, note: notes[key] || "" })}><${Icon} name="plus" />Add ${key}</button>`)}
+  </div>`;
+}
 function AskWindow({ project, id, title, first, urlOf, onClose, onChanged }) {
   const whole = id === BOARD_CHAT;
   const [talk, setTalk] = useState(first || null);
@@ -1971,7 +2016,8 @@ function AskWindow({ project, id, title, first, urlOf, onClose, onChanged }) {
         ? html`<div key=${at} class="you" title=${when(one.at)}>${one.text}</div>`
         : html`<div key=${at} class=${"agent" + (one.failed ? " failed" : "") + (one.result ? " result is-" + one.result : "")} title=${when(one.at)}><${Prose} text=${one.text} urlOf=${urlOf} />
             ${(one.action || one.board || one.choices) && html`<${Decision} one=${one} open=${at === messages.length - 1 && !running}
-              busy=${confirming} onYes=${confirm} onNo=${cancel} />`}</div>`))}
+              busy=${confirming} onYes=${confirm} onNo=${cancel} />`}
+            ${whole && at === messages.length - 1 && !running && html`<${AddFromChat} said=${one.text} asked=${(messages[at - 1] || {}).role === "you" ? messages[at - 1].text : ""} />`}</div>`))}
       ${running && (partial ? html`<div class="agent"><${Prose} text=${partial} urlOf=${urlOf} /></div>`
         : html`<div class="working"><span class="spin"></span>${talk.step || "Working"}…</div>`)}
     </div>
@@ -2236,6 +2282,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     </div></div>`; })}</div>`;
   // A ticket on the board for its session, that its tracker gives to someone else or to nobody.
   const tracker = React.useContext(Tracker);
+  // A ticket you added to the board by hand, and your note on it.
+  const byHand = React.useContext(Added);
+  const hand = !sub ? byHand.added[id] : null;
   const assigned = ticket.owner && ticket.owner !== "unassigned" ? tracker + " assigns it to " + ticket.owner + "." : "Nobody is assigned in " + tracker + ".";
   // A ticket on the board because someone mentioned you on it, or asked you about it in Slack, and waits for your answer.
   const notMine = alert && alert.mention ? null : ticket.by_chat ? html`<span class="reason notmine" title=${assigned + " It is here because a session of yours is about it."}>Not assigned to you</span>`
@@ -2243,6 +2292,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
         ? " It is here because someone asked you about it in Slack. It leaves the board once you reply there or on the ticket."
         : " It is here because someone asked you about it in Slack. It leaves the board once someone is assigned: you, to work on it, or another person.")}>Asked in Slack</span>`
     : ticket.by_mention ? html`<span class="reason notmine" title=${assigned + " It is here because someone mentioned you on it and you have not commented since. It leaves the board once you reply."}>Mentioned you</span>`
+    : hand ? html`<span class="reason notmine added" title=${assigned + " You added it to the board yourself" + (hand.note ? ": " + hand.note : ".") + " Remove it from its menu."}>Added by you</span>`
     : null;
   const facts = html`<div class="meta">
     <${Link} url=${ticket.url} cls="id">${id}<//>
@@ -2277,7 +2327,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     (ticket.labels || []).length > 0 && ticket.labels.join(", "),
     compact && ticket.created && "Created " + ago(ticket.created, now) + (ago(ticket.created, now) === "today" ? "" : " ago"),
     compact && priority && priority !== "urgent" && priority !== "high" && ticket.priority + " priority",
-    ticket.mine === false && !ticket.by_chat && !ticket.by_mention ? ticket.owner || "not yours" : null,
+    ticket.mine === false && !ticket.by_chat && !ticket.by_mention && !hand ? ticket.owner || "not yours" : null,
+    hand && !ticket.by_chat && !ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner + ", added" : ticket.owner === "unassigned" ? "Unassigned, added" : "Added")
+      + " by you " + ago(hand.at, now) + (ago(hand.at, now) === "today" ? "" : " ago") : null,
     ticket.by_chat ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned") + ", on the board for its session"
       : ticket.by_mention ? (ticket.owner && ticket.owner !== "unassigned" ? "Assigned to " + ticket.owner : "Unassigned")
         + (ticket.asked_in === "slack" ? ", on the board because you were asked in Slack" : ", on the board because you were mentioned") : null,
@@ -2333,6 +2385,11 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
     ...(decide && !sub && ticket.move !== "done" ? [{ group: "", label: "Dismiss", icon: "mute", how: "x",
       title: "Nothing to do on it for now: it leaves the board, and comes back when a refresh finds something new that is your move.",
       onPick: () => decide("dismiss", id, "new", ticket.title) }] : []),
+    ...(hand ? [
+      { group: "", label: hand.note ? "Edit your note" : "Add a note", icon: "note", title: "Your own note on " + id + ", shown on its card and read by the agent.",
+        onPick: () => byHand.open({ id, note: hand.note || "", editing: true }) },
+      { group: "", label: "Remove from board", icon: "cross", how: "added by you", title: "Stop following " + id + ". It stays on the board only if it is yours or a session of yours is about it.",
+        onPick: () => byHand.drop(id) }] : []),
   ];
   // The buttons of a card's details. With the box, the More menu is three dots beside the card's chevron, there
   // whether the card is open or not: refreshing again and snoozing are about the card, not about what is being
@@ -2426,7 +2483,9 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
         <div class="words"><${Words} text=${because.text} /></div>
         ${(because.by || because.at) && html`<div class="src">${because.by || "The last change the board saw"}${because.at && html` · <span title=${when(because.at)}>${saidWhen(because.at, now)}</span>`}${because.url && saidOpen(because.url, "Open")}</div>`}
       </div>`}
-      ${(hasRows || quick || factWords.length > 0 || prLinks.length > 0 || otherLinks.length > 0 || chats.length > 0 || saidCount > 0) && html`<div class="rows">
+      ${(hasRows || quick || factWords.length > 0 || prLinks.length > 0 || otherLinks.length > 0 || chats.length > 0 || saidCount > 0 || (hand && hand.note)) && html`<div class="rows">
+        ${hand && hand.note && html`<${Row} label="Your note"><div class="handnote"><span class="words"><${Words} text=${hand.note} /></span>
+          <button class="small plain" title="Change your note" onClick=${(event) => { event.stopPropagation(); byHand.open({ id, note: hand.note, editing: true }); }}>Edit</button></div><//>`}
         ${focus && whyOf(focus.why) && html`<${Row} label="Why first">${blockedWhy(focus.why, ticket.blocks, jump, urlOf) || whyOf(focus.why)}<//>`}
         ${live && live.state === "reply" && live.wants && html`<${Row} label="The session asks">${live.wants}<//>`}
         ${waitRow && html`<${Row} label="Waiting" at=${ticket.waiting_since} now=${now} what="Waiting since"><div class=${stale ? "stale" : ""}><${ReasonUnlessSaid} ticket=${ticket} words=${ticket.waiting_on} />on ${ticket.waiting_on}${ago(ticket.waiting_since, now) === "today" ? " since today" : " for " + ago(ticket.waiting_since, now)}</div><//>`}
@@ -3753,6 +3812,9 @@ function Dialog({ label, onClose, cls, children }) {
     const all = () => [...box.current.querySelectorAll(FOCUSABLE)];
     (box.current.querySelector("[data-autofocus]") || all()[0] || box.current).focus();
     const key = (event) => {
+      // With one dialog over another (Add, opened from the board chat), only the top one answers the keys.
+      const veils = document.querySelectorAll(".veil");
+      if (veils.length > 1 && box.current.closest(".veil") !== veils[veils.length - 1]) return;
       if (event.key === "Escape") { event.stopPropagation(); close.current(); return; }
       if (event.key !== "Tab") return;
       const items = all();
@@ -3772,6 +3834,45 @@ function Dialog({ label, onClose, cls, children }) {
       ${children}
     </div>
   </div>`;
+}
+
+// Add a ticket to the board by hand, or change the note of one added before. Each refresh reads it, whoever the
+// tracker assigns it to; the note is the person's own, shown on its card and read by the agent.
+function AddDialog({ start, onSave, onClose }) {
+  const editing = !!start.editing;
+  const [id, setId] = useState(start.id || "");
+  const [note, setNote] = useState(start.note || "");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const clean = id.trim().toUpperCase();
+  const ok = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/.test(clean);
+  const save = async (event) => {
+    event.preventDefault();
+    if (!ok || busy) return;
+    setBusy(true);
+    const failed = await onSave(clean, note.trim());
+    setBusy(false);
+    if (failed) setProblem(failed); else onClose();
+  };
+  return html`<${Dialog} cls="ask add" label=${editing ? "Your note on " + clean : "Add a ticket"} onClose=${onClose}>
+    <form onSubmit=${save}>
+      <b>${editing ? "Your note on " + clean : "Add a ticket to the board"}</b>
+      ${!editing && html`<p class="dim">Each refresh reads it, whoever it is assigned to, as if it were yours. It stays until you remove it, or for 3 days after it closes.</p>`}
+      ${!editing && html`<label for="add-id">Ticket</label>
+        <input id="add-id" class="field" value=${id} placeholder="ABC-1" autoComplete="off" spellCheck="false" data-autofocus=${start.id ? null : true}
+          onInput=${(event) => { setId(event.target.value); setProblem(""); }} />`}
+      <label for="add-note">Note <span class="dim">(optional)</span></label>
+      <textarea id="add-note" rows="3" maxLength="2000" value=${note} data-autofocus=${start.id ? true : null}
+        placeholder="What you mean to do with it, for you and the agent" onInput=${(event) => setNote(event.target.value)}
+        onKeyDown=${(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) save(event); }}></textarea>
+      ${problem && html`<p class="problem" role="alert">${problem}</p>`}
+      <div class="row">
+        <span class="grow"></span>
+        <button type="button" onClick=${onClose}>Cancel</button>
+        <button type="submit" class="primary" disabled=${!ok || busy}>${busy ? "Saving…" : editing ? "Save" : "Add"}</button>
+      </div>
+    </form>
+  <//>`;
 }
 
 // The worker's own log: each tool it called, what came back, and what it said.
@@ -4156,6 +4257,7 @@ function App() {
       if (event.key === "?") { event.preventDefault(); setShowKeys(true); }
       if (event.key === "r") { const button = document.querySelector("[data-refresh]"); if (button) button.click(); }
       if (event.key === "b") { const button = document.querySelector("[data-board-chat]"); if (button) { event.preventDefault(); button.click(); } }
+      if (event.key === "n") { const button = document.querySelector("[data-add-ticket]"); if (button) { event.preventDefault(); button.click(); } }
       // On a ticket's row: c opens its session (or starts a new one in the default agent), s snoozes it for a day, x dismisses its mention.
       const row = document.activeElement && document.activeElement.closest && document.activeElement.closest(".item[data-id]");
       if (row && event.key === "c") {
@@ -4360,11 +4462,35 @@ function App() {
   const act = (action, key, until, note) => many(action, [key], until, note);
   const decide = (action, key, until, note) => (action === "snooze" && !until ? setPending({ key, until: "" }) : act(action, key, until, note));
   decideRef.current = decide;
+  // Adding a ticket by hand: the board saves it and starts a refresh, which reads it.
+  const [adding, setAdding] = useState(null);
+  const addTicket = async (key, note) => {
+    try { await api("/api/decide", { project, action: "add", key, note }); }
+    catch (problem) { return String(problem.message || problem); }
+    await refresh();
+    return "";
+  };
+  const dropTicket = async (key) => {
+    setError("");
+    const was = ((state && state.decisions.added) || {})[key] || {};
+    try { await api("/api/decide", { project, action: "drop", key }); setUndo({ text: "Removed " + key + " from the board", action: "add", keys: [key], note: was.note || "" }); }
+    catch (problem) { setError(String(problem.message || problem)); }
+    await refresh();
+  };
+  const addedOnes = (state && state.decisions.added) || {};
+  const addedCtx = {
+    added: addedOnes,
+    onBoard: (key) => !!(state && (state.tickets[key] || addedOnes[key])),
+    open: (start) => setAdding(start || {}),
+    drop: dropTicket,
+  };
+  // Added by hand and not on the board yet: the refresh has not read it, or the tracker does not know it.
+  const notReadYet = Object.keys(addedOnes).filter((key) => state && !state.tickets[key]).sort();
   const takeBack = async () => {
-    const { action, keys, ticket, back } = undo;
+    const { action, keys, ticket, back, note } = undo;
     setUndo(null);
     if (back) { await quickAct(ticket, back); return; }
-    try { for (const key of keys) await api("/api/decide", { project, action, key }); } catch (problem) { setError(String(problem.message || problem)); }
+    try { for (const key of keys) await api("/api/decide", { project, action, key, ...(note ? { note } : {}) }); } catch (problem) { setError(String(problem.message || problem)); }
     await refresh();
   };
   // The views are tabs: the arrow keys, Home and End move between them.
@@ -4416,6 +4542,12 @@ function App() {
     ${state && tab === "board" && !never && html`<div class="boardbar">
       <input class="search" type="search" ref=${search} value=${query} placeholder=${keysOn ? "Search   f" : "Search"} title="By id, title, person, repository, reason, status or priority"
         aria-label="Search tickets by id, title, person, repository, reason, status or priority" onInput=${(event) => setQuery(event.target.value)} />
+      <button class="addticket" data-add-ticket onClick=${() => setAdding({})}
+        title=${(keysOn ? "Add a ticket to the board by hand (n). " : "Add a ticket to the board by hand. ") + "Each refresh then reads it, whoever it is assigned to."}><${Icon} name="plus" />Add ticket</button>
+      ${notReadYet.map((key) => html`<span class="notread" key=${key}
+        title=${"You added " + key + ((addedOnes[key] || {}).note ? ": " + addedOnes[key].note : "") + ". No refresh has read it yet" + (state.watch && state.watch.running ? "; one is running now." : ", or " + (state.tracker && state.tracker.kind === "jira" ? "Jira" : "Linear") + " does not know it, or it closed more than 3 days ago.")}>
+        ${key} <span class="dim">${state.watch && state.watch.running ? "reading…" : "not found yet"}</span>
+        <button class="small plain" aria-label=${"Remove " + key} title=${"Stop following " + key} onClick=${() => dropTicket(key)}>×</button></span>`)}
       ${alerts > 0 && html`<button class="alert" aria-expanded=${showAlerts} onClick=${() => setShowAlerts(!showAlerts)}
         title="Where the sources disagree, or work sits only on this machine">
         <${Icon} name="warn" /> ${alerts === 1 ? "1 mismatch" : alerts + " mismatches"}${hiddenAlerts > 0 && html`<span class="cost">${hiddenAlerts} hidden</span>`}
@@ -4446,6 +4578,7 @@ function App() {
         <span><kbd>x</kbd></span><span>Dismiss the ticket until something new is yours</span>
         <span><kbd>r</kbd></span><span>Refresh the board</span>
         <span><kbd>b</kbd></span><span>Ask the agent about the whole board</span>
+        <span><kbd>n</kbd></span><span>Add a ticket to the board by hand</span>
         <span class="still"><kbd>Esc</kbd></span><span class="still">Clear the search, close a menu or dialog</span>
         <span><kbd>?</kbd></span><span>This list</span>
       </div>
@@ -4470,6 +4603,7 @@ function App() {
     <div id="view" role="tabpanel" aria-labelledby=${"tab-" + tab}>
     <${Tracker.Provider} value=${state && state.tracker && state.tracker.kind === "jira" ? "Jira" : "Linear"}>
     <${Asked.Provider} value=${(state && state.agent) || ""}>
+    <${Added.Provider} value=${addedCtx}>
     <${Filter.Provider} value=${{ repo, setRepo }}>
       ${tab === "settings" && project && html`<${ProjectSettings} project=${project} setError=${setError} />`}
       ${never && tab === "board" && html`<div class="never-checked">
@@ -4484,7 +4618,9 @@ function App() {
         aria-label="Ask about the board" title=${keysOn ? "Ask the agent about the whole board (b)" : null}><${Icon} name="ask" /><span class="label">Ask about the board</span></button>`}
       ${chatting && html`<${AskWindow} key=${chatting.ticket} project=${project} id=${chatting.ticket} first=${chatting.first} urlOf=${ticketUrl} onChanged=${refresh}
         title=${chatting.ticket === BOARD_CHAT ? project : state && state.tickets[chatting.ticket] ? state.tickets[chatting.ticket].title : ""} onClose=${() => { setChatting(null); refresh(); }} />`}
+      ${adding && html`<${AddDialog} start=${adding} onSave=${addTicket} onClose=${() => setAdding(null)} />`}
       ${state && tab === "history" && html`<${History} project=${project} state=${state} setError=${setError} />`}
+    <//>
     <//>
     <//>
     <//>

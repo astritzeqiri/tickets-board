@@ -60,6 +60,7 @@ their webhooks need a public address, and the board runs on your machine.
 | Source | How | What it gives |
 |---|---|---|
 | Sessions | `tickets/chats.py` reads each agent's saved sessions on this machine | The tickets your sessions are about, by the id in a session's title, so a ticket assigned to someone else still shows when you have a session about it |
+| Added by hand | The board's own saved decisions (`added` in `state-<project>.json`), from **Add ticket** or `tickets state add ABC-1 --project acme --note "…"` | Tickets you asked the board to follow, read exactly as the ones your sessions name, with your note on each |
 | Linear | The project's own API key, else its MCP server once connected, else an API key | Your open tickets and the ones closed in the last 3 days; their sub-issues; the latest comments (who, when, text, whether it was you); what blocks them and what they block. Also, from your inbox, the open tickets assigned to someone else or to nobody where someone mentioned you in the last 14 days and you have not commented since, and the ones someone asked you about in Slack (below) |
 | Jira (a project with `"tracker": "jira"`, instead of Linear) | Your Atlassian email and an API token: the project's own, else the one saved for its site | The same facts, from Jira Cloud's REST API: a status's category gives started, not started or done, and a done status named like Won't Do, Cancelled or Duplicate counts as canceled. "Blocks" links give the blockers; sub-tasks are the sub-issues. Issues of others that mention you come from a search for comments and descriptions naming you (`comment ~ currentUser()`), each refreshed for a mention of your account |
 | Git | `tickets/gather.py`, as a separate process | Per ticket: its stage, branch, whether it is pushed, how far ahead of or behind main, uncommitted files, the merge commit and the deploy tag or branch it went out in, the plan file |
@@ -229,7 +230,7 @@ all at once: about 8 seconds in all.
 otherwise nothing happens. No agent, no tokens.
 
 `save()` writes `state-<project>.json` in the settings folder. It carries over your
-decisions (dismissed mismatches, snoozed tickets), when each ticket was first seen, and
+decisions (dismissed mismatches, snoozed tickets, the tickets you added by hand with your notes), when each ticket was first seen, and
 since when it has been waiting. Each move is added to `history-<project>.jsonl`, which the
 History tab shows: "review → merged", "move: mine → theirs", "now waiting on Dana",
 "appeared as not_started", "left the list".

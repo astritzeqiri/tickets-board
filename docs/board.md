@@ -42,6 +42,18 @@
   every one. **Snooze**, under the three dots beside a ticket's chevron, takes a ticket off the board for
   a day, a week, or until a date you pick. Each acts at once and offers **Undo** for a few seconds; a snoozed ticket can also be
   woken from the Snoozed list, and a hidden mismatch brought back from the mismatches list.
+- **Add ticket**, beside the search (or `n`), brings a ticket onto the board that would not be
+  there otherwise: one assigned to someone else or to nobody, that no session of yours names yet.
+  Give its id and, if you want, a note of your own ("needs a rebase for the suspension checks").
+  A refresh starts at once and reads it; from then on every refresh reads it as one of yours: its
+  status, comments, branch and pull request. Its card says **Added by you**, and the note shows
+  in its details, where **Edit** changes it; the agent refresh and both chats read the note too.
+  **Remove from board**, under the three dots, stops following it, with **Undo**. One that closes
+  leaves the board 3 days later and is dropped from the list. An id no refresh has found is shown
+  beside the search as "not found yet", with × to remove it. When the **Ask about the board**
+  chat names a ticket that is not on the board, an **Add** button under its answer opens the same
+  dialog, with what your question said about that ticket as the note; the chat itself still
+  changes nothing. Adding one changes only this board, never the ticket.
 - A source the last refresh could not read is named in a line under the header, with a way to
   its Settings.
 - **History** lists every change the refresh has seen, by day. Click a ticket's id to see only
@@ -63,7 +75,7 @@
   itself. Then you type the project's name to delete it. Its folder and repositories, the
   tickets, the pull requests and the chat sessions are not touched, and a project that is
   refreshing cannot be deleted until the refresh ends.
-- Keys: `j` `k` move, `Enter` opens, `f` or `/` searches, `r` refreshes, `Esc` clears.
+- Keys: `j` `k` move, `Enter` opens, `f` or `/` searches, `r` refreshes, `n` adds a ticket, `Esc` clears.
 
 The page loads React from `esm.sh`, so it needs an internet connection. It is served on
 `127.0.0.1` only and refuses requests from other sites.

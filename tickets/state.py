@@ -71,7 +71,7 @@ def history_path(project):
 def empty(project):
     return {"project": project, "at": None, "previous_at": None, "focus": [], "tickets": {},
             "mismatches": [], "could_not_check": [],
-            "decisions": {"dismissed": {}, "snoozed": {}}}
+            "decisions": {"dismissed": {}, "snoozed": {}, "added": {}}}
 
 
 def load(project):
@@ -83,6 +83,7 @@ def load(project):
     decisions = state.setdefault("decisions", {})
     decisions.setdefault("dismissed", {})
     decisions.setdefault("snoozed", {})
+    decisions.setdefault("added", {})
     return state
 
 
@@ -182,6 +183,10 @@ def save(project, run):
     for ticket_id, before in old["tickets"].items():
         if ticket_id not in state["tickets"]:
             changes.append((ticket_id, "left the list (was %s)" % before.get("stage")))
+            # A ticket you added by hand that closed and has now left the board is not asked about any more.
+            if before.get("move") == "done" and ticket_id in state["decisions"]["added"]:
+                del state["decisions"]["added"][ticket_id]
+                changes.append((ticket_id, "no longer added by hand: it is closed"))
 
     for item in run.get("mismatches") or []:
         if not item.get("key"):
@@ -339,12 +344,39 @@ def show(project, full=False, ticket=None):
             "history": rows}
 
 
+TICKET_ID = re.compile(r"^[A-Z][A-Z0-9]{0,9}-\d{1,7}$")
+
+
+def added_id(project, key):
+    """A ticket id to add by hand, upper case, or a ValueError that says what is wrong with it."""
+    ticket_id = key.strip().upper()
+    if not TICKET_ID.match(ticket_id):
+        raise ValueError("%s is not a ticket id; write it like ABC-1" % key.strip())
+    prefixes = [prefix.upper() for prefix in project_entry(project).get("ticket_prefixes") or []]
+    if prefixes and ticket_id.split("-")[0] not in prefixes:
+        raise ValueError("%s is not one of this project's prefixes (%s)" % (ticket_id.split("-")[0], ", ".join(prefixes)))
+    return ticket_id
+
+
 def decide(project, action, key, until=None, note=None):
     if not isinstance(key, str) or not key or len(key) > 200:
         raise ValueError("bad key")
     state = load(project)
     decisions = state["decisions"]
-    if action == "dismiss":
+    if action in ("add", "drop"):
+        key = added_id(project, key)
+    if note is not None and (not isinstance(note, str) or len(note) > 2000):
+        raise ValueError("a note is text of at most 2000 characters")
+    if action == "add":
+        # A ticket you follow by hand: each refresh reads it, whoever it is assigned to. Adding it again changes its note.
+        was = decisions["added"].get(key) or {}
+        decisions["added"][key] = {"at": was.get("at") or now(), "note": (note if note is not None else was.get("note") or "").strip()}
+        # Dismissed or snoozed before, it is wanted now.
+        decisions["dismissed"].pop(key, None)
+        decisions["snoozed"].pop(key, None)
+    elif action == "drop":
+        decisions["added"].pop(key, None)
+    elif action == "dismiss":
         decisions["dismissed"][key] = {"at": now(), "note": note or ""}
         if until == "new":
             # A ticket dismissed for now: a refresh brings it back once its card changes and the move is yours again.
@@ -360,7 +392,8 @@ def decide(project, action, key, until=None, note=None):
     else:
         raise ValueError("unknown action: %r" % (action,))
     write(project, state)
-    log(project, now(), key, action + (" until %s" % until if until else ""))
+    said = {"add": "added by hand", "drop": "no longer added by hand"}.get(action, action)
+    log(project, now(), key, said + (" until %s" % until if until else ""))
     return decisions
 
 
@@ -2845,8 +2878,13 @@ class Board(BaseHTTPRequestHandler):
                 if job:
                     stop_job(job, "cancelled")
                 return self.send(200, job or {"status": "idle"})
+            fresh = (body.get("action") == "add" and isinstance(body.get("key"), str)
+                     and body["key"].strip().upper() not in load(check_name(body.get("project")))["decisions"]["added"])
             decisions = decide(body.get("project"), body.get("action"), body.get("key"),
                                body.get("until"), body.get("note"))
+            if fresh:
+                # A ticket added by hand is read at once: a refresh starts, or runs again after the one running now.
+                check_now(body.get("project"), changed=True)
             return self.send(200, decisions)
         except (ValueError, TypeError) as error:
             return self.send(400, {"error": str(error)})
@@ -2936,8 +2974,9 @@ def main():
     saver = sub.add_parser("save")
     saver.add_argument("--project", required=True)
     saver.add_argument("--file", help="the run's JSON file; standard input when left out")
-    for name in ("dismiss", "restore", "snooze", "wake"):
-        one = sub.add_parser(name)
+    for name in ("dismiss", "restore", "snooze", "wake", "add", "drop"):
+        one = sub.add_parser(name, help={"add": "follow a ticket by hand, whoever it is assigned to (--note: why)",
+                                         "drop": "stop following a ticket added by hand"}.get(name))
         one.add_argument("--project", required=True)
         one.add_argument("key")
         one.add_argument("--until")
