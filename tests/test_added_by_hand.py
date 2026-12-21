@@ -136,5 +136,58 @@ class Judged(ARun):
         self.assertIn('added_by_hand_not_read_yet: [{"id":"ABC-2","persons_note":"copy the data"}]', brief)
 
 
+def azure_pr(number, title, branch, by):
+    return {"pullRequestId": number, "title": title, "sourceRefName": "refs/heads/" + branch, "isDraft": False,
+            "createdBy": {"id": by, "displayName": {"me": "Sam Park", "kim": "Kim Roe"}.get(by, by)}, "reviewers": [],
+            "creationDate": "2026-01-05T10:00:00Z", "mergeStatus": "succeeded"}
+
+
+class TheirPullRequests(ARun):
+    """A ticket you follow may have a pull request someone else opened: the board reads it as it reads yours."""
+
+    def read(self, others, everyone):
+        mine = [azure_pr(1, "ABC-1 flags", "abc-1-flags", "me")]
+
+        def answer(url, auth, tries=1):
+            if "connectionData" in url:
+                return {"authenticatedUser": {"id": "me"}}
+            if "creatorId=me" in url and "status=active" in url:
+                return {"value": mine}
+            if "creatorId" in url:
+                return {"value": []}
+            if "pullrequests?searchCriteria.status=active" in url:
+                return {"value": everyone}
+            return {"value": []}        # threads, builds
+        watch.AZURE_ME.clear()
+        with mock.patch.object(watch, "call", side_effect=answer), mock.patch.object(watch, "azure_by_mcp", return_value=False), \
+                mock.patch.object(watch, "azure_auth", return_value={"Authorization": "Basic x"}), \
+                mock.patch.object(watch, "azure_organization", return_value="acme"):
+            return watch.read_azure({"name": "acme", "azure_devops": [{"project": "Web", "repository": "api"}]}, others)
+
+    def test_someone_elses_pull_request_for_a_followed_ticket_is_read_with_its_author(self):
+        everyone = [azure_pr(1, "ABC-1 flags", "abc-1-flags", "me"), azure_pr(2, "Return the scores", "abc-7-scores", "kim"),
+                    azure_pr(3, "ABC-9: other work", "abc-9", "kim")]
+        prs = self.read(["ABC-7"], everyone)
+        self.assertEqual(sorted(pr["id"] for pr in prs), [1, 2])
+        theirs = next(pr for pr in prs if pr["id"] == 2)
+        self.assertEqual(theirs["author"], "Kim Roe")
+        self.assertTrue(theirs["open"])
+        self.assertNotIn("author", next(pr for pr in prs if pr["id"] == 1))
+
+    def test_nothing_followed_lists_only_yours(self):
+        prs = self.read([], [azure_pr(2, "ABC-7", "abc-7", "kim")])
+        self.assertEqual([pr["id"] for pr in prs], [1])
+
+    def test_the_card_names_who_opened_it(self):
+        issue = ticket("ABC-7", by_chat=True, owner="Kim Roe")
+        pr = {"host": "azure", "id": 2, "repo": "api", "title": "ABC-7 scores", "branch": "abc-7-scores", "url": "u2", "open": True,
+              "draft": False, "conflicts": False, "checks": None, "open_threads": 0, "threads": [], "created": "2026-01-05T10:00:00Z",
+              "closed": None, "author": "Kim Roe", "reviewers": [{"name": "Sam Park", "vote": "rejected"}]}
+        run, _ = self.build({}, issues={"ABC-7": issue}, rows=[], prs=[pr])
+        card = run["tickets"]["ABC-7"]
+        self.assertEqual(card["links"][0]["by"], "Kim Roe")
+        self.assertIn("PR 2 by Kim Roe", card["last"])
+
+
 if __name__ == "__main__":
     unittest.main()

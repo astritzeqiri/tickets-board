@@ -2509,7 +2509,7 @@ function Item({ id, ticket, now, decide, sub, focus, flags = [], action, parent,
         ${factWords.length > 0 && html`<${Row} label=${tracker}><span class="trackerfacts" title=${ticket.seen && ticket.seen.linear_updated_at ? "Updated in " + tracker + " " + when(ticket.seen.linear_updated_at) : null}>${factWords.join(" · ")}</span><//>`}
         ${ticket.branch && html`<${Row} label="Branch"><span class="branch" title=${ticket.branch}>${ticket.branch}</span><//>`}
         ${prLinks.length > 0 && html`<${Row} label=${prLinks.length === 1 ? "Pull request" : "Pull requests"}><div class="prs">
-          ${prLinks.map((link) => html`<div class="pr" key=${link.url}><${Link} url=${link.url}>${link.label}<//><${Build} link=${link} /></div>`)}
+          ${prLinks.map((link) => html`<div class="pr" key=${link.url}><${Link} url=${link.url}>${link.label}<//>${link.by && html`<span class="dim" title=${link.by + " opened it; it is here because you follow the ticket."}>by ${link.by}</span>`}<${Build} link=${link} /></div>`)}
         </div><//>`}
         ${chats.length > 0 && html`<${Row} label=${chats.length === 1 ? "Session" : "Sessions · " + chats.length}><div class="chatlist">
           ${chats.map((chat, index) => html`<${ChatLine} key=${chat.link || chat.resume || index} chat=${chat} id=${id} now=${now} />`)}

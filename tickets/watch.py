@@ -1324,19 +1324,35 @@ def github_build_state(checks, pr_url):
 
 
 AZURE_SEEN = {}     # each open pull request's reviewers and threads as last read, for when one call fails
+OTHERS_TOP = 100    # open pull requests of a repository looked through for the ones someone else opened for your tickets
 
 
-def read_azure_mcp(server, organization, entry):
+def for_tickets(found, wanted, mine, branch=lambda one: one.get("sourceRefName") or "", title=lambda one: one.get("title") or ""):
+    """The open pull requests in `found` that someone else opened for a ticket in `wanted` (the tickets you added by
+    hand and the ones your chats name), by the ticket id in the branch or title, leaving out the ones in `mine`."""
+    wanted = {ticket_id.upper() for ticket_id in wanted}
+    if not wanted:
+        return []
+    return [dict(one, _theirs=True) for one in found or [] if one.get("pullRequestId", one.get("number")) not in mine
+            and (git_stage.find_ticket(branch(one).replace("refs/heads/", "")) or git_stage.find_ticket(title(one)) or "").upper() in wanted]
+
+
+def read_azure_mcp(server, organization, entry, others=()):
     """Every call of a stage goes out at once: the two lists, then each open pull request's details and threads.
     When one pull request's call fails, what was last read for it stands in, so one hiccup does not stop the check."""
     prs = []
     where = {"project": entry["project"], "repositoryId": entry["repository"]}
     base = "https://dev.azure.com/%s/%s/_git/%s/pullrequest/" % tuple(urllib.parse.quote(part) for part in (organization, entry["project"], entry["repository"]))
     lists = server.call_many([("repo_pull_request", dict(where, action="list", created_by_me=True, status=status, top=top))
-                              for status, top in (("Active", 50), ("Completed", 10))])
-    for one in lists:
+                              for status, top in (("Active", 50), ("Completed", 10))]
+                             + ([("repo_pull_request", dict(where, action="list", status="Active", top=OTHERS_TOP))] if others else []))
+    for one in lists[:2]:
         if isinstance(one, Exception):
             raise one
+    if others:
+        # Someone else's pull request for a ticket you follow: read as yours are. A list that fails leaves them out.
+        theirs = [] if isinstance(lists[2], Exception) else for_tickets(lists[2], others, {one["pullRequestId"] for one in lists[0] or []})
+        lists = [list(lists[0] or []) + theirs, lists[1]]
     active = [one["pullRequestId"] for one in lists[0] or []]
     authors = {one["pullRequestId"]: one.get("createdBy") for one in lists[0] or []}
     more = server.call_many([call for number in active for call in (
@@ -1369,6 +1385,7 @@ def read_azure_mcp(server, organization, entry):
                 checks, build_url = details[number]["checks"], details[number]["build_url"]
                 threads = sum(1 for thread in said if not thread.get("answered"))
             prs.append({
+                **author_of(one, None),
                 "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                 "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""), "url": base + str(number),
                 "open": status == "Active", "draft": bool(one.get("isDraft")), "conflicts": conflicts, "checks": checks, "build_url": build_url,
@@ -1384,14 +1401,25 @@ def azure_by_mcp(organization, project=None):
     return bool(mcp.azure_connected(organization)) and not azure_pat(project)
 
 
-def read_azure(project):
+def author_of(one, me):
+    """{"author": name} for a pull request someone else opened, else nothing. `me` is your Azure DevOps id; None when
+    the list it came from was of your own."""
+    by = one.get("createdBy") or {}
+    if one.get("_theirs") or (me and by.get("id") and by.get("id") != me):
+        return {"author": (by.get("displayName") or "someone").split("\\")[-1]}
+    return {}
+
+
+def read_azure(project, others=()):
+    """Your open and recently completed pull requests, and the open ones someone else opened for a ticket in `others`
+    (the tickets you added by hand and the ones your chats name)."""
     prs = []
     for entry in project.get("azure_devops") or []:
         organization = azure_organization(project, entry)
         if azure_by_mcp(organization, project.get("name")):
             try:
                 with mcp.azure_kept(organization) as server:
-                    prs += read_azure_mcp(server, organization, entry)
+                    prs += read_azure_mcp(server, organization, entry, others)
             except (mcp.Failed, KeyError, TypeError, AttributeError) as error:
                 if "did not answer" in str(error):
                     # It is most likely waiting for a sign-in in the browser. Stop asking until the person connects again.
@@ -1418,10 +1446,16 @@ def read_azure(project):
         # Every request of a stage goes out at once: both lists, then each open pull request's threads.
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             lists = list(pool.map(fetch, ["%s/pullrequests?searchCriteria.creatorId=%s&searchCriteria.status=%s&$top=%d&api-version=7.1"
-                                          % (repo, me, status, top) for status, top in (("active", 50), ("completed", 10))]))
-            for one in lists:
+                                          % (repo, me, status, top) for status, top in (("active", 50), ("completed", 10))]
+                                  + (["%s/pullrequests?searchCriteria.status=active&$top=%d&api-version=7.1" % (repo, OTHERS_TOP)] if others else [])))
+            for one in lists[:2]:
                 if isinstance(one, Exception):
                     raise one
+            if others:
+                # Someone else's pull request for a ticket you follow: read as yours are. A list that fails leaves them out.
+                theirs = [] if isinstance(lists[2], Exception) else for_tickets(
+                    lists[2].get("value"), others, {one["pullRequestId"] for one in lists[0].get("value") or []})
+                lists = [dict(lists[0], value=list(lists[0].get("value") or []) + theirs), lists[1]]
             active = [one["pullRequestId"] for one in lists[0].get("value") or []]
             authors = {one["pullRequestId"]: one.get("createdBy") for one in lists[0].get("value") or []}
             listed_threads = dict(zip(active, pool.map(fetch, ["%s/pullRequests/%d/threads?api-version=7.1" % (repo, number) for number in active])))
@@ -1449,6 +1483,7 @@ def read_azure(project):
                         AZURE_SEEN[(organization, number)] = {"said": said, "reviewers": None, "conflicts": None}
                     threads = sum(1 for thread in said if not thread.get("answered"))
                 prs.append({
+                    **author_of(one, me),
                     "host": "azure", "id": number, "repo": entry["repository"], "title": one.get("title") or "",
                     "branch": (one.get("sourceRefName") or "").replace("refs/heads/", ""),
                     "url": "%s/%s/_git/%s/pullrequest/%d" % (base, urllib.parse.quote(entry["project"]), urllib.parse.quote(entry["repository"]), number),
@@ -1491,7 +1526,8 @@ def github_save_token(project, token):
     mcp.keep(own_name("github", project), {"token": token, "login": who["login"]})
 
 
-def read_github(project, repos):
+def read_github(project, repos, others=()):
+    """Your open and recently merged pull requests, and the open ones someone else opened for a ticket in `others`."""
     prs = []
     if not project.get("github_owners"):
         return prs
@@ -1506,6 +1542,17 @@ def read_github(project, repos):
     def opened(owner):
         return json.loads(run(["gh", "search", "prs", "--author", "@me", "--state", "open", "--owner", owner,
                                "--limit", "30", "--json", "number,title,repository,url,isDraft,createdAt"], env=env) or "[]")
+
+    def theirs(owner):
+        # Open pull requests that name a ticket you follow, by anyone; yours are listed above. At most 20 ids a search.
+        ids = sorted(others)[:20]
+        if not ids:
+            return []
+        try:
+            return json.loads(run(["gh", "search", "prs", " OR ".join(ids), "--state", "open", "--owner", owner, "--limit", "30",
+                                   "--json", "number,title,repository,url,isDraft,createdAt,author"], env=env) or "[]")
+        except Unreadable:
+            return []       # the search failing leaves them out; your own pull requests stand
 
     def details(one):
         return json.loads(run(["gh", "pr", "view", one["url"], "--json",
@@ -1522,6 +1569,13 @@ def read_github(project, repos):
         merged_lists = pool.map(merged, remotes)
         open_ones = [one for listed in pool.map(opened, project["github_owners"]) for one in listed
                      if (one.get("repository") or {}).get("name") in here]
+        if others:
+            mine = {one["url"] for one in open_ones}
+            for listed in pool.map(theirs, project["github_owners"]):
+                found = [one for one in listed if (one.get("repository") or {}).get("name") in here and one["url"] not in mine]
+                for one in for_tickets(found, others, set(), branch=lambda one: "", title=lambda one: one.get("title") or ""):
+                    mine.add(one["url"])
+                    open_ones.append(one)
         for one, more in zip(open_ones, pool.map(details, open_ones)):
             votes = {"APPROVED": "approved", "CHANGES_REQUESTED": "rejected"}
             reviewers = [{"name": (review.get("author") or {}).get("login"), "vote": votes.get(review.get("state"), "none")}
@@ -1530,6 +1584,7 @@ def read_github(project, repos):
                           for asked in more.get("reviewRequests") or []]
             checks, build_url = github_build_state(more.get("statusCheckRollup"), one["url"])
             prs.append({
+                **({"author": (one.get("author") or {}).get("login") or "someone"} if one.get("_theirs") else {}),
                 "host": "github", "id": one["number"], "repo": one["repository"]["name"], "title": one.get("title") or "",
                 "branch": more.get("headRefName") or "", "url": one["url"], "open": True,
                 "draft": bool(one.get("isDraft")), "conflicts": more.get("mergeable") == "CONFLICTING",
@@ -2429,7 +2484,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
         against = [one["name"] for one in reviewers if one["vote"] in ("rejected", "waiting")]
         approved = [one["name"] for one in reviewers if one["vote"] == "approved"]
         pending = [one["name"] for one in reviewers if one["vote"] == "none"]
-        label = "PR %s" % pr["id"]
+        label = "PR %s" % pr["id"] + (" by %s" % pr["author"] if pr.get("author") else "")    # someone else's, for a ticket you follow
         wrong = pr_troubles(pr, row)
         replied = [thread for thread in pr.get("threads") or [] if thread.get("answered")]
         if pr["draft"]:
@@ -2708,7 +2763,7 @@ def judge(issue, rows, prs, prs_known, before, me, people=None, slack=None):
         ticket["parent"] = issue["parent"]
     shown = pr or closed_pr
     if shown:
-        ticket["links"] = [dict({"label": "PR %s" % shown["id"], "url": shown["url"]},
+        ticket["links"] = [dict({"label": "PR %s" % shown["id"], "url": shown["url"]}, **({"by": shown["author"]} if shown.get("author") else {}),
                                 **({"build": shown["checks"], "build_url": shown.get("build_url")} if shown["open"] and shown.get("checks") else {}))]
     elif (before or {}).get("links") and not prs_known:
         ticket["links"] = before["links"]
@@ -2964,8 +3019,8 @@ def gather(project, old):
             (lambda: read_linear(project.get("ticket_prefixes"), project["name"], extra, notes, asks))
         jobs = {tracker: pool.submit(timed(tracker, reader)),
                 "git": pool.submit(timed("git", lambda: read_git(project, known))),
-                "azure": pool.submit(timed("azure", lambda: read_azure(project))) if project.get("azure_devops") else None,
-                "github": pool.submit(timed("github", lambda: read_github(project, repos or [project["root"]]))) if project.get("github_owners") else None}
+                "azure": pool.submit(timed("azure", lambda: read_azure(project, extra))) if project.get("azure_devops") else None,
+                "github": pool.submit(timed("github", lambda: read_github(project, repos or [project["root"]], extra))) if project.get("github_owners") else None}
         try:
             issues, me = jobs[tracker].result()
             sources[tracker] = "read"
