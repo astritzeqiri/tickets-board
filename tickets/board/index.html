@@ -2726,13 +2726,14 @@ function Board({ project, state, decide, many, showAlerts, query, clear, checkin
   // A compact row hides its sub-issues, so it looks at them too; one of "Your move" shows them, so only at itself.
   const ORDER = ["feedback", "checks", "conflicts", "answer", "merge", "push", "open_pr", "reviewer", "draft", "release", "close", "build", "plan"];
   const mentionLabel = (ticket) => (ticket.asked_in === "slack" ? "Asked in Slack" : ticket.answered ? "Answered you" : "Mentioned you");
-  // Where to answer what the bar asks of you: the pull request for review feedback, the Slack message or the comment for a question.
+  // Where to do what the bar asks of you: the pull request for review feedback or a merge, the Slack message or the comment for a question.
   const answerAt = (alert, ticket, id) => {
     if (!alert) return alert;
     let go = null;
-    if (alert.key === "feedback") {
+    if (alert.key === "feedback" || alert.key === "merge") {
       const pr = (ticket.links || []).find((link) => /^PR\b/.test(link.label || "") && safe(link.url));
-      go = pr && { words: "Answer on " + pr.label, url: pr.url };
+      // The button only opens the pull request; merging happens there, so it does not say "Merge".
+      go = pr && { words: (alert.key === "merge" ? "Open " : "Answer on ") + pr.label, url: pr.url };
     } else if (alert.key === "answer") {
       const said = ticket.asked_in === "slack" && (ticket.slack || []).find((one) => one.by !== "you" && safe(one.url));
       const tracker = markOf(ticket.url) === "jira" ? "Jira" : "Linear";
